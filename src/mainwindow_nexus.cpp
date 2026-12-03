@@ -179,6 +179,12 @@ bool MainWindow::checkNxmHandlerRegistration()
         QDir::homePath() + "/.local/share/kservices6",
         QDir::homePath() + "/.local/share/kio/protocols",
     };
+    // Quoted, because an AppImage lives wherever the user put it and a
+    // browser re-download names it "... (1).AppImage". Unquoted, KIO and GIO
+    // split the line at the space, the launch fails, and the nxm:// click
+    // looks like it did nothing.
+    const QString execQuoted = desktopExecQuote(execPath);
+
     auto protoContent = [&](const QString &scheme) {
         return QString(
             "[Protocol]\n"
@@ -191,7 +197,7 @@ bool MainWindow::checkNxmHandlerRegistration()
             "reading=false\n"
             "writing=false\n"
             "makedir=false\n"
-            "deleting=false\n").arg(execPath, scheme);
+            "deleting=false\n").arg(execQuoted, scheme);
     };
 
     // Read a file into a QByteArray, returning an empty array on failure.
@@ -232,7 +238,7 @@ bool MainWindow::checkNxmHandlerRegistration()
         "Type=Application\n"
         "Categories=Game;Utility;\n"
         "MimeType=x-scheme-handler/nxm;x-scheme-handler/nxms;\n"
-        "StartupWMClass=nerevarine_organizer\n").arg(execPath).toUtf8();
+        "StartupWMClass=nerevarine_organizer\n").arg(execQuoted).toUtf8();
 
     if (readFile(desktopPath) != wantDesktop) {
         if (!writeFile(desktopPath, wantDesktop)) {

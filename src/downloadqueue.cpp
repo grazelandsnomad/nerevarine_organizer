@@ -9,6 +9,7 @@
 #include "placeholder_state.h"
 #include "nexusclient.h"
 #include "settings.h"
+#include "logging.h"
 #include "translator.h"
 #include "prompts.h"
 #include "safe_fs.h"
@@ -140,8 +141,13 @@ void DownloadQueue::fetchDownloadLink(const QString &game, int modId, int fileId
     QNetworkReply *reply =
         m_nexus->requestDownloadLink(game, modId, fileId, key, expires);
 
+    // key/expires travel into the handler: whether the request was SIGNED is
+    // the difference between "this account cannot do one-click installs" and
+    // "this one download failed", and the handler used to be unable to tell.
+    const bool signedRequest = !key.isEmpty() && !expires.isEmpty();
+
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, row, game, modId, fileId]() {
+            [this, reply, row, game, modId, fileId, signedRequest]() {
         reply->deleteLater();
 
         // Drop the row out of its "installing" spinner so retry-Install
@@ -171,20 +177,31 @@ void DownloadQueue::fetchDownloadLink(const QString &game, int modId, int fileId
         // open the Files tab; one click there hands off to the nxm:// flow.
         // If they drag the archive in instead, installLocalArchive re-adopts
         // the row by modId match.
-        auto offerManualFallback = [&]() {
+        auto offerManualFallback = [&](const QString &reason) {
             const QString modUrl =
                 QString("https://www.nexusmods.com/%1/mods/%2?tab=files")
                     .arg(game)
                     .arg(modId);
+
+            // Which story to tell. A request that carried a signature came
+            // from the user clicking "Mod Manager Download" on the site, and
+            // that is exactly what a free account is supposed to do - telling
+            // them they need Premium is both wrong and a dead end. It was the
+            // only message this code had, so a timeout, a 404 and a rate
+            // limit all read as a paywall.
+            const bool premiumWall = !signedRequest;
 
             // Non-modal so the nxm:// callback can close it once the download
             // starts. Plain QDialog, not QMessageBox, so the action button
             // doesn't auto-close.
             auto *dlg = new QDialog(m_parentWidget);
             dlg->setAttribute(Qt::WA_DeleteOnClose);
-            dlg->setWindowTitle(T("manual_dl_title"));
+            dlg->setWindowTitle(premiumWall ? T("manual_dl_title")
+                                            : T("download_failed_title"));
             auto *v = new QVBoxLayout(dlg);
-            auto *body = new QLabel(T("manual_dl_body"), dlg);
+            auto *body = new QLabel(premiumWall ? T("manual_dl_body")
+                                                : T("download_failed_body").arg(reason),
+                                    dlg);
             body->setTextFormat(Qt::RichText);
             body->setWordWrap(true);
             body->setMinimumWidth(420);
@@ -222,6 +239,14 @@ void DownloadQueue::fetchDownloadLink(const QString &game, int modId, int fileId
         const int httpStatus =
             reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (reply->error() != QNetworkReply::NoError) {
+            // Every failure used to leave here without a word in the log, so a
+            // user report ("it says I need Premium") could not be told apart
+            // from a timeout, a rate limit or a pulled file afterwards.
+            qCWarning(logging::lcNexus).noquote()
+                << "download_link failed:" << game << "mod" << modId
+                << "file" << fileId << "- http" << httpStatus
+                << "- " << reply->errorString()
+                << (signedRequest ? "(signed nxm request)" : "(unsigned)");
             if (httpStatus == 401) {
                 // Bad or expired apikey. Even the free nxm:// flow sends the key
                 // in the header, so this is NOT a premium wall - steer the user
@@ -230,14 +255,22 @@ void DownloadQueue::fetchDownloadLink(const QString &game, int modId, int fileId
                 emit apiKeyRejected();
                 return;
             }
-            offerManualFallback();
+            // A status is the more useful half when there is one; a transport
+            // failure has status 0 and only an error string.
+            offerManualFallback(httpStatus > 0
+                ? T("download_failed_reason_http").arg(httpStatus)
+                : T("download_failed_reason_network").arg(reply->errorString()));
             return;
         }
         const auto uriResult = NexusClient::parseDownloadUri(body);
         if (!uriResult) {
             // 200 with an explanatory object instead of a CDN array: free
             // account on the Premium endpoint, or mod-manager DL disabled.
-            offerManualFallback();
+            qCWarning(logging::lcNexus).noquote()
+                << "download_link gave no URI:" << game << "mod" << modId
+                << "file" << fileId
+                << (signedRequest ? "(signed nxm request)" : "(unsigned)");
+            offerManualFallback(T("download_failed_reason_body"));
             return;
         }
         QByteArray data = body;

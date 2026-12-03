@@ -13,6 +13,11 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QTimer>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QPair>
+#include <memory>
+#include <QEventLoop>
 #include <QUrl>
 #include <QUrlQuery>
 #include <iostream>
@@ -43,6 +48,180 @@ static void testNxmsUrlParsing()
     check("nxms:// fileId extracted",  r && r->fileId  == 100);
     check("nxms:// key extracted",     r && r->key     == "xyz");
     check("nxms:// expires extracted", r && r->expires == "8888");
+}
+
+// Which arguments count as a protocol URL. The registration writes an
+// nxms.protocol and an x-scheme-handler/nxms association, and parseNxmUrl
+// accepts nxms - but the scan in main() tested only "nxm://", so a real
+// nxms:// link was dropped silently and the click just opened a window.
+// Declared in mainwindow_internal.h, which is for the mainwindow_*.cpp TUs
+// only - so it is spelled out here rather than including that header. Defined
+// in mainwindow.cpp, which every test links through nerevarine_core.
+QString desktopExecQuote(const QString &path);
+
+// How the nxm handler's program path is written into the .desktop and
+// .protocol files it generates.
+//
+// The Desktop Entry spec makes space the argument separator, so a path with
+// one in it must be double-quoted. An AppImage has no fixed home - it lives
+// wherever the user dropped it - and a browser that has downloaded the file
+// before names the next copy "NerevarineOrganizer-0.77-x86_64 (1).AppImage".
+// Unquoted, KIO and GIO split that line at the space, the launch fails, and
+// the "Mod Manager Download" click appears to do nothing whatsoever.
+static void testDesktopExecQuoting()
+{
+    std::cout << "\n[Exec= quoting for the nxm handler]\n";
+
+    // The common case must not change: rewriting every existing handler file
+    // would cost one extra sycoca rebuild on upgrade for no gain.
+    check("an ordinary path is left exactly as it is",
+          desktopExecQuote("/usr/bin/nerevarine_organizer")
+              == "/usr/bin/nerevarine_organizer");
+    check("so is one in the user's home",
+          desktopExecQuote("/home/u/.local/bin/nerevarine_organizer")
+              == "/home/u/.local/bin/nerevarine_organizer");
+
+    // The AppImage case that breaks today.
+    check("a path with a space is quoted",
+          desktopExecQuote("/home/u/Apps/Nerevarine Organizer.AppImage")
+              == "\"/home/u/Apps/Nerevarine Organizer.AppImage\"",
+          desktopExecQuote("/home/u/Apps/Nerevarine Organizer.AppImage"));
+    check("including the browser's duplicate-download spelling",
+          desktopExecQuote("/home/u/Downloads/NerevarineOrganizer-0.77-x86_64 (1).AppImage")
+              == "\"/home/u/Downloads/NerevarineOrganizer-0.77-x86_64 (1).AppImage\"");
+
+    // Inside the quotes the spec reserves four characters.
+    check("a double quote is escaped",
+          desktopExecQuote("/home/u/we\"ird/app") == "\"/home/u/we\\\"ird/app\"");
+    check("a backslash is escaped",
+          desktopExecQuote("/home/u/back\\slash app")
+              == "\"/home/u/back\\\\slash app\"");
+    check("a dollar is escaped, so $HOME is not expanded by the launcher",
+          desktopExecQuote("/home/u/$HOME app") == "\"/home/u/\\$HOME app\"");
+    check("a backtick is escaped",
+          desktopExecQuote("/home/u/`cmd` app") == "\"/home/u/\\`cmd\\` app\"");
+
+    // Shell metacharacters without a space still have to be quoted: KIO
+    // splits a .protocol exec= with KShell, which honours all of them.
+    check("a metacharacter alone still forces quoting",
+          desktopExecQuote("/home/u/app;rm") == "\"/home/u/app;rm\"");
+    check("an empty path stays empty", desktopExecQuote("").isEmpty());
+}
+
+static void testNxmUrlFromArgs()
+{
+    std::cout << "\n[picking the protocol URL out of argv]\n";
+
+    const QString nxm  = "nxm://morrowind/mods/42/files/100?key=abc&expires=9999";
+    const QString nxms = "nxms://morrowind/mods/42/files/100?key=abc&expires=9999";
+
+    check("an nxm:// argument is found",
+          nxmUrlFromArgs({"nerevarine_organizer", nxm}) == nxm);
+    check("an nxms:// argument is found too",
+          nxmUrlFromArgs({"nerevarine_organizer", nxms}) == nxms);
+    check("the scheme match is case-insensitive",
+          nxmUrlFromArgs({"app", "NXM://morrowind/mods/1/files/2"})
+              == "NXM://morrowind/mods/1/files/2");
+    check("argv[0] is never taken, even when it looks like one",
+          nxmUrlFromArgs({nxm}).isEmpty());
+    check("no arguments at all is empty", nxmUrlFromArgs({"app"}).isEmpty());
+    check("an unrelated argument is ignored",
+          nxmUrlFromArgs({"app", "--debug", "/tmp/file.7z"}).isEmpty());
+    check("the first of several wins",
+          nxmUrlFromArgs({"app", nxms, nxm}) == nxms);
+    // The whole query has to survive: it carries key and expires, and the
+    // signature is what lets a free account download at all.
+    const auto parsed = parseNxmUrl(nxmUrlFromArgs({"app", nxms}));
+    check("and what comes out still carries its signature",
+          parsed && parsed->key == "abc" && parsed->expires == "9999");
+}
+
+// The handover between a second launch and the running instance.
+//
+// The receiver used to treat the FIRST readyRead as the whole message. A URL
+// split across two writes lost its tail, and that loss is silent: the path
+// comes before the query, so a truncated nxm:// URL still parses - just
+// without `expires`. The download is then sent unsigned to the Premium-only
+// endpoint, refused, and the user is told they need Nexus Premium for a link
+// they got by clicking "Mod Manager Download".
+static void testNxmHandoverSurvivesChunks()
+{
+    std::cout << "\n[a URL delivered in two chunks arrives whole]\n";
+
+    const QString url = "nxm://skyrimspecialedition/mods/266/files/1234"
+                        "?key=0123456789abcdef&expires=1799999999&user_id=42";
+    const QByteArray bytes = url.toUtf8();
+
+    QLocalServer::removeServer("nerevarine_nxm_chunk_test");
+    QLocalServer server;
+    check("the test server listens", server.listen("nerevarine_nxm_chunk_test"));
+
+    QString   received;
+    QEventLoop loop;
+    QObject::connect(&server, &QLocalServer::newConnection, [&]() {
+        QLocalSocket *conn = server.nextPendingConnection();
+        if (!conn) return;
+        // The same shape main() uses: accumulate, deliver on disconnect.
+        auto state = std::make_shared<QPair<QByteArray, bool>>(QByteArray(), false);
+        QObject::connect(conn, &QLocalSocket::readyRead, conn, [conn, state]() {
+            state->first.append(conn->readAll());
+        });
+        QObject::connect(conn, &QLocalSocket::disconnected, conn, [&, conn, state]() {
+            if (state->second) return;
+            state->second = true;
+            state->first.append(conn->readAll());
+            received = QString::fromUtf8(state->first).trimmed();
+            conn->deleteLater();
+            loop.quit();
+        });
+    });
+
+    QLocalSocket client;
+    client.connectToServer("nerevarine_nxm_chunk_test");
+    check("the client connects", client.waitForConnected(2000));
+
+    // Split mid-query, which is the damaging place: everything before it
+    // still parses, so the loss would not raise an error anywhere.
+    const int cut = bytes.indexOf("&expires");
+    check("the split lands inside the query", cut > 0);
+
+    // Why this is worth a socket test at all: the first chunk on its own is
+    // a VALID nxm:// URL. It names the right game, mod and file, and parses
+    // without complaint - it has simply lost `expires`, and with it the
+    // signature that lets a free account download. Nothing downstream can
+    // tell that apart from "this account needs Premium", which is exactly
+    // what the user was shown.
+    {
+        const auto truncated = parseNxmUrl(QString::fromUtf8(bytes.left(cut)));
+        check("the first chunk alone still parses, which is why the loss was silent",
+              truncated.has_value());
+        check("but it has lost expires",
+              truncated && truncated->expires.isEmpty());
+        check("while naming the same file, so nothing looks wrong",
+              truncated && truncated->modId == 266 && truncated->fileId == 1234);
+    }
+
+    client.write(bytes.left(cut));
+    client.flush();
+    client.waitForBytesWritten(2000);
+    client.write(bytes.mid(cut));
+    client.flush();
+    client.waitForBytesWritten(2000);
+    client.disconnectFromServer();
+
+    QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+    loop.exec();
+
+    check("the whole URL arrived", received == url, received);
+    const auto parsed = parseNxmUrl(received);
+    check("it parses", parsed.has_value());
+    check("and expires survived the split - the part that used to be lost",
+          parsed && parsed->expires == "1799999999", parsed ? parsed->expires : QString());
+    check("as did the key",
+          parsed && parsed->key == "0123456789abcdef");
+
+    server.close();
+    QLocalServer::removeServer("nerevarine_nxm_chunk_test");
 }
 
 static void testInvalidUrls()
@@ -245,6 +424,9 @@ int main(int argc, char *argv[])
 
     // unit tests always run
     testNxmUrlParsing();
+    testNxmUrlFromArgs();
+    testDesktopExecQuoting();
+    testNxmHandoverSurvivesChunks();
     testNxmsUrlParsing();
     testInvalidUrls();
     testNexusModUrlParsing();

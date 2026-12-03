@@ -61,3 +61,17 @@ QString nexusModUrl(const QString &game, int modId)
     return QStringLiteral("https://www.nexusmods.com/%1/mods/%2")
         .arg(game).arg(modId);
 }
+
+QString nxmUrlFromArgs(const QStringList &args)
+{
+    // Skip argv[0]. Both schemes, in the order they arrive: a handler passes
+    // exactly one, and taking the first keeps the old behaviour for anything
+    // that passes more.
+    for (int i = 1; i < args.size(); ++i) {
+        const QString &a = args.at(i);
+        if (a.startsWith(QLatin1String("nxm://"), Qt::CaseInsensitive)
+            || a.startsWith(QLatin1String("nxms://"), Qt::CaseInsensitive))
+            return a;
+    }
+    return {};
+}

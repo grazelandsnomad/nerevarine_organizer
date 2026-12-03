@@ -1032,7 +1032,7 @@ void MainWindow::checkDesktopShortcut()
     out << "[Desktop Entry]\n"
         << "Name=Nerevarine Organizer\n"
         << "Comment=Mod manager for Morrowind / OpenMW\n"
-        << "Exec=" << shortcutExec << "\n"
+        << "Exec=" << desktopExecQuote(shortcutExec) << "\n"
         << "Icon=nerevarine_organizer\n"
         << "Terminal=false\n"
         << "Type=Application\n"
@@ -2821,6 +2821,30 @@ QString lootGameFor(const QString &profileId)
 // domains - but not always: a Skyrim AE profile has to ask Nexus for
 // skyrimspecialedition, since AE has no section of its own.  Unknown profile
 // ids fall back to the id, which is what the call sites used to do outright.
+QString desktopExecQuote(const QString &path)
+{
+    // Only quote when we must: an unquoted path is what every existing
+    // installation already has written, and rewriting them all would make
+    // checkNxmHandlerRegistration rebuild the sycoca on one extra launch.
+    static const QString kNeedsQuote = QStringLiteral(" \t\n\"'\\><~|&;$*?#()`");
+    bool needs = false;
+    for (const QChar c : path)
+        if (kNeedsQuote.contains(c)) { needs = true; break; }
+    if (!needs) return path;
+
+    QString out;
+    out.reserve(path.size() + 8);
+    out += QLatin1Char('"');
+    for (const QChar c : path) {
+        if (c == QLatin1Char('"') || c == QLatin1Char('`')
+            || c == QLatin1Char('$') || c == QLatin1Char('\\'))
+            out += QLatin1Char('\\');
+        out += c;
+    }
+    out += QLatin1Char('"');
+    return out;
+}
+
 QString nexusDomainFor(const QString &profileId)
 {
     if (const GameAdapter *a = GameAdapterRegistry::find(profileId))

@@ -8,8 +8,12 @@
 #include <QLocalSocket>
 #include <QSettings>
 #include <QTimer>
+#include <QStringList>
+
+#include <memory>
 #include <QByteArray>
 
+#include "nxmurl.h"
 #include "logging.h"
 #include "mainwindow.h"
 #include "settings.h"
@@ -221,15 +225,18 @@ int main(int argc, char *argv[])
     theme::captureDefault();
     theme::applyTheme(Settings::uiDarkMode());
 
-    // Collect any nxm:// URL passed as argument (from protocol handler)
-    QString nxmUrl;
-    for (int i = 1; i < argc; ++i) {
-        QString arg = QString::fromLocal8Bit(argv[i]);
-        if (arg.startsWith("nxm://", Qt::CaseInsensitive)) {
-            nxmUrl = arg;
-            break;
-        }
-    }
+    // Collect any nxm:// URL passed as argument (from protocol handler).
+    //
+    // Both schemes, because we register both: checkNxmHandlerRegistration
+    // writes an nxms.protocol and puts x-scheme-handler/nxms in the desktop
+    // file, and parseNxmUrl accepts it - but this matcher only ever tested
+    // "nxm://", so a real nxms:// link was dropped here without a word and
+    // the app just opened a window.
+    QStringList rawArgs;
+    rawArgs.reserve(argc);
+    for (int i = 0; i < argc; ++i)
+        rawArgs << QString::fromLocal8Bit(argv[i]);
+    const QString nxmUrl = nxmUrlFromArgs(rawArgs);
 
     // Try to connect to an already-running instance
     {
@@ -255,11 +262,40 @@ int main(int argc, char *argv[])
 
     QObject::connect(&server, &QLocalServer::newConnection, [&server, &window]() {
         QLocalSocket *conn = server.nextPendingConnection();
-        QObject::connect(conn, &QLocalSocket::readyRead, [conn, &window]() {
-            QString url = QString::fromUtf8(conn->readAll()).trimmed();
+        if (!conn) return;
+
+        // Accumulate, and deliver only once the sender has finished talking.
+        //
+        // This used to treat the FIRST readyRead as the whole message. A URL
+        // split across two reads lost its tail, and that failure is invisible:
+        // the path (/mods/N/files/M) comes before the query, so a truncated
+        // nxm:// URL still parses - just without `expires`. An unsigned
+        // request is then sent to the Premium-only endpoint, which refuses it,
+        // and the user is told they need Nexus Premium for a link they got by
+        // clicking "Mod Manager Download". Nothing in between says otherwise.
+        struct Pending { QByteArray buf; bool done = false; };
+        auto state = std::make_shared<Pending>();
+
+        QObject::connect(conn, &QLocalSocket::readyRead, conn, [conn, state]() {
+            state->buf.append(conn->readAll());
+        });
+
+        auto deliver = [conn, state, &window]() {
+            if (state->done) return;          // disconnect + timeout can race
+            state->done = true;
+            state->buf.append(conn->readAll());
+            const QString url = QString::fromUtf8(state->buf).trimmed();
             if (!url.isEmpty())
                 window.handleNxmUrl(url);
             conn->deleteLater();
+        };
+        QObject::connect(conn, &QLocalSocket::disconnected, conn, deliver);
+
+        // A sender that dies without closing cleanly would otherwise hold the
+        // connection, and the link, forever.
+        QTimer::singleShot(5000, conn, [conn, state, deliver]() {
+            if (state->done) return;
+            deliver();
         });
     });
 

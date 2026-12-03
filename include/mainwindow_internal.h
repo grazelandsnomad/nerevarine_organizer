@@ -20,6 +20,20 @@ QString translationRulesPathFor(const QString &language);
 // mainwindow.cpp; used by the toolbar/menu gating there and the config TU.
 QString lootGameFor(const QString &profileId);
 
+// A program path as an Exec= / exec= value may be spelled.
+//
+// The Desktop Entry spec reserves space as the argument separator, so a path
+// containing one must be double-quoted, and inside those quotes a backslash,
+// a double quote, a backtick and a dollar must each be escaped. KIO parses a
+// .protocol exec= the same way. This matters most for an AppImage, which has
+// no fixed home and is routinely saved as
+// "NerevarineOrganizer-0.77-x86_64 (1).AppImage" by a browser that has seen
+// the file before: unquoted, the handler launch silently splits at the space
+// and the nxm:// click appears to do nothing at all.
+//
+// Defined in mainwindow.cpp; used there and by the nxm registration TU.
+QString desktopExecQuote(const QString &path);
+
 // Nexus game domain for a profile - the <game> in nexusmods.com/<game>/mods/N.
 // Usually the profile id itself, but a Skyrim AE profile must ask for
 // skyrimspecialedition. Defined in mainwindow.cpp; used by the import TU when

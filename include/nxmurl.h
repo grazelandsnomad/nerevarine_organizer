@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 #include <expected>
 #include <optional>
@@ -20,6 +21,15 @@ struct NxmTarget {
 // On failure, returns a short reason: "invalid-scheme" (not nxm/nxms),
 // "invalid-path" (not /mods/{id}/files/{id}), "invalid-ids" (non-numeric id).
 std::expected<NxmTarget, QString> parseNxmUrl(const QString &rawUrl);
+
+// The first protocol URL among a process's arguments, or empty.
+//
+// Lives here, beside the parser, because the two have to agree on which
+// schemes count. They did not: the handler registers nxm AND nxms and the
+// parser accepts both, while the argument scan in main() tested only
+// "nxm://" - so a real nxms:// link was dropped without a word and the click
+// merely opened a window.
+QString nxmUrlFromArgs(const QStringList &args);
 
 // -- Nexus *web* (mod-page) URLs -------------------------------------------
 //
