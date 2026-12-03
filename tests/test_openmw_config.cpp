@@ -2,12 +2,16 @@
 #include "load_order_merge.h"
 #include "master_satisfaction.h"
 #include "pluginparser.h"
+#include "openmw_paths.h"
+#include "settings.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 
 #include <iostream>
@@ -1762,13 +1766,180 @@ static void run_sync_prep()
     testEmptyInputs();
 }
 
+// -- openmw_paths: which OpenMW, and where it keeps its config --
+
+namespace {
+
+const QString kHome = QStringLiteral("/home/u");
+const QString kSystemWrapper =
+    QStringLiteral("/var/lib/flatpak/exports/bin/org.openmw.OpenMW");
+const QString kUserWrapper =
+    kHome + QStringLiteral("/.local/share/flatpak/exports/bin/org.openmw.OpenMW");
+const QString kFlatpakConfig =
+    kHome + QStringLiteral("/.var/app/org.openmw.OpenMW/config/openmw");
+
+void touchFile(const QString &path)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    if (f.open(QIODevice::WriteOnly)) f.write("#!/bin/sh\n");
+}
+
+void testFlatpakIsRecognised()
+{
+    std::cout << "testFlatpakIsRecognised\n";
+    using openmw_paths::isFlatpak;
+    check("the system-wide export wrapper", isFlatpak(kSystemWrapper));
+    check("the per-user export wrapper", isFlatpak(kUserWrapper));
+    check("a file inside the installed Flatpak",
+          isFlatpak(QStringLiteral("/var/lib/flatpak/app/org.openmw.OpenMW/x86_64/stable/"
+                                   "abc123/files/bin/openmw")));
+    check("a distro package is not", !isFlatpak(QStringLiteral("/usr/bin/openmw")));
+    check(
+        "a Lutris runner is not",
+        !isFlatpak(kHome + QStringLiteral("/.local/share/lutris/runners/openmw/openmw")));
+    check("another app's wrapper is not",
+          !isFlatpak(QStringLiteral("/var/lib/flatpak/exports/bin/io.github.loot.loot")));
+    check("no binary is not", !isFlatpak(QString()));
+}
+
+void testConfigFolderFollowsTheBuild()
+{
+    std::cout << "testConfigFolderFollowsTheBuild\n";
+    using openmw_paths::configDirFor;
+    check("the Flatpak reads its sandbox's config",
+          configDirFor(kSystemWrapper, kHome) == kFlatpakConfig,
+          configDirFor(kSystemWrapper, kHome));
+    check("a per-user Flatpak too", configDirFor(kUserWrapper, kHome) == kFlatpakConfig);
+#ifndef Q_OS_WIN
+    check("a distro package reads ~/.config/openmw",
+          configDirFor(QStringLiteral("/usr/bin/openmw"), kHome) ==
+              kHome + QStringLiteral("/.config/openmw"));
+    check("with no OpenMW found, ~/.config/openmw as before",
+          configDirFor(QString(), kHome) == kHome + QStringLiteral("/.config/openmw"));
+#endif
+}
+
+void testStartRunsTheGameNotTheLauncher()
+{
+    std::cout << "testStartRunsTheGameNotTheLauncher\n";
+    using openmw_paths::commandFor;
+    const auto native =
+        commandFor(QStringLiteral("/usr/bin/openmw"), QStringLiteral("openmw"));
+    check("a distro package runs itself, with no arguments",
+          native.program == QStringLiteral("/usr/bin/openmw") && native.args.isEmpty());
+
+    // The wrapper's default command is openmw-launcher, so running it as it
+    // is would open the launcher from Start.
+    const auto game = commandFor(kSystemWrapper, QStringLiteral("openmw"));
+    check("the Flatpak's game is named through flatpak run",
+          game.program == QStringLiteral("flatpak") &&
+              game.args ==
+                  QStringList({QStringLiteral("run"), QStringLiteral("--command=openmw"),
+                               QStringLiteral("org.openmw.OpenMW")}),
+          game.program + QLatin1Char(' ') + game.args.join(QLatin1Char(' ')));
+    const auto launcher = commandFor(kUserWrapper, QStringLiteral("openmw-launcher"));
+    check("and so is its launcher",
+          launcher.args.contains(QStringLiteral("--command=openmw-launcher")));
+}
+
+void testLauncherWatchLooksForTheRealProcess()
+{
+    std::cout << "testLauncherWatchLooksForTheRealProcess\n";
+    using openmw_paths::processNameFor;
+    check("a distro launcher runs under its own file name",
+          processNameFor(QStringLiteral("/usr/bin/openmw-launcher"),
+                         QStringLiteral("openmw-launcher")) ==
+              QStringLiteral("openmw-launcher"));
+    check("the Flatpak's runs under the program's name, not the wrapper's",
+          processNameFor(kSystemWrapper, QStringLiteral("openmw-launcher")) ==
+              QStringLiteral("openmw-launcher"));
+}
+
+void testFlatpakWrapperIsFound()
+{
+    std::cout << "testFlatpakWrapperIsFound\n";
+    QTemporaryDir home;
+    // A system-wide install on this machine is found first; the per-user one
+    // is what this test can lay out.
+    const bool systemWide = QFileInfo::exists(kSystemWrapper);
+    if (!systemWide)
+        check("nothing installed, nothing found",
+              openmw_paths::flatpakWrapper(home.path()).isEmpty());
+    const QString user = home.filePath(
+        QStringLiteral(".local/share/flatpak/exports/bin/org.openmw.OpenMW"));
+    touchFile(user);
+    check("the per-user wrapper is found",
+          openmw_paths::flatpakWrapper(home.path()) ==
+              (systemWide ? kSystemWrapper : user),
+          openmw_paths::flatpakWrapper(home.path()));
+}
+
+// configDir() reads Morrowind's two settings; the harness in main() keeps them
+// in a temporary QSettings.
+void testConfigDirFollowsTheSavedPath()
+{
+    std::cout << "testConfigDirFollowsTheSavedPath\n";
+    QTemporaryDir tmp;
+    const QString wrapper = tmp.filePath(QStringLiteral("exports/bin/org.openmw.OpenMW"));
+    const QString native  = tmp.filePath(QStringLiteral("bin/openmw"));
+    touchFile(wrapper);
+    touchFile(native);
+    const QString id = QStringLiteral("morrowind");
+    const QString flatpakDir =
+        QDir::homePath() + QStringLiteral("/.var/app/org.openmw.OpenMW/config/openmw");
+
+    Settings::setOpenmwPath(id, wrapper);
+    Settings::setOpenmwLauncherPath(id, QString());
+    check("Start set to the Flatpak: its sandbox's folder",
+          openmw_paths::configDir() == flatpakDir, openmw_paths::configDir());
+    check("and the files are in it",
+          openmw_paths::configFile(QStringLiteral("openmw.cfg")) ==
+              flatpakDir + QStringLiteral("/openmw.cfg"));
+
+    Settings::setOpenmwPath(id, native);
+    check("changing Start moves the folder with it, not a stale answer",
+          openmw_paths::configDir() ==
+              openmw_paths::configDirFor(native, QDir::homePath()),
+          openmw_paths::configDir());
+
+    Settings::setOpenmwPath(id, tmp.filePath(QStringLiteral("gone/openmw")));
+    Settings::setOpenmwLauncherPath(id, wrapper);
+    check("a Start path that is gone falls back to the Launcher's",
+          openmw_paths::configDir() == flatpakDir, openmw_paths::configDir());
+
+    Settings::setOpenmwPath(id, QString());
+    Settings::setOpenmwLauncherPath(id, QString());
+}
+
+} // namespace
+
+static void run_openmw_paths()
+{
+    std::cout << "=== openmw_paths ===\n";
+    testFlatpakIsRecognised();
+    testConfigFolderFollowsTheBuild();
+    testStartRunsTheGameNotTheLauncher();
+    testLauncherWatchLooksForTheRealProcess();
+    testFlatpakWrapperIsFound();
+    testConfigDirFollowsTheSavedPath();
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    // configDir() reads QSettings: keep that off the real settings file.
+    QTemporaryDir settingsDir;
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDir.path());
+    QCoreApplication::setOrganizationName(QStringLiteral("nerevarine-test"));
+    QCoreApplication::setApplicationName(QStringLiteral("openmw-config-test"));
+    QStandardPaths::setTestModeEnabled(true);
 
     run_config_writer();
     run_launcher_cfg();
     run_sync_prep();
+    run_openmw_paths();
 
     std::cout << "\n"
               << s_passed << " passed, "

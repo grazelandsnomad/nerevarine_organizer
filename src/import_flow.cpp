@@ -6,6 +6,7 @@
 #include "modlist_serializer.h"
 #include "nxmurl.h"
 #include "openmwconfigwriter.h"
+#include "openmw_paths.h"
 #include "prompts.h"
 #include "subprocess.h"
 #include "translator.h"
@@ -535,11 +536,10 @@ void ImportFlow::onImportModList()
 
 void ImportFlow::onImportFromOpenMWConfig()
 {
-    // Default location -- on Linux at least.  If absent, fall through
-    // to a file picker so Flatpak / snap / custom XDG_CONFIG_HOME users
-    // can point us at the right file.
-    const QString defaultCfg = QDir::homePath() +
-        QStringLiteral("/.config/openmw/openmw.cfg");
+    // Where the OpenMW the app starts keeps it, the Flatpak's included. If
+    // absent, fall through to a file picker so snap or custom
+    // XDG_CONFIG_HOME users can point us at the right file.
+    const QString defaultCfg = openmw_paths::configFile(QStringLiteral("openmw.cfg"));
 
     QString cfgPath = defaultCfg;
     if (!QFileInfo::exists(cfgPath)) {

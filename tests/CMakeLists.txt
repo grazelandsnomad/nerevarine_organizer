@@ -14,7 +14,8 @@ function(nrv_test name)
 endfunction()
 
 # Hermetic suites: what CI runs, as `ctest -L unit`.
-#   test_openmw_config          openmw.cfg + launcher.cfg writers, sync-prep
+#   test_openmw_config          openmw.cfg + launcher.cfg writers, sync-prep,
+#                               which OpenMW and where it keeps its config
 #   test_fomod                  FOMOD/BAIN install path and the headless wizard
 #                               driver (a real QApplication, offscreen)
 #   test_bethesda               Bethesda deploy, load order, archive ini, proton

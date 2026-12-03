@@ -8,6 +8,7 @@
 #include "mod_cleanup.h"
 #include "mod_naming.h"
 #include "modlist_model.h"
+#include "openmw_paths.h"
 #include "modrow.h"
 #include "modroles.h"
 #include "notify_banner.h"
@@ -636,7 +637,7 @@ LibraryFlow::OrphanInputs LibraryFlow::orphanInputs() const
     // on that picture; the caller decides how loudly to say so.
     if (m_shell.unreadableProfileModlists() > 0) in.referencesComplete = false;
     {   // data= lines the game config still points at
-        QFile cfg(QDir::homePath() + QStringLiteral("/.config/openmw/openmw.cfg"));
+        QFile cfg(openmw_paths::configFile(QStringLiteral("openmw.cfg")));
         if (cfg.exists() && !cfg.isOpen() && !QFileInfo(cfg.fileName()).isReadable())
             in.referencesComplete = false;
         if (cfg.open(QIODevice::ReadOnly | QIODevice::Text)) {

@@ -8,6 +8,7 @@
 #include "plugin_strings.h"
 #include "vanilla_text.h"
 #include "openmwconfigwriter.h"
+#include "openmw_paths.h"
 #include "translate_dialog.h"
 #include "translation_mod.h"
 #include "translation_progress.h"
@@ -2252,14 +2253,7 @@ const vanilla_text::Table &vanillaText()
 // nothing and would have let a worker read a half-built table.
 QString vanillaDataFolder()
 {
-#ifdef Q_OS_WIN
-    const QString cfgPath = QDir::homePath()
-        + QStringLiteral("/Documents/My Games/OpenMW/openmw.cfg");
-#else
-    const QString cfgPath = QDir::homePath()
-        + QStringLiteral("/.config/openmw/openmw.cfg");
-#endif
-    QFile cfg(cfgPath);
+    QFile cfg(openmw_paths::configFile(QStringLiteral("openmw.cfg")));
     if (!cfg.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
 
     const openmw::ImportEntries entries =

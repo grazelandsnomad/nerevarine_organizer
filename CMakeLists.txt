@@ -156,6 +156,7 @@ set(CORE_SOURCES
     src/variant_picker.cpp
     src/firstrunwizard.cpp
     src/openmwconfigwriter.cpp
+    src/openmw_paths.cpp
     src/opengothic.cpp
     src/store_scan.cpp
     src/download_watch.cpp
@@ -338,6 +339,7 @@ set(CORE_SOURCES
     include/firstrunwizard.h
     include/fs_utils.h
     include/openmwconfigwriter.h
+    include/openmw_paths.h
     include/master_satisfaction.h
     include/bsareader.h
     include/safe_fs.h

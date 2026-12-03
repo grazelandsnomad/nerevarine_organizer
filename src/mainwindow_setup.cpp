@@ -22,6 +22,7 @@
 #include "fomodwizard.h"
 #include "bainwizard.h"
 #include "modlist_serializer.h"
+#include "openmw_paths.h"
 #include "modlist_summary_dialog.h"
 #include "nexusclient.h"
 #include "nexuscontroller.h"
@@ -148,7 +149,6 @@ using fsutils::sanitizeFolderName;
 #include "mainwindow_internal.h"
 
 // Moved file-static, forward-declared.
-static QString locateOpenMWBinary(const QString &profileHint) ;
 
 void MainWindow::onLocalFilesDropped(const QStringList &paths)
 {
@@ -1256,77 +1256,6 @@ void MainWindow::setupCentralWidget()
     QTimer::singleShot(0, this, [this]() { m_zoom->applyZoom(m_zoom->current()); });
 }
 
-static QString locateOpenMWBinary(const QString &profileHint)
-{
-    // 1. Explicit per-profile path takes precedence.
-    if (!profileHint.isEmpty() && QFileInfo::exists(profileHint))
-        return profileHint;
-
-    // 2. Probe PATH.
-    const QStringList pathEnv = qEnvironmentVariable("PATH").split(
-#ifdef Q_OS_WIN
-        ';'
-#else
-        ':'
-#endif
-    );
-    const QStringList binNames = {
-#ifdef Q_OS_WIN
-        "openmw.exe", "openmw-launcher.exe"
-#else
-        "openmw", "openmw-launcher"
-#endif
-    };
-    for (const QString &dir : pathEnv)
-        for (const QString &bn : binNames) {
-            QString candidate = QDir(dir).filePath(bn);
-            if (QFileInfo::exists(candidate)) return candidate;
-        }
-
-    // 3. Platform-specific conventional locations.
-#ifdef Q_OS_WIN
-    const QStringList win = {
-        "C:/Program Files/OpenMW/openmw.exe",
-        "C:/Program Files (x86)/OpenMW/openmw.exe",
-        QDir::homePath() + "/AppData/Local/OpenMW/openmw.exe",
-    };
-    for (const QString &p : win) if (QFileInfo::exists(p)) return p;
-#else
-    const QStringList nix = {
-        "/usr/bin/openmw",
-        "/usr/local/bin/openmw",
-        "/var/lib/flatpak/exports/bin/org.openmw.OpenMW",
-        QDir::homePath() + "/.local/share/flatpak/exports/bin/org.openmw.OpenMW",
-        "/snap/bin/openmw",
-        // Lutris ships its own OpenMW runner; if the user installed it via the
-        // Lutris runner manager the binary lives under runners/openmw/<ver>/.
-        QDir::homePath() + "/.local/share/lutris/runners/openmw/openmw",
-        QDir::homePath() + "/.var/app/net.lutris.Lutris/data/lutris/runners/openmw/openmw",
-    };
-    for (const QString &p : nix) if (QFileInfo::exists(p)) return p;
-
-    // Lutris runner-manager installs versioned subdirs (e.g. openmw/0.49.0/openmw).
-    for (const QString &runnersRoot : {
-            QDir::homePath() + "/.local/share/lutris/runners/openmw",
-            QDir::homePath() + "/.var/app/net.lutris.Lutris/data/lutris/runners/openmw"}) {
-        QDir d(runnersRoot);
-        if (!d.exists()) continue;
-        const QStringList versions = d.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);
-        for (const QString &v : versions) {
-            const QString cand = runnersRoot + "/" + v + "/openmw";
-            if (QFileInfo::exists(cand)) return cand;
-        }
-    }
-    // Last resort: any Lutris yml with runner: openmw points at an install with a usable binary.
-    {
-        QString lut = GameProfileRegistry::findLutrisGameExe("openmw");
-        if (!lut.isEmpty() && QFileInfo::exists(lut)) return lut;
-    }
-#endif
-
-    return QString();
-}
-
 void MainWindow::onModlistSummary()
 {
     // Aggregate sizes (refresh first so newly-installed mods get measured).
@@ -1389,13 +1318,12 @@ void MainWindow::onModlistSummary()
     view.modsDir     = m_modsDir;
 #ifdef Q_OS_WIN
     view.platform  = QStringLiteral("Windows");
-    view.openmwCfg = QDir::homePath() + "/Documents/My Games/OpenMW/openmw.cfg";
 #else
     view.platform  = QStringLiteral("Linux");
-    view.openmwCfg = QDir::homePath() + "/.config/openmw/openmw.cfg";
 #endif
+    view.openmwCfg = openmw_paths::configFile(QStringLiteral("openmw.cfg"));
 
-    const QString openmwPath = locateOpenMWBinary(m_openmwPath);
+    const QString openmwPath = openmw_paths::locateBinary(m_openmwPath);
     view.openmwBinary = openmwPath.isEmpty() ? T("summary_openmw_not_found")
                                              : openmwPath;
 
@@ -1453,23 +1381,11 @@ void MainWindow::onCreateDiagnosticBundle()
                                           QFileInfo(loadOrderPath()).fileName());
 
     // -- Copy openmw.cfg ---
-#ifdef Q_OS_WIN
-    const QString openmwCfg = QDir::homePath() +
-        QStringLiteral("/Documents/My Games/OpenMW/openmw.cfg");
-#else
-    const QString openmwCfg = QDir::homePath() +
-        QStringLiteral("/.config/openmw/openmw.cfg");
-#endif
+    const QString openmwCfg = openmw_paths::configFile(QStringLiteral("openmw.cfg"));
     const bool gotCfg = copyIfExists(openmwCfg, QStringLiteral("openmw.cfg"));
 
     // -- Tail OpenMW.log so the bundle stays manageable on multi-MB logs ---
-#ifdef Q_OS_WIN
-    const QString openmwLog = QDir::homePath() +
-        QStringLiteral("/Documents/My Games/OpenMW/openmw.log");
-#else
-    const QString openmwLog = QDir::homePath() +
-        QStringLiteral("/.config/openmw/openmw.log");
-#endif
+    const QString openmwLog = openmw_paths::configFile(QStringLiteral("openmw.log"));
     bool gotLog = false;
     if (QFileInfo::exists(openmwLog)) {
         QFile in(openmwLog);
@@ -1798,8 +1714,8 @@ void MainWindow::onInspectOpenMWSetup()
 
     QString summary;
     summary += QString("Profile: %1\n").arg(currentProfile().displayName);
-    summary += QString("openmw.cfg: %1/.config/openmw/openmw.cfg\n")
-                   .arg(QDir::homePath());
+    summary += QString("openmw.cfg: %1\n")
+                   .arg(openmw_paths::configFile(QStringLiteral("openmw.cfg")));
     summary += QString("Installed mods: %1 (%2 enabled)\n")
                    .arg(totalMods).arg(enabledMods);
     summary += QString("Data folders emitted: %1\n").arg(dataFolders);

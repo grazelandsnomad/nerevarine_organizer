@@ -23,6 +23,7 @@
 #include "installcontroller.h"
 #include "modlist_model.h"
 #include "modlist_serializer.h"
+#include "openmw_paths.h"
 #include "modlist_summary_dialog.h"
 #include "mod_sharing.h"
 #include "loadordercontroller.h"
@@ -1839,7 +1840,7 @@ void MainWindow::runSplashScreenHelper(const QString &modRoot)
     // Find the base game's Splash/ directory from external data= in openmw.cfg.
     QString baseGameSplash;
     {
-        QFile cfg(QDir::homePath() + "/.config/openmw/openmw.cfg");
+        QFile cfg(openmw_paths::configFile(QStringLiteral("openmw.cfg")));
         if (cfg.open(QIODevice::ReadOnly | QIODevice::Text)) {
             const QStringList externals =
                 openmw::externalDataPaths(QString::fromUtf8(cfg.readAll()));
@@ -3117,14 +3118,14 @@ void MainWindow::onInspectConflicts()
 // (defined later, near onLaunchGame)
 
 
-// OpenMW Log Triage - parse ~/.config/openmw/openmw.log and surface known
-// error shapes grouped by the mod owning the offending plugin. Does what you'd
-// do by hand: read the log, spot "asks for parent file" / "Failed loading
-// X.esp", chase X.esp back to the mod. The triage logic lives in log_triage.cpp;
-// this slot stays thin: read file, build TriageMod list, render.
+// OpenMW Log Triage - parse openmw.log and surface known error shapes grouped
+// by the mod owning the offending plugin. Does what you'd do by hand: read the
+// log, spot "asks for parent file" / "Failed loading X.esp", chase X.esp back
+// to the mod. The triage logic lives in log_triage.cpp; this slot stays thin:
+// read file, build TriageMod list, render.
 void MainWindow::onTriageOpenMWLog()
 {
-    const QString logPath = QDir::homePath() + "/.config/openmw/openmw.log";
+    const QString logPath = openmw_paths::configFile(QStringLiteral("openmw.log"));
     QFile lf(logPath);
     if (!lf.open(QIODevice::ReadOnly | QIODevice::Text)) {
         ui::info(this, T("log_triage_title"), T("log_triage_no_log").arg(logPath));

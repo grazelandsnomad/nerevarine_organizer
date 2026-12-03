@@ -7,6 +7,7 @@
 #include "modlist_model.h"
 #include "modrow.h"
 #include "settings.h"
+#include "openmw_paths.h"
 #include "separatordialog.h"
 #include "mod_row.h"
 #include "modroles.h"
@@ -2316,9 +2317,12 @@ bool DeployFlow::launchProgram(QString &storedPath,
                                 const QString &execName, const QString &locateTitle,
                                 bool monitored)
 {
-    // Auto-detect via PATH if not configured or binary moved
+    // Auto-detect via PATH if not configured or binary moved, then the
+    // Flathub OpenMW, which puts no openmw on PATH.
     if (storedPath.isEmpty() || !QFile::exists(storedPath)) {
         storedPath = QStandardPaths::findExecutable(execName);
+        if (storedPath.isEmpty())
+            storedPath = openmw_paths::flatpakWrapper(QDir::homePath());
         if (!storedPath.isEmpty() && savePath)
             savePath(storedPath);
     }
@@ -2331,6 +2335,11 @@ bool DeployFlow::launchProgram(QString &storedPath,
         if (savePath) savePath(storedPath);
     }
 
+    // The Flatpak's wrapper would open the launcher whichever button was
+    // pressed, so the program is named through flatpak run.
+    const openmw_paths::Command cmd = openmw_paths::commandFor(storedPath, execName);
+    qCInfo(logging::lcLaunch) << "launch" << execName << "via" << cmd.program << cmd.args;
+
     if (monitored) {
         auto *proc = new QProcess(this);
         subprocess::applyEnv(*proc);  // scrub AppImage Qt env for the launched program
@@ -2342,7 +2351,7 @@ bool DeployFlow::launchProgram(QString &storedPath,
             if (code != 0)
                 QTimer::singleShot(0, this, [this] { m_shell.triageOpenMWLog(); });
         });
-        proc->start(storedPath, {});
+        proc->start(cmd.program, cmd.args);
         if (!proc->waitForStarted(3000)) {
             proc->deleteLater();
             ui::warn(m_shell.dialogParent(), T("launch_error_title"), T("launch_error_body").arg(storedPath));
@@ -2351,7 +2360,7 @@ bool DeployFlow::launchProgram(QString &storedPath,
         emit launchMonitored();
         return true;
     }
-    if (!subprocess::startDetached(storedPath, {})) {
+    if (!subprocess::startDetached(cmd.program, cmd.args)) {
         ui::warn(m_shell.dialogParent(), T("launch_error_title"), T("launch_error_body").arg(storedPath));
         return false;
     }
@@ -2590,7 +2599,8 @@ void DeployFlow::onLaunchOpenMWLauncher()
     if (launchProgram(path,
                       [id](const QString &p) { Settings::setOpenmwLauncherPath(id, p); },
                       "openmw-launcher", T("launch_locate_launcher")))
-        watchLauncher(QFileInfo(path).fileName());
+        watchLauncher(
+            openmw_paths::processNameFor(path, QStringLiteral("openmw-launcher")));
     else
         emit launcherFinished();
     m_shell.setOpenmwLauncherPath(path);

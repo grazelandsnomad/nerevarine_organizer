@@ -18,6 +18,7 @@
 #include "bainwizard.h"
 #include "modlist_model.h"
 #include "modlist_serializer.h"
+#include "openmw_paths.h"
 #include "modlist_summary_dialog.h"
 #include "mod_sharing.h"
 #include "loadordercontroller.h"
@@ -157,9 +158,9 @@ static QString lootFlatpakAppId(const QString &lootPath);
 // If `lootPath` is a Flatpak export symlink (…/flatpak/exports/bin/<app.id>),
 // return its Flatpak app id (e.g. "io.github.loot.loot"); otherwise empty.
 // Running the symlink directly runs in LOOT's default sandbox, which can't read
-// mods dirs (often on /mnt/...) nor write ~/.config/openmw/openmw.cfg - so it
-// finds no plugins and exits. Non-empty result means launch via `flatpak run`
-// with explicit --filesystem grants (see lootCommand()).
+// mods dirs (often on /mnt/...) nor write openmw.cfg - so it finds no plugins
+// and exits. Non-empty result means launch via `flatpak run` with explicit
+// --filesystem grants (see lootCommand()).
 static QString lootFlatpakAppId(const QString &lootPath)
 {
 #ifndef Q_OS_WIN
@@ -178,6 +179,9 @@ static QString lootFlatpakAppId(const QString &lootPath)
 //   --filesystem=host             read plugins from any mods dir / mount
 //   --filesystem=xdg-config/openmw read+write the OpenMW config (LOOT rewrites
 //                                  openmw.cfg's content= order) at its real path
+//   --filesystem=<config folder>  the same for the folder the app writes, which
+//                                  for the Flatpak OpenMW is under ~/.var/app:
+//                                  host access leaves ~/.var/app out
 // LOOT is a user-installed, trusted tool, so host access is acceptable; the
 // alternative (enumerating every data= path) would silently miss a mods root
 // and reproduce the exact "no plugins" failure this fixes.
@@ -192,6 +196,7 @@ lootCommand(const QString &lootPath, const QStringList &lootArgs)
         QStringLiteral("run"),
         QStringLiteral("--filesystem=host"),
         QStringLiteral("--filesystem=xdg-config/openmw"),
+        QStringLiteral("--filesystem=") + openmw_paths::configDir(),
         fpId,
     };
     args += lootArgs;
@@ -309,14 +314,13 @@ void MainWindow::saveLoadOrder()
 }
 
 // Reads the `content=` list from openmw.cfg in their current order.
-// Linux path only for now - matches the rest of our Morrowind-profile code.
 // Used after LOOT writes a newly-sorted cfg to pull the order back into
 // loadOrderRef(), and at startup to respect reorders done in OpenMW Launcher.
 static QStringList readOpenMWContentOrder()
 {
     QStringList out;
-    QString path = QDir::homePath() + "/.config/openmw/openmw.cfg";
-    QFile f(path);
+
+    QFile f(openmw_paths::configFile(QStringLiteral("openmw.cfg")));
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return out;
     QTextStream in(&f);
     while (!in.atEnd()) {
@@ -340,8 +344,8 @@ void MainWindow::absorbExternalLoadOrder()
 {
     if (m_profiles->isEmpty() || currentProfile().id != "morrowind") return;
 
-    const QString cfgPath      = QDir::homePath() + "/.config/openmw/openmw.cfg";
-    const QString launcherPath = QDir::homePath() + "/.config/openmw/launcher.cfg";
+    const QString cfgPath      = openmw_paths::configFile(QStringLiteral("openmw.cfg"));
+    const QString launcherPath = openmw_paths::configFile(QStringLiteral("launcher.cfg"));
     const QFileInfo cfgInfo(cfgPath);
     const QFileInfo launcherInfo(launcherPath);
     if (!cfgInfo.exists() && !launcherInfo.exists()) return;
@@ -1326,7 +1330,8 @@ void MainWindow::syncOpenMWConfig()
     QElapsedTimer syncPhase;
     syncPhase.start();
 
-    const QString cfgPath = QDir::homePath() + "/.config/openmw/openmw.cfg";
+    const QString cfgPath = openmw_paths::configFile(QStringLiteral("openmw.cfg"));
+
     const QStringList contentExts{".esp", ".esm", ".omwaddon", ".omwscripts"};
 
     // Build the pure ConfigMod list from modlist UI state + filesystem probes.
@@ -1520,7 +1525,7 @@ void MainWindow::syncOpenMWConfig()
     }
     QString launcherCfgText;
     {
-        QFile lf(QDir::homePath() + "/.config/openmw/launcher.cfg");
+        QFile lf(QFileInfo(cfgPath).dir().filePath(QStringLiteral("launcher.cfg")));
         if (lf.open(QIODevice::ReadOnly | QIODevice::Text))
             launcherCfgText = QString::fromUtf8(lf.readAll());
     }
@@ -1594,7 +1599,7 @@ void MainWindow::syncOpenMWConfig()
     // worker below. The actual launcher.cfg read+render+write runs on
     // the worker so the user-facing UI doesn't see this file IO either.
     const QString launcherPath =
-        QDir::homePath() + "/.config/openmw/launcher.cfg";
+        QFileInfo(cfgPath).dir().filePath(QStringLiteral("launcher.cfg"));
     QStringList lDataPaths;
     QStringList lContent;
     for (const QString &raw : rendered.split('\n')) {
@@ -1629,7 +1634,7 @@ void MainWindow::syncOpenMWConfig()
             };
 
             (void)safefs::snapshotBackup(cfgPath);
-            // ~/.config/openmw does not exist until OpenMW has run once;
+            // The config folder does not exist until OpenMW has run once;
             // without it the write failed and a red "Could not save
             // openmw.cfg" banner greeted every new user at startup.
             QDir().mkpath(QFileInfo(cfgPath).path());
