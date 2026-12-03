@@ -1137,6 +1137,76 @@ static void run_proton_paths()
         check("compatdataRootsFromCommon empty input -> empty",
               proton::compatdataRootsFromCommon({}).isEmpty());
     }
+
+    // A remembered prefix path after the game moved to another drive.
+    //
+    // Verbatim from the install that prompted this: Skyrim was reinstalled
+    // onto a second NVMe, so Data/ resolves to the 4 TB library while the
+    // remembered Plugins.txt still named the 2 TB one. The old prefix is
+    // still there and still readable - which is exactly why "does the file
+    // exist" kept choosing it, and the load order went where the game would
+    // never read it.
+    {
+        const QStringList live = {
+            "/mnt/nvme_4TB/SteamLibrary/steamapps/compatdata",
+            "/home/u/.local/share/Steam/steamapps/compatdata",
+        };
+        const QString stale =
+            "/mnt/nvme_2TB/SteamLibrary/steamapps/compatdata/489830/pfx/drive_c"
+            "/users/steamuser/AppData/Local/Skyrim Special Edition/Plugins.txt";
+        const QString current =
+            "/mnt/nvme_4TB/SteamLibrary/steamapps/compatdata/489830/pfx/drive_c"
+            "/users/steamuser/AppData/Local/Skyrim Special Edition/Plugins.txt";
+
+        // The derivation that produces `live` in the first place. Without it
+        // a game on a second drive is only ever looked for in the default
+        // Steam locations, which name the first library and nothing else.
+        check("the install's own library gives its compatdata root",
+              proton::compatdataRootForInstall(
+                  "/mnt/nvme_4TB/SteamLibrary/steamapps/common/Skyrim Special Edition/Data")
+                  == "/mnt/nvme_4TB/SteamLibrary/steamapps/compatdata");
+        check("and the abandoned library gives a different one",
+              proton::compatdataRootForInstall(
+                  "/mnt/nvme_2TB/SteamLibrary/steamapps/common/Skyrim Special Edition/Data")
+                  == "/mnt/nvme_2TB/SteamLibrary/steamapps/compatdata");
+        check("an install outside any Steam library gives nothing",
+              proton::compatdataRootForInstall("/opt/games/Skyrim/Data").isEmpty()
+              && proton::compatdataRootForInstall("").isEmpty());
+
+        // End to end: the real pair off the machine that reported this. The
+        // remembered Plugins.txt must lose to the library the game is in.
+        const QStringList derived = {
+            proton::compatdataRootForInstall(
+                "/mnt/nvme_4TB/SteamLibrary/steamapps/common/Skyrim Special Edition/Data")
+        };
+        check("so the stale Plugins.txt is rejected against the real install",
+              !proton::prefixPathBelongsTo(stale, derived));
+        check("while the one in the new library is kept",
+              proton::prefixPathBelongsTo(current, derived));
+
+        check("a prefix in the game's own library is kept",
+              proton::prefixPathBelongsTo(current, live));
+        check("one left behind in the old library is not",
+              !proton::prefixPathBelongsTo(stale, live));
+        check("the home library counts too",
+              proton::prefixPathBelongsTo(
+                  "/home/u/.local/share/Steam/steamapps/compatdata/489830/pfx/x",
+                  live));
+        // The user's own choice is never second-guessed: a Heroic or Lutris
+        // prefix is not under steamapps/compatdata at all.
+        check("a hand-set path outside any Steam prefix is left alone",
+              proton::prefixPathBelongsTo(
+                  "/home/u/Games/Heroic/Prefixes/Skyrim/pfx/drive_c/x", live));
+        check("and so is a plain path",
+              proton::prefixPathBelongsTo("/somewhere/Plugins.txt", live));
+        check("with no roots at all, only Steam prefixes are rejected",
+              !proton::prefixPathBelongsTo(stale, {})
+              && proton::prefixPathBelongsTo("/somewhere/Plugins.txt", {}));
+        // Trailing slashes and doubled separators must not change the answer.
+        check("roots are compared as cleaned paths",
+              proton::prefixPathBelongsTo(
+                  current, {"/mnt/nvme_4TB/SteamLibrary/steamapps/compatdata/"}));
+    }
 }
 
 namespace adapters_section {

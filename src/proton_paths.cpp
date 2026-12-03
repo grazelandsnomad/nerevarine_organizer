@@ -55,4 +55,25 @@ QStringList compatdataRootsFromCommon(const QStringList &commonRoots)
     return out;
 }
 
+QString compatdataRootForInstall(const QString &installPath)
+{
+    static const QString kMarker = QStringLiteral("/steamapps/common/");
+    const int idx = installPath.indexOf(kMarker);
+    if (idx <= 0) return {};
+    return QDir::cleanPath(installPath.left(idx)
+                           + QStringLiteral("/steamapps/compatdata"));
+}
+
+bool prefixPathBelongsTo(const QString &path, const QStringList &compatdataRoots)
+{
+    static const QString kMarker = QStringLiteral("/steamapps/compatdata/");
+    const int idx = path.indexOf(kMarker);
+    if (idx < 0) return true;           // not a Steam prefix: not ours to judge
+    const QString root = QDir::cleanPath(path.left(idx)
+                                         + QStringLiteral("/steamapps/compatdata"));
+    for (const QString &cand : compatdataRoots)
+        if (QDir::cleanPath(cand) == root) return true;
+    return false;
+}
+
 } // namespace proton

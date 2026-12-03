@@ -43,4 +43,27 @@ QStringList myGamesDirs(const QString &prefixUserDir, const QString &folder = {}
 // de-duplicated, order preserved.
 QStringList compatdataRootsFromCommon(const QStringList &commonRoots);
 
+// The compatdata root that an install path implies, or empty when the path is
+// not inside a Steam library. "<lib>/steamapps/common/<game>/Data" gives
+// "<lib>/steamapps/compatdata" - which is the ONLY way to find the prefix of a
+// game on a second drive, since Steam puts the prefix in the same library as
+// the game and the default locations name only the first one.
+QString compatdataRootForInstall(const QString &installPath);
+
+// Does a remembered path inside a prefix still belong to one of `roots`?
+//
+// Steam keeps a game's prefix in the library the game itself is installed in.
+// Move the game to another drive and Steam builds a FRESH prefix in the new
+// library and leaves the old one behind - complete, readable, and no longer
+// the one the game runs in. A remembered Plugins.txt guarded only by "the
+// file is still there" therefore keeps choosing the abandoned copy, and the
+// load order gets written somewhere the game will never read. Measured on a
+// real install reinstalled onto a second NVMe: Data/ resolved to the new
+// library while Plugins.txt still named the old one, a month stale.
+//
+// True for any path that is not inside a steamapps/compatdata at all: that is
+// a path the user set by hand - a Heroic or Lutris prefix, a flatpak layout -
+// and overriding a deliberate choice would be worse than the staleness.
+bool prefixPathBelongsTo(const QString &path, const QStringList &compatdataRoots);
+
 } // namespace proton

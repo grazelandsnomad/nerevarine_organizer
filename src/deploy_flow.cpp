@@ -386,9 +386,10 @@ void DeployFlow::onTuneSkyrimIni()
 static QStringList bethesdaCompatdataRoots(const QString &dataDir)
 {
     QStringList out;
-    const QString marker = QStringLiteral("/steamapps/common/");
-    const int idx = dataDir.indexOf(marker);
-    if (idx > 0) out << dataDir.left(idx) + "/steamapps/compatdata";
+    // Derived from the install first: a game on a second library has its
+    // prefix there too, and the default locations below name only the first.
+    const QString own = proton::compatdataRootForInstall(dataDir);
+    if (!own.isEmpty()) out << own;
     const QString home = QDir::homePath();
     out << home + "/.local/share/Steam/steamapps/compatdata"
         << home + "/.steam/steam/steamapps/compatdata";
@@ -408,6 +409,14 @@ static QStringList bethesdaPrefixUserDirs(const GameAdapter *adapter,
         out << proton::prefixUserDir(root, appId);
     out.removeAll(QString());
     return out;
+}
+
+// Does a remembered prefix path still belong to where the game is installed?
+// The rule itself is pure and lives in proton_paths (and is unit-tested
+// there); here it is simply paired with this install's candidate roots.
+static bool prefixPathStillBelongs(const QString &path, const QString &dataDir)
+{
+    return proton::prefixPathBelongsTo(path, bethesdaCompatdataRoots(dataDir));
 }
 
 // The prefix registry to record DLL overrides in: the first user.reg that
@@ -578,9 +587,17 @@ static QString resolveBethesdaPluginsTxt(const QString &id,
                                          const GameAdapter *adapter,
                                          const QString &dataDir)
 {
-    // A remembered path is one a deploy wrote; it stays while the file does.
+    // A remembered path is one a deploy wrote; it stays while the file does
+    // AND while it still belongs to the library the game is installed in.
     const QString override = Settings::pluginsTxtPath(id);
-    if (!override.isEmpty() && QFileInfo::exists(override)) return override;
+    if (!override.isEmpty() && !prefixPathStillBelongs(override, dataDir)) {
+        qCInfo(logging::lcLaunch).noquote()
+            << "prefix moved: dropping remembered Plugins.txt" << override
+            << "- it is not in the library holding" << dataDir;
+        Settings::setPluginsTxtPath(id, QString());
+    } else if (!override.isEmpty() && QFileInfo::exists(override)) {
+        return override;
+    }
     // The file as the game spelled it, where the game already made one.
     static const QString kName = QStringLiteral("Plugins.txt");
     if (adapter && adapter->pluginsTxtInDataDir()) {
@@ -613,7 +630,14 @@ static QString resolveBethesdaIniDir(const QString &id,
                                      const QString &dataDir)
 {
     const QString override = Settings::iniDir(id);
-    if (!override.isEmpty() && QDir(override).exists()) return override;
+    if (!override.isEmpty() && !prefixPathStillBelongs(override, dataDir)) {
+        qCInfo(logging::lcLaunch).noquote()
+            << "prefix moved: dropping remembered ini dir" << override
+            << "- it is not in the library holding" << dataDir;
+        Settings::setIniDir(id, QString());
+    } else if (!override.isEmpty() && QDir(override).exists()) {
+        return override;
+    }
     const QString name = adapter ? adapter->myGamesName() : QString();
     if (name.isEmpty()) return {};
 
