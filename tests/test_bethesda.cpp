@@ -1763,6 +1763,52 @@ static void testCyberpunkClassification()
     check("stays out of the first-run chooser", !a->builtin());
 }
 
+// Mafia III: the install folder overlaid whole, like Cyberpunk, but with the
+// exe at its root - so the deploy folder, the game root and the exe's folder
+// are all one folder.
+static void testMafia3Classification()
+{
+    std::cout << "\n[Mafia III: install folder overlaid, exe at its root]\n";
+    const GameAdapter *a = GameAdapterRegistry::find("mafia3");
+    check("adapter exists", a != nullptr);
+    if (!a) return;
+    check("Steam app 360430, the Definitive Edition everyone has",
+          a->steamAppId() == QStringLiteral("360430"), a->steamAppId());
+    check("Steam keeps it in \"Mafia III\" with the exe at the root",
+          a->steamLayout().folder == QStringLiteral("Mafia III") &&
+              a->steamLayout().exe == QStringLiteral("Mafia3DefinitiveEdition.exe"),
+          a->steamLayout().folder + "/" + a->steamLayout().exe);
+    check("GOG names its folder after the edition, same exe",
+          !a->gogLayouts().isEmpty() &&
+              a->gogLayouts().first().folder ==
+                  QStringLiteral("Mafia III Definitive Edition") &&
+              a->gogLayouts().first().exe == a->steamLayout().exe);
+    check("no launcher, so no Launcher button", !a->hasLauncher());
+    check("deploys into the exe's own folder (dataSubdir \".\")",
+          a->dataSubdir() == QStringLiteral("."), a->dataSubdir());
+    check("overlays as-is", a->overlayDeploy());
+    // The default ".." would put the game root in steamapps/common, where the
+    // exe check finds no game and the moved-game logic goes looking for one.
+    check("the game root is the deploy folder itself",
+          a->gameRootFromData() == QStringLiteral("."), a->gameRootFromData());
+    const QString install = QStringLiteral("/lib/steamapps/common/Mafia III");
+    check("so the game root resolves to the install folder",
+          QDir::cleanPath(QDir::cleanPath(install + "/" + a->dataSubdir()) + "/" +
+                          a->gameRootFromData()) == install);
+    check("every file is a manual download (no Mod Manager Download button)",
+          a->manualDownloadsOnly());
+    check("no plugin list to write", a->loadOrderStyle() == LoadOrderStyle::Unknown);
+    check("no script extender to launch instead of the game",
+          a->scriptExtenderLoaders().isEmpty());
+    check("its own Nexus section is its id", a->nexusDomain() == QStringLiteral("mafia3"),
+          a->nexusDomain());
+    check("and that domain resolves back to it",
+          GameAdapterRegistry::findByNexusDomain("mafia3") == a);
+    // Built against a fake install, as Cyberpunk was before 0.76.
+    check("not pinned until a real install has been through it", !a->pinned());
+    check("stays out of the first-run chooser", !a->builtin());
+}
+
 // An nxm:// URL names a Nexus DOMAIN, while the adapters are keyed by profile
 // id. The download guard needs the adapter behind a domain to name the game
 // and to offer to add it, so the two spellings have to meet somewhere.
@@ -1856,6 +1902,7 @@ static void run_game_adapters()
     adapters_section::testEnderalClassification();
     adapters_section::testDarkSouls2Classification();
     adapters_section::testCyberpunkClassification();
+    adapters_section::testMafia3Classification();
     adapters_section::testAdapterByNexusDomain();
     adapters_section::testArchiveConfigPerEngineFamily();
     adapters_section::testFallout4IsDiscoverable();

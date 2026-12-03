@@ -710,6 +710,10 @@ static void run_install_layout()
     expectDive("does not dive into bare bin/", {"bin"}, {}, QString());
     expectDive("does not dive into bare mods/", {"mods"}, {}, QString());
     expectDive("does not dive into bare engine/", {"engine"}, {}, QString());
+    // Mafia III: nearly every mod is a copy of the game's sds_retail/ tree,
+    // and the overlay needs it kept as the top folder.
+    expectDive("does not dive into bare sds_retail/", {"sds_retail"}, {}, QString());
+    expectDive("sds_retail check is case-insensitive", {"SDS_Retail"}, {}, QString());
     // A wrapper that merely CONTAINS one still dives - the rule is about the
     // wrapper's own name, not what is inside it.
     expectDive("still dives into a wrapper holding SKSE/",

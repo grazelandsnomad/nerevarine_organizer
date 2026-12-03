@@ -96,6 +96,12 @@ bool isDataRootName(const QString &folderName)
         "engine",
         "bin",
         "mods",
+        // Mafia III: the game reads its .sds archives from sds_retail/, and a
+        // mod that is nothing but that tree - the usual shape - has to keep
+        // it as its top folder, or the overlay lands tables/tables.sds at the
+        // install root instead of in sds_retail/tables/. Its ScriptHook's
+        // scripts/ is already above.
+        "sds_retail",
     };
     return kDataRootNames.contains(folderName.toLower());
 }

@@ -499,6 +499,51 @@ public:
     bool             pinned() const override { return true; }
 };
 
+// -- Hangar 13 ----------------------------------------------------------
+// Mafia III is played as its Definitive Edition everywhere: Steam app 360430
+// became the DE in 2020 for everyone who owned the original, and GOG sells
+// only the DE. The game reads its assets out of .sds archives under
+// sds_retail/, and nearly every mod is a copy of that tree with some of them
+// replaced - "copy sds_retail into your Mafia III folder, replace when asked" -
+// so the install folder is overlaid as-is. The exe sits at its root
+// (dataSubdir "."), which is also the game root: gameRootFromData is "." as
+// for Cyberpunk, since the default ".." would name steamapps/common. Writing
+// over the game's own files is what the deploy's displaced-file backup is
+// for; undeploy puts the originals back.
+//
+// Nexus has no mod-manager integration for it, so there is no Mod Manager
+// Download button and every file there is a manual download.
+//
+// Built against a fake install: nobody here owns the game yet, so it stays
+// unpinned until one has been through it. The layouts are community reports
+// (Steam's "Mafia III" folder with the exe at its root, GOG's "Mafia III
+// Definitive Edition"), not something read off an install.
+class Mafia3Adapter : public GameAdapter {
+public:
+    QString id() const override { return QStringLiteral("mafia3"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Mafia III: Definitive Edition");
+    }
+    QString     steamAppId() const override { return QStringLiteral("360430"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Mafia III", "Mafia3DefinitiveEdition.exe", ""};
+    }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {
+            {"Mafia III Definitive Edition", "Mafia3DefinitiveEdition.exe", ""},
+        };
+    }
+    // Lutris names a config after the game's slug ("mafia-iii-definitive-
+    // edition-<n>.yml"); "mafia-iii" cannot match Mafia II's.
+    QStringList lutrisTokens() const override { return {"mafia-iii"}; }
+    bool        manualDownloadsOnly() const override { return true; }
+    QString     dataSubdir() const override { return QStringLiteral("."); }
+    QString     gameRootFromData() const override { return QStringLiteral("."); }
+};
+
 class WitcherAdapter : public GameAdapter {
 public:
     QString id()          const override { return QStringLiteral("witcher"); }
@@ -823,6 +868,7 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<SkywindAdapter>());
         out->push_back(std::make_unique<SkyblivionAdapter>());
         out->push_back(std::make_unique<Cyberpunk2077Adapter>());
+        out->push_back(std::make_unique<Mafia3Adapter>());
         out->push_back(std::make_unique<WitcherAdapter>());
         out->push_back(std::make_unique<Witcher2Adapter>());
         out->push_back(std::make_unique<Witcher3Adapter>());
