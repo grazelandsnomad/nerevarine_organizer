@@ -24,6 +24,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <optional>
+
 namespace game_match {
 
 enum class Verdict {
@@ -57,6 +59,26 @@ struct Result {
 Result classify(const QString    &urlDomain,
                 const QStringList &profileDomains,
                 int                currentIdx);
+
+// Which Nexus section a hand-downloaded archive came from, for a game Nexus
+// files in more than one (Mafia III: mafia3 and mafia3definitiveedition).
+// Each section numbers its mods on its own, so the mod id in the file name is
+// a different mod in each; what tells them apart is which one lists this
+// exact file. Nexus names an archive after its mod, its id, its version and
+// the upload time, so two sections listing the same name does not happen.
+struct SectionReply {
+    QString domain;
+    // The archive names that section's page for the mod id lists
+    // (NexusClient::FileEntry::fileName); empty when the section has no mod
+    // of that number. nullopt when it did not answer, which is evidence of
+    // nothing.
+    std::optional<QStringList> fileNames;
+};
+
+// The one domain whose list names `archiveName`, compared without case. Empty
+// when none does, or more than one does: the caller then asks rather than
+// attach the wrong mod's page.
+QString pickSection(const QString &archiveName, const QList<SectionReply> &replies);
 
 } // namespace game_match
 

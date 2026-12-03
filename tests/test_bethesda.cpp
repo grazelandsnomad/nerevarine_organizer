@@ -1831,6 +1831,42 @@ static void testAdapterByNexusDomain()
           ae != nullptr && ae->nexusDomain() == QStringLiteral("skyrimspecialedition"),
           ae ? ae->nexusDomain() : QStringLiteral("<null>"));
 
+    // Mafia III has a second section, the Definitive Edition's, and its
+    // files are for the same install.
+    const GameAdapter *mafia = GameAdapterRegistry::find("mafia3");
+    check("Mafia III lists both of its sections, its own first",
+          mafia &&
+              mafia->nexusDomains() == QStringList({"mafia3", "mafia3definitiveedition"}),
+          mafia ? mafia->nexusDomains().join(",") : QStringLiteral("<null>"));
+    check("the DE section resolves to Mafia III",
+          mafia &&
+              GameAdapterRegistry::findByNexusDomain("mafia3definitiveedition") == mafia);
+    check("whatever its case", mafia && GameAdapterRegistry::findByNexusDomain(
+                                            "Mafia3DefinitiveEdition") == mafia);
+    check("and is compared as Mafia III's own section",
+          GameAdapterRegistry::primaryNexusDomain("mafia3definitiveedition") ==
+              QStringLiteral("mafia3"),
+          GameAdapterRegistry::primaryNexusDomain("mafia3definitiveedition"));
+    check("a game's own section is left as it is",
+          GameAdapterRegistry::primaryNexusDomain("skyrimspecialedition") ==
+              QStringLiteral("skyrimspecialedition"));
+    check("so is one nobody ships", GameAdapterRegistry::primaryNexusDomain("quakeiv") ==
+                                        QStringLiteral("quakeiv"));
+    check("a game with one section lists just that one",
+          GameAdapterRegistry::find("morrowind") &&
+              GameAdapterRegistry::find("morrowind")->nexusDomains() ==
+                  QStringList({"morrowind"}));
+    // An alias that were also some game's own section would hand that game's
+    // downloads to the wrong profile.
+    QString clashes;
+    for (const GameAdapter *a : GameAdapterRegistry::all())
+        for (const QString &alias : a->nexusDomainAliases())
+            for (const GameAdapter *b : GameAdapterRegistry::all())
+                if (b->id().compare(alias, Qt::CaseInsensitive) == 0 ||
+                    b->nexusDomain().compare(alias, Qt::CaseInsensitive) == 0)
+                    clashes += a->id() + ":" + alias + " ";
+    check("no alias is another game's own section", clashes.isEmpty(), clashes);
+
     check("a game nobody ships resolves to nothing",
           GameAdapterRegistry::findByNexusDomain("quakeiv") == nullptr);
     check("an empty domain resolves to nothing",

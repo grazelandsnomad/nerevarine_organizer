@@ -405,6 +405,60 @@ static void testGameMatch()
           classify("starfield", blank, 0).verdict == Verdict::Unknown);
 }
 
+// A hand-downloaded file for a game with two Nexus sections (Mafia III). The
+// mod id in its name is a different mod in each section; the one whose page
+// lists this exact file is where it came from, and anything less certain
+// goes to the user instead of attaching another mod's page.
+static void testPickSection()
+{
+    std::cout << "\n[which Nexus section a downloaded file came from]\n";
+
+    using namespace game_match;
+    const QString archive = QStringLiteral("Mafia III ScriptHook-22-1-2-1601234567.zip");
+    const QStringList deFiles{archive,
+                              QStringLiteral("Older ScriptHook-22-1-0-1590000000.zip")};
+    const QStringList oldFiles{QStringLiteral("Car Pack-22-2-0-1480000000.7z")};
+
+    check("the section that lists the file is the one",
+          pickSection(archive,
+                      {{"mafia3", oldFiles}, {"mafia3definitiveedition", deFiles}}) ==
+              QStringLiteral("mafia3definitiveedition"));
+    check("names compare without case",
+          pickSection(archive.toLower(),
+                      {{"mafia3", oldFiles}, {"mafia3definitiveedition", deFiles}}) ==
+              QStringLiteral("mafia3definitiveedition"));
+    // The other section not answering does not unsettle a listing.
+    check("one listing is enough when the other section did not answer",
+          pickSection(archive,
+                      {{"mafia3", std::nullopt}, {"mafia3definitiveedition", deFiles}}) ==
+              QStringLiteral("mafia3definitiveedition"));
+    // A section with no mod of that number answers with an empty list.
+    check("a section without that mod is ruled out",
+          pickSection(archive, {{"mafia3", QStringList()},
+                                {"mafia3definitiveedition", deFiles}}) ==
+              QStringLiteral("mafia3definitiveedition"));
+
+    check("no listing: ask", pickSection(archive, {{"mafia3", oldFiles},
+                                                   {"mafia3definitiveedition", oldFiles}})
+                                 .isEmpty());
+    check(
+        "both list it: ask rather than pick",
+        pickSection(archive, {{"mafia3", deFiles}, {"mafia3definitiveedition", deFiles}})
+            .isEmpty());
+    check("nobody answered: ask",
+          pickSection(archive, {{"mafia3", std::nullopt},
+                                {"mafia3definitiveedition", std::nullopt}})
+              .isEmpty());
+    // A browser's second copy of a download is renamed, and is no longer the
+    // name any page lists.
+    check("a renamed copy is not claimed",
+          pickSection(QStringLiteral("Mafia III ScriptHook-22-1-2-1601234567(1).zip"),
+                      {{"mafia3", oldFiles}, {"mafia3definitiveedition", deFiles}})
+              .isEmpty());
+    check("an empty name is nobody's",
+          pickSection(QString(), {{"mafia3", QStringList{""}}}).isEmpty());
+}
+
 static void testIsNexusModUrl()
 {
     std::cout << "\n[isNexusModUrl]\n";
@@ -433,6 +487,7 @@ int main(int argc, char *argv[])
     testNexusModUrlBuild();
     testIsNexusModUrl();
     testGameMatch();
+    testPickSection();
 
     // integration tests need KIO protocol files + outbound HTTPS; skip in
     // CI/sandbox via the env var

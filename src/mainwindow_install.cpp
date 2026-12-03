@@ -27,6 +27,7 @@
 #include "nxmurl.h"
 #include "download_watch.h"
 #include "game_adapter.h"
+#include "game_match.h"
 #include "notify_banner.h"
 #include "settings.h"
 #include "downloadqueue.h"
@@ -137,7 +138,8 @@ using fsutils::sanitizeFolderName;
 #include "mainwindow_internal.h"
 
 // Moved file-statics, forward-declared so intra-TU order is irrelevant.
-static ModRow findPendingRowForModId(ModListView *list, int modId, const QString &gameId);
+static ModRow findPendingRowForModId(ModListView *list, int modId,
+                                     const QString &nexusDomain);
 static int modIdFromArchiveName(const QString &archiveFileName);
 
 // The archive's fate when an install ends, by archive_policy. Kept, it is
@@ -1399,15 +1401,19 @@ static int modIdFromArchiveName(const QString &archiveFileName)
 
 // Look up a "pending" row that's already waiting for this archive.  A row
 // qualifies if it's not-yet-installed (status 0 or 2), has a Nexus URL with
-// the same mod ID as the archive filename, and belongs to the current game
-// profile.  Used by installLocalArchive to route a manual drag-drop back to
-// the row the user clicked Install on (or that came down from a synced
+// the same mod ID as the archive filename, and that URL is in the archive's
+// Nexus section.  Used by installLocalArchive to route a manual drag-drop back
+// to the row the user clicked Install on (or that came down from a synced
 // modlist), instead of creating a duplicate entry.
+//
+// The section, not the profile id: they differ for Skyrim AE (its mods are
+// skyrimspecialedition's) and for Mafia III, whose two sections each number
+// their mods from 1.
 static ModRow findPendingRowForModId(ModListView *list, int modId,
-                                                const QString &gameId)
+                                     const QString &nexusDomain)
 {
     if (!list || modId <= 0) return nullptr;
-    const QString gameLc = gameId.toLower();
+    const QString gameLc = nexusDomain.toLower();
     for (int i = 0; i < list->count(); ++i) {
         ModRow it = list->item(i);
         if (!it) continue;
@@ -1417,7 +1423,7 @@ static ModRow findPendingRowForModId(ModListView *list, int modId,
         if (url.isEmpty()) continue;
         const auto ref = parseNexusModUrl(url);
         if (!ref) continue;
-        if (!gameLc.isEmpty() && ref->game != gameLc) continue;
+        if (!gameLc.isEmpty() && ref->game.toLower() != gameLc) continue;
         if (ref->modId == modId) return it;
     }
     return nullptr;
@@ -1472,8 +1478,21 @@ void MainWindow::installLocalArchive(const QString &archivePath,
     // appearing at the bottom of the list.
     const QString gameId = m_profiles->isEmpty() ? QString() : currentProfile().id;
     const int archiveModId = modIdFromArchiveName(srcFi.fileName());
+    // The Nexus section the archive is from: the one the caller worked out
+    // (a caught download), else the game's own. A game with two (Mafia III)
+    // numbers its mods in each from 1, so there a bare mod id names a
+    // different mod in each and no row is adopted on a guess.
+    QString archiveDomain;
+    if (const auto hint = parseNexusModUrl(nexusUrlHint)) {
+        archiveDomain = hint->game;
+    } else if (!gameId.isEmpty()) {
+        const QStringList domains = nexusDomainsFor(gameId);
+        if (domains.size() == 1) archiveDomain = domains.first();
+    }
     ModRow placeholder =
-        findPendingRowForModId(m_modList, archiveModId, gameId);
+        archiveDomain.isEmpty()
+            ? nullptr
+            : findPendingRowForModId(m_modList, archiveModId, archiveDomain);
 
     // The archive can also be the newer version of a mod already installed -
     // since Update All, often the one a row is waiting for by hand: the file
@@ -1485,9 +1504,8 @@ void MainWindow::installLocalArchive(const QString &archivePath,
     // installed match gets the Replace / Merge / Separate choice. Before this
     // the new version landed as a second row at the bottom, the old one still
     // in place and still flagged.
-    if (!placeholder && archiveModId > 0 && !gameId.isEmpty()) {
-        const GameAdapter *adapter   = GameAdapterRegistry::find(gameId);
-        const QString      nexusGame = adapter ? adapter->nexusDomain() : gameId;
+    if (!placeholder && archiveModId > 0 && !archiveDomain.isEmpty()) {
+        const QString &nexusGame = archiveDomain;
         // A dropped archive carries no file id, so only a LONE waiting row of
         // the page is taken as the one it is for; with several waiting (a
         // main and an optional file both updated) the question names them.
@@ -1664,11 +1682,25 @@ void MainWindow::onDownloadCaught(const QString &path)
 
     const QString file = QFileInfo(path).fileName();
     const int modId = download_watch::nexusModIdFromFileName(file);
-    const QString domain = m_profiles->isEmpty() ? QString()
-                                                 : nexusDomainFor(currentProfile().id);
-    const QString url = (modId > 0 && !domain.isEmpty())
-        ? nexusModUrl(domain, modId) : QString();
+    const QStringList domains =
+        m_profiles->isEmpty() ? QStringList() : nexusDomainsFor(currentProfile().id);
+    // A game with two Nexus sections numbers its mods in each from 1, so the
+    // id in the file name is a different mod in each (Mafia III: mafia3 and
+    // mafia3definitiveedition). Attaching the first section's page would give
+    // the row another mod's name, updates and duplicate check - so find out.
+    if (modId > 0 && domains.size() > 1) {
+        resolveCaughtSection(path, modId, domains);
+        return;
+    }
+    const QString url = (modId > 0 && !domains.isEmpty())
+                            ? nexusModUrl(domains.first(), modId)
+                            : QString();
+    confirmCaughtDownload(path, url);
+}
 
+void MainWindow::confirmCaughtDownload(const QString &path, const QString &url)
+{
+    const QString file = QFileInfo(path).fileName();
     const QString body = url.isEmpty()
         ? T("download_caught_confirm").arg(file, currentProfile().displayName)
         : T("download_caught_confirm_nexus").arg(file, currentProfile().displayName, url);
@@ -1677,4 +1709,107 @@ void MainWindow::onDownloadCaught(const QString &path)
         return;
     }
     installLocalArchive(path, url);
+}
+
+// How long the section lookup may take before the user is asked instead. Two
+// small requests; a section that has not answered by then is not going to
+// matter more than the install it is holding up.
+static constexpr int kSectionLookupMs = 10000;
+
+void MainWindow::resolveCaughtSection(const QString &path, int modId,
+                                      const QStringList &domains)
+{
+    if (!m_nexus || !m_nexus->hasApiKey()) {
+        askCaughtSection(path, modId, domains);
+        return;
+    }
+    // Each section is asked for that mod id's files; the one whose list
+    // names this very archive is where it came from.
+    struct Lookup {
+        QList<game_match::SectionReply> replies;
+        int                             waiting = 0;
+        bool                            settled = false;
+    };
+    auto st = std::make_shared<Lookup>();
+    for (const QString &d : domains) st->replies.append({d, std::nullopt});
+    st->waiting = int(domains.size());
+
+    const QString        file = QFileInfo(path).fileName();
+    QPointer<MainWindow> self(this);
+    const auto           settle = [self, st, path, modId, domains, file] {
+        if (!self || st->settled) return;
+        st->settled = true;
+        self->statusBar()->clearMessage();
+        const QString picked = game_match::pickSection(file, st->replies);
+        qCInfo(logging::lcNexus).noquote()
+            << "caught download:" << file << "-"
+            << (picked.isEmpty() ? QStringLiteral("no section lists it, asking")
+                                 : QStringLiteral("listed by %1").arg(picked));
+        if (picked.isEmpty())
+            self->askCaughtSection(path, modId, domains);
+        else
+            self->confirmCaughtDownload(path, nexusModUrl(picked, modId));
+    };
+
+    statusBar()->showMessage(T("download_caught_checking").arg(file));
+    for (int i = 0; i < domains.size(); ++i) {
+        QNetworkReply *reply = m_nexus->requestModFiles(domains[i], modId);
+        connect(reply, &QNetworkReply::finished, this, [reply, st, i, settle] {
+            reply->deleteLater();
+            if (st->settled) return;
+            const int status =
+                reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (reply->error() == QNetworkReply::NoError) {
+                if (const auto files = NexusClient::parseFilesList(reply->readAll())) {
+                    QStringList names;
+                    for (const NexusClient::FileEntry &f : *files) names << f.fileName;
+                    st->replies[i].fileNames = names;
+                }
+            } else if (status == 404) {
+                // No mod of that number in this section, so not from here.
+                st->replies[i].fileNames = QStringList();
+            }
+            if (--st->waiting == 0) settle();
+        });
+    }
+    QTimer::singleShot(kSectionLookupMs, this, settle);
+}
+
+void MainWindow::askCaughtSection(const QString &path, int modId,
+                                  const QStringList &domains)
+{
+    const QString file = QFileInfo(path).fileName();
+    QStringList   pages;
+    for (const QString &d : domains) pages << nexusModUrl(d, modId);
+
+    // One button per section, so this question is also the install
+    // confirmation - raw QMessageBox for the custom buttons (prompts.h scope).
+    QMessageBox box(this);
+    box.setWindowTitle(T("download_caught_title"));
+    box.setIcon(QMessageBox::Question);
+    box.setText(
+        T("download_caught_which_section")
+            .arg(file, currentProfile().displayName, pages.join(QLatin1Char('\n'))));
+    QList<QPushButton *> pick;
+    for (const QString &d : domains)
+        pick << box.addButton(T("download_caught_section_button")
+                                  .arg(QStringLiteral("%1/mods/%2").arg(d).arg(modId)),
+                              QMessageBox::AcceptRole);
+    QPushButton *none =
+        box.addButton(T("download_caught_no_page"), QMessageBox::AcceptRole);
+    QPushButton *cancel = box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(cancel);
+    box.exec();
+
+    QAbstractButton *clicked = box.clickedButton();
+    if (clicked == none) {
+        installLocalArchive(path, QString());
+        return;
+    }
+    const int i = pick.indexOf(static_cast<QPushButton *>(clicked));
+    if (i >= 0) {
+        installLocalArchive(path, pages[i]);
+        return;
+    }
+    if (m_dlWatch) m_dlWatch->ignore(path); // cancelled, like declining the install
 }

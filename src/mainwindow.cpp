@@ -1424,8 +1424,12 @@ bool MainWindow::confirmGameForDownload(const QString &game)
     for (const GameProfile &gp : m_profiles->games())
         domains << nexusDomainFor(gp.id);
 
+    // A game with a second Nexus section is still one profile: a Mafia III
+    // link from mafia3definitiveedition is compared as mafia3, or it would
+    // read as a game nothing here serves.
     const auto verdict =
-        game_match::classify(game, domains, m_profiles->currentIndex());
+        game_match::classify(GameAdapterRegistry::primaryNexusDomain(game), domains,
+                             m_profiles->currentIndex());
     if (verdict.verdict == game_match::Verdict::Match) return true;
 
     // Name the incoming game the way the user would recognise it. The domain
@@ -2859,6 +2863,13 @@ QString nexusDomainFor(const QString &profileId)
     if (const GameAdapter *a = GameAdapterRegistry::find(profileId))
         return a->nexusDomain();
     return profileId;
+}
+
+QStringList nexusDomainsFor(const QString &profileId)
+{
+    if (const GameAdapter *a = GameAdapterRegistry::find(profileId))
+        return a->nexusDomains();
+    return {profileId};
 }
 
 

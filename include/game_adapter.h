@@ -100,6 +100,21 @@ public:
     // AE profile must still build SE URLs or the MO2 import writes 404s.
     virtual QString nexusDomain() const { return id(); }
 
+    // Other Nexus sections whose files are for this same install. Mafia III
+    // is the case: Nexus keeps mods for the 2016 game under mafia3 and the
+    // Definitive Edition's under mafia3definitiveedition, while everybody
+    // plays the one DE install, so a download from either belongs in the one
+    // profile. Each section numbers its mods on its own, which is why a bare
+    // mod id from such a game names nothing until its section is known.
+    // URLs the app builds for the game itself keep using nexusDomain().
+    virtual QStringList nexusDomainAliases() const { return {}; }
+
+    // nexusDomain() first, then the aliases.
+    QStringList nexusDomains() const
+    {
+        return QStringList{nexusDomain()} + nexusDomainAliases();
+    }
+
     // -- Launch / engine flags -----------------------------------------
     // True iff this game launches via OpenMW (Morrowind today). Gates the
     // OpenMW toolbar buttons and the "is this Morrowind" checks around
@@ -270,6 +285,12 @@ const GameAdapter *find(const QString &id);
 // for every game but the ones with no Nexus section of their own (Skyrim AE
 // asks for skyrimspecialedition). nullptr if unknown or empty.
 const GameAdapter *findByNexusDomain(const QString &domain);
+
+// The section a download from `domain` counts as when profiles are compared:
+// the adapter's own nexusDomain() when `domain` is one of its aliases (a
+// Mafia III file from mafia3definitiveedition is a mafia3 profile's), and
+// `domain` itself otherwise.
+QString primaryNexusDomain(const QString &domain);
 
 // All registered adapters in registration order.
 QList<const GameAdapter *> all();

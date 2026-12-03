@@ -31,4 +31,19 @@ Result classify(const QString    &urlDomain,
     return r;
 }
 
+QString pickSection(const QString &archiveName, const QList<SectionReply> &replies)
+{
+    if (archiveName.isEmpty()) return {};
+    QString picked;
+    for (const SectionReply &r : replies) {
+        // A section that did not answer cannot be ruled in or out, but one
+        // that lists the very file settles it on its own.
+        if (!r.fileNames || !r.fileNames->contains(archiveName, Qt::CaseInsensitive))
+            continue;
+        if (!picked.isEmpty()) return {}; // two sections claim it: ask
+        picked = r.domain;
+    }
+    return picked;
+}
+
 } // namespace game_match

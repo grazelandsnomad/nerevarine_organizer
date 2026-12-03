@@ -275,6 +275,14 @@ private slots:
     // Offer a mod archive that just landed in the download folder. Only runs
     // for a profile whose game has no mod-manager download route at all.
     void onDownloadCaught(const QString &path);
+    // The install question for a caught download, with the mod page it will
+    // carry (empty: none).
+    void confirmCaughtDownload(const QString &path, const QString &url);
+    // For a game Nexus files in more than one section (Mafia III): ask each
+    // which of its pages lists this archive, then confirm - or, when none or
+    // both do, or Nexus cannot be asked, put the choice to the user.
+    void resolveCaughtSection(const QString &path, int modId, const QStringList &domains);
+    void askCaughtSection(const QString &path, int modId, const QStringList &domains);
     // Start or stop that watcher for the current profile.
     void updateDownloadWatch();
     // The tail of addAndDetectGame: mods dir + profile creation, once the game

@@ -40,6 +40,11 @@ QString desktopExecQuote(const QString &path);
 // it has only the profile to go on (no mod URL to parse).
 QString nexusDomainFor(const QString &profileId);
 
+// Every Nexus section a profile's downloads can come from: nexusDomainFor()
+// first, then the adapter's aliases (Mafia III's mafia3definitiveedition).
+// One entry for every game but those.
+QStringList nexusDomainsFor(const QString &profileId);
+
 // Recursive-delete a set of mod folders without blocking the GUI.
 //
 // Can't defer the whole delete: the openmw.cfg sync that runs right after

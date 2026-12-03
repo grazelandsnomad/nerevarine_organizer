@@ -542,6 +542,12 @@ public:
     bool        manualDownloadsOnly() const override { return true; }
     QString     dataSubdir() const override { return QStringLiteral("."); }
     QString     gameRootFromData() const override { return QStringLiteral("."); }
+    // Nexus files the Definitive Edition's mods - its auto-loading ScriptHook
+    // among them - in a section of their own, numbered from 1 like mafia3's.
+    QStringList nexusDomainAliases() const override
+    {
+        return {QStringLiteral("mafia3definitiveedition")};
+    }
 };
 
 class WitcherAdapter : public GameAdapter {
@@ -926,7 +932,19 @@ const GameAdapter *findByNexusDomain(const QString &domain)
     for (const auto &a : kAdapters())
         if (a->nexusDomain().compare(domain, Qt::CaseInsensitive) == 0)
             return a.get();
+    // Or where a game has a second section: Mafia III's DE mods are filed
+    // apart from the original's, and both are for the one install.
+    for (const auto &a : kAdapters())
+        if (a->nexusDomainAliases().contains(domain, Qt::CaseInsensitive)) return a.get();
     return nullptr;
+}
+
+QString primaryNexusDomain(const QString &domain)
+{
+    for (const auto &a : kAdapters())
+        if (a->nexusDomainAliases().contains(domain, Qt::CaseInsensitive))
+            return a->nexusDomain();
+    return domain;
 }
 
 QList<const GameAdapter *> all()
