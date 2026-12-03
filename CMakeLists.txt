@@ -454,14 +454,20 @@ if(UNIX)
         RENAME nerevarine_organizer.png
     )
 
-    # Refresh desktop and icon caches after install
+    # Refresh desktop and icon caches after a direct install only. Under
+    # DESTDIR (a distro package, the AppImage's AppDir) the caches would be
+    # packaged too, and they index every app on the system: pacman refuses a
+    # package whose mimeinfo.cache or icon-theme.cache is already on disk.
+    # Package managers refresh them with their own hooks.
     install(CODE "
-        execute_process(COMMAND update-desktop-database
-            \"\$ENV{DESTDIR}${CMAKE_INSTALL_FULL_DATADIR}/applications\"
-            ERROR_QUIET)
-        execute_process(COMMAND gtk4-update-icon-cache -f -t
-            \"\$ENV{DESTDIR}${CMAKE_INSTALL_FULL_DATADIR}/icons/hicolor\"
-            ERROR_QUIET)
+        if(\"\$ENV{DESTDIR}\" STREQUAL \"\")
+            execute_process(COMMAND update-desktop-database
+                \"${CMAKE_INSTALL_FULL_DATADIR}/applications\"
+                ERROR_QUIET)
+            execute_process(COMMAND gtk4-update-icon-cache -f -t
+                \"${CMAKE_INSTALL_FULL_DATADIR}/icons/hicolor\"
+                ERROR_QUIET)
+        endif()
     ")
 endif()
 
