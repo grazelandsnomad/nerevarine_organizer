@@ -102,6 +102,13 @@ bool isDataRootName(const QString &folderName)
         // install root instead of in sds_retail/tables/. Its ScriptHook's
         // scripts/ is already above.
         "sds_retail",
+        // Mafia II and its Definitive Edition: mods are pc/ and edit/ trees
+        // copied over the install folder, where both are top-level folders.
+        "pc",
+        "edit",
+        // Mafia: The Old Country (Unreal): a mod that ships only its
+        // MafiaTheOldCountry/Binaries/... tree keeps that path.
+        "mafiatheoldcountry",
     };
     return kDataRootNames.contains(folderName.toLower());
 }

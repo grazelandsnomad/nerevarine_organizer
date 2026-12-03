@@ -1243,6 +1243,150 @@ void testDeployFlowSendsALooseSdsWhereTheGameKeepsIt()
     QSettings().clear();
 }
 
+// Mafia II: Definitive Edition keeps its exe and its .sds under pc/, and mods
+// are pc/ trees over the install folder. The deploy goes to the install root,
+// two levels up from the exe's folder; a bare .sds goes to the game's own home
+// for that name under pc/, and a DLL beside the exe is in pc/, not at the
+// root. Built against this mock, not a real install.
+void testDeployFlowOverlaysMafia2FromItsInstallRoot()
+{
+    std::cout << "testDeployFlowOverlaysMafia2FromItsInstallRoot\n";
+    QSettings().clear();
+    QTemporaryDir tmp;
+    const QString lib  = tmp.path() + "/steamapps";
+    const QString game = lib + "/common/Mafia II Definitive Edition";
+    const QString reg  = lib + "/compatdata/1030830/pfx/user.reg";
+    const QString mods = tmp.path() + "/mods";
+    writeFile(game + "/pc/Mafia II Definitive Edition.exe", "MZ");
+    writeFile(game + "/pc/sds/tables/tables.sds", "STOCK TABLES");
+    writeFile(game + "/pc/sds/city/city_crash.sds", "STOCK CITY");
+    writeFile(reg, "WINE REGISTRY Version 2\n\n"
+                   "[Software\\\\Wine\\\\DllOverrides] 1785137682\n"
+                   "\"atl100\"=\"native,builtin\"\n\n");
+    writeFile(mods + "/Tables/pc/sds/tables/tables.sds", "MOD TABLES");
+    writeFile(mods + "/Bare/city_crash.sds", "MOD CITY");
+    writeFile(mods + "/Hook/pc/dxgi.dll", "MZ");
+
+    FakeShell shell;
+    shell.gameId       = QStringLiteral("mafia2definitiveedition");
+    shell.modsDirValue = mods;
+    for (const QString &name :
+         {QStringLiteral("Tables"), QStringLiteral("Bare"), QStringLiteral("Hook")}) {
+        ModEntry e      = ModEntry::named(name);
+        e.modPath       = mods + "/" + name;
+        e.installStatus = 1;
+        e.checked       = true;
+        shell.modelStore.append(e);
+    }
+    Settings::setDataDir(shell.gameId, game);
+
+    const QString manifest = resolveUserStatePath("deploy_manifest_modlist.json");
+    const QString backup   = resolveUserStatePath("deploy_backup_modlist");
+    writeFile(manifest, "{}");
+    const auto read = [](const QString &p) {
+        QFile f(p);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+
+    DeployFlow flow(shell);
+    bool       ran = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; });
+    check("the re-sync ran through to its continuation", ran);
+    check("the mod's pc/ tree replaced the game's tables.sds",
+          read(game + "/pc/sds/tables/tables.sds") == "MOD TABLES",
+          read(game + "/pc/sds/tables/tables.sds"));
+    check("a bare city_crash.sds went to the game's own folder for it",
+          read(game + "/pc/sds/city/city_crash.sds") == "MOD CITY",
+          read(game + "/pc/sds/city/city_crash.sds"));
+    check("and not to the install root", !QFileInfo::exists(game + "/city_crash.sds"));
+    check("the DLL beside the exe is in pc/", QFileInfo::exists(game + "/pc/dxgi.dll"));
+    check("and the prefix was told to prefer it", read(reg).contains("\"dxgi\"=\"native"),
+          read(reg));
+
+    shell.modelStore.setRole(0, Qt::CheckStateRole, int(Qt::Unchecked));
+    shell.modelStore.setRole(1, Qt::CheckStateRole, int(Qt::Unchecked));
+    bool again = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { again = true; });
+    check("the second re-sync ran through too", again);
+    check("the game's tables.sds is back, byte for byte",
+          read(game + "/pc/sds/tables/tables.sds") == "STOCK TABLES");
+    check("and so is its city_crash.sds",
+          read(game + "/pc/sds/city/city_crash.sds") == "STOCK CITY");
+
+    QFile::remove(manifest);
+    QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
+    QDir(backup).removeRecursively();
+    QSettings().clear();
+}
+
+// Mafia: The Old Country (Unreal): paks go to Content/Paks/~mods from wherever
+// the mod keeps them, each exactly once, and anything else overlays the
+// install folder. Built against this mock, not a real install.
+void testDeployFlowSendsOldCountryPaksToMods()
+{
+    std::cout << "testDeployFlowSendsOldCountryPaksToMods\n";
+    QSettings().clear();
+    QTemporaryDir tmp;
+    const QString game = tmp.path() + "/steamapps/common/Mafia The Old Country";
+    const QString paks = game + "/MafiaTheOldCountry/Content/Paks";
+    const QString mods = tmp.path() + "/mods";
+    writeFile(game + "/MafiaTheOldCountry/Binaries/Win64/MafiaTheOldCountry.exe", "MZ");
+    writeFile(paks + "/pakchunk0-Windows.pak", "STOCK");
+    // Just the parts, as most ship.
+    writeFile(mods + "/Bare/Better_P.pak", "PAK");
+    writeFile(mods + "/Bare/Better_P.utoc", "UTOC");
+    writeFile(mods + "/Bare/Better_P.ucas", "UCAS");
+    // The game's own path, and something that isn't a pak beside the exe.
+    writeFile(mods + "/Shaped/MafiaTheOldCountry/Content/Paks/~mods/Shaped_P.pak",
+              "PAK2");
+    writeFile(mods + "/Shaped/MafiaTheOldCountry/Binaries/Win64/mod.ini", "INI");
+
+    FakeShell shell;
+    shell.gameId       = QStringLiteral("mafiatheoldcountry");
+    shell.modsDirValue = mods;
+    for (const QString &name : {QStringLiteral("Bare"), QStringLiteral("Shaped")}) {
+        ModEntry e      = ModEntry::named(name);
+        e.modPath       = mods + "/" + name;
+        e.installStatus = 1;
+        e.checked       = true;
+        shell.modelStore.append(e);
+    }
+    Settings::setDataDir(shell.gameId, game);
+
+    const QString manifest = resolveUserStatePath("deploy_manifest_modlist.json");
+    const QString backup   = resolveUserStatePath("deploy_backup_modlist");
+    writeFile(manifest, "{}");
+
+    DeployFlow flow(shell);
+    bool       ran = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; });
+    check("the re-sync ran through to its continuation", ran);
+    const QStringList inMods = QDir(paks + "/~mods").entryList(QDir::Files, QDir::Name);
+    check("all four pak files are in ~mods",
+          inMods == QStringList({"Better_P.pak", "Better_P.ucas", "Better_P.utoc",
+                                 "Shaped_P.pak"}),
+          inMods.join(','));
+    check("a bare pak is not also overlaid at the install root",
+          !QFileInfo::exists(game + "/Better_P.pak"));
+    check("the rest of the shaped mod overlays as it stands",
+          QFileInfo::exists(game + "/MafiaTheOldCountry/Binaries/Win64/mod.ini"));
+
+    shell.modelStore.setRole(0, Qt::CheckStateRole, int(Qt::Unchecked));
+    bool again = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { again = true; });
+    check("the second re-sync ran through too", again);
+    check("unticked, its paks leave ~mods",
+          QDir(paks + "/~mods").entryList(QDir::Files) == QStringList({"Shaped_P.pak"}),
+          QDir(paks + "/~mods").entryList(QDir::Files).join(','));
+    check("the game's own pak is untouched",
+          QFileInfo::exists(paks + "/pakchunk0-Windows.pak"));
+
+    QFile::remove(manifest);
+    QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
+    QDir(backup).removeRecursively();
+    QSettings().clear();
+}
+
 // Start ScriptHook. Greavesy's launcher hooks a game that is already running,
 // so the click has to find the game and run the launcher in the game's own
 // prefix under the Proton build the game runs under - two builds cannot share
@@ -1489,6 +1633,8 @@ int main(int argc, char **argv)
     testDeployFlowRoutesABareCyberpunkArchive();
     testDeployFlowFindsTheHeroicPrefixForAGogCopy();
     testDeployFlowSendsALooseSdsWhereTheGameKeepsIt();
+    testDeployFlowOverlaysMafia2FromItsInstallRoot();
+    testDeployFlowSendsOldCountryPaksToMods();
     testStartScriptHookRunsBesideTheRunningGame();
     testGroundcoverLeftOffIsOfferedBeforeLaunch();
 

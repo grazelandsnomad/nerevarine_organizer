@@ -819,7 +819,11 @@ static QList<bethesda_deploy::DeploySource> gatherScriptExtenderSources(
         if (label.isEmpty()) label = item->text();
 
         // Pak mods and a relocated OBSE/ folder, wherever the mod keeps them.
-        out += root_routes::sourcesFor(label, modPath, routes);
+        // An overlaid game (Mafia: The Old Country) routes them in its own
+        // pass, which deploys into the game root already; doing it here too
+        // would place every pak twice.
+        if (!adapter->overlayDeploy())
+            out += root_routes::sourcesFor(label, modPath, routes);
 
         const QDir dir(modPath);
         const QStringList rootFiles =

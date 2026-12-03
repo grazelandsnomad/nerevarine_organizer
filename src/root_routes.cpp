@@ -89,6 +89,10 @@ QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
         // Grouped by the folder they sit in, since a DeploySource names files
         // relative to one folder. Flattened into ~mods: where the mod kept
         // them says nothing the engine reads.
+        // Every part is claimed, even one already in ~mods: this source places
+        // it, so an overlay of the same mod must not place it a second time.
+        const QDir base(modPath);
+
         QHash<QString, QStringList> byDir;
         QStringList dirs;   // first-seen order, so the result is stable
         QDirIterator it(modPath, QDir::Files, QDirIterator::Subdirectories);
@@ -98,6 +102,7 @@ QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
             const QString dir = fi.absolutePath();
             if (!byDir.contains(dir)) dirs << dir;
             byDir[dir] << fi.fileName();
+            if (claimedRels) *claimedRels << base.relativeFilePath(fi.absoluteFilePath());
         }
         std::sort(dirs.begin(), dirs.end());
         const QString paksParent = QFileInfo(routes.pakModsSubdir).path();

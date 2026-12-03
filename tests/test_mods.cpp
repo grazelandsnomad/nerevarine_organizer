@@ -714,6 +714,14 @@ static void run_install_layout()
     // and the overlay needs it kept as the top folder.
     expectDive("does not dive into bare sds_retail/", {"sds_retail"}, {}, QString());
     expectDive("sds_retail check is case-insensitive", {"SDS_Retail"}, {}, QString());
+    // Mafia II and its DE: mods are pc/ and edit/ trees over the install
+    // folder. The Old Country: a mod that is only its MafiaTheOldCountry/ tree.
+    expectDive("does not dive into bare pc/", {"pc"}, {}, QString());
+    expectDive("does not dive into bare edit/", {"edit"}, {}, QString());
+    expectDive("does not dive into bare MafiaTheOldCountry/", {"MafiaTheOldCountry"}, {},
+               QString());
+    expectDive("still dives into a wrapper around pc/", {"Better Cars v2"}, {},
+               "Better Cars v2");
     // A wrapper that merely CONTAINS one still dives - the rule is about the
     // wrapper's own name, not what is inside it.
     expectDive("still dives into a wrapper holding SKSE/",

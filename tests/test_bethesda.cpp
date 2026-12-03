@@ -10,6 +10,7 @@
 #include "game_runtime.h"
 #include "root_routes.h"
 #include "steam_client.h"
+#include "store_scan.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -718,6 +719,31 @@ static void testPaksLandInModsWhereverShipped()
           loose.size() == 1 && loose[0].destSubdir == kRemaster.pakModsSubdir);
 }
 
+// Mafia: The Old Country overlays its install folder and routes paks in the
+// same pass, so the overlay has to be told which files the pak sources place.
+// Unclaimed, a pak already in ~mods went there twice and a bare one was also
+// overlaid at the install root.
+static void testPakPartsAreClaimedForTheOverlay()
+{
+    std::cout << "\n[root_routes: an overlay skips the pak parts it routed]\n";
+    QTemporaryDir t;
+    const QString mod = t.filePath("mod");
+    touch(mod + "/Bare_P.pak");
+    touch(mod + "/MafiaTheOldCountry/Content/Paks/~mods/Deep_P.utoc");
+    touch(mod + "/MafiaTheOldCountry/Binaries/Win64/dwmapi.dll");
+    const root_routes::Routes routes{
+        QStringLiteral("MafiaTheOldCountry/Content/Paks/~mods"), {}, {}, {}};
+    QStringList claimed;
+    const auto  src = root_routes::sourcesFor("Mod", mod, routes, &claimed);
+    check("both parts routed, the bare one and the one already in place", src.size() == 2,
+          QString::number(src.size()));
+    claimed.sort();
+    check("and both claimed, nothing else",
+          claimed == QStringList({"Bare_P.pak",
+                                  "MafiaTheOldCountry/Content/Paks/~mods/Deep_P.utoc"}),
+          claimed.join(','));
+}
+
 static void testLogicModsKeepTheirFolder()
 {
     std::cout << "\n[root_routes: UE4SS blueprint paks go to LogicMods]\n";
@@ -901,6 +927,39 @@ static void testLooseSdsGoesHome()
     check("nothing went unrouted", unrouted.isEmpty(), unrouted.join(','));
 }
 
+// Mafia II keeps its .sds under pc/ (pc/sds/...), next to its exe. The same
+// routing works with "pc" as the folder: a bare file goes to the game's own
+// home for that name, and a mod that ships the pc/ tree is left as it is.
+static void testMafia2SdsGoHomeUnderPc()
+{
+    std::cout << "\n[root_routes: Mafia II's .sds homes under pc/]\n";
+    QTemporaryDir t;
+    const QString game = t.filePath("Mafia II");
+    touch(game + "/pc/mafia2.exe");
+    touch(game + "/pc/sds/tables/tables.sds");
+    touch(game + "/pc/sds/city/city_crash.sds");
+    touch(game + "/edit/notes.txt");
+    const auto homes = root_routes::homesByName(game, "pc", ".sds");
+    check("found under pc/, two levels down",
+          homes.value("tables.sds") == QStringLiteral("pc/sds/tables") &&
+              homes.value("city_crash.sds") == QStringLiteral("pc/sds/city") &&
+              homes.size() == 2,
+          homes.value("tables.sds"));
+
+    const QString mod = t.filePath("mod");
+    touch(mod + "/tables.sds");
+    touch(mod + "/pc/sds/city/city_crash.sds");
+    QStringList unrouted;
+    const auto  out = root_routes::routeByHome({wholeFolder("Mod", mod)}, homes, ".sds",
+                                               "pc", &unrouted);
+    check("the bare one is aimed at its home, the shaped one left to the overlay",
+          out.size() == 2 && out[0].skipRels == QStringList({"tables.sds"}) &&
+              out[1].onlyFiles == QStringList({"tables.sds"}) &&
+              out[1].destSubdir == QStringLiteral("pc/sds/tables"),
+          QString::number(out.size()));
+    check("nothing went unrouted", unrouted.isEmpty(), unrouted.join(','));
+}
+
 static void testShapedSdsTreesAreLeftAlone()
 {
     std::cout << "\n[root_routes: an .sds already inside an sds_retail tree stays put]\n";
@@ -972,6 +1031,8 @@ static void run_root_routes()
 {
     std::cout << "=== root_routes tests ===\n";
     routes_section::testPaksLandInModsWhereverShipped();
+    routes_section::testPakPartsAreClaimedForTheOverlay();
+    routes_section::testMafia2SdsGoHomeUnderPc();
     routes_section::testLogicModsKeepTheirFolder();
     routes_section::testObsePluginsLeaveData();
     routes_section::testOtherGamesRouteNothing();
@@ -1995,6 +2056,103 @@ static void testMafia3ScriptHook()
               game_runtime::fileInRoot(root, {}).isEmpty());
 }
 
+// The rest of the series. Each is its own install with its own Nexus section,
+// all manual downloads, all unpinned until a real install has been through.
+static void testMafiaSeriesClassification()
+{
+    std::cout << "\n[Mafia DE, Mafia II, Mafia II DE, The Old Country]\n";
+    struct Want {
+        const char *id, *app, *folder, *exe, *data;
+    };
+    const Want wants[] = {
+        {"mafiadefinitiveedition", "1030840", "Mafia Definitive Edition",
+         "mafiadefinitiveedition.exe", "."},
+        {"mafia2", "50130", "Mafia II", "pc/mafia2.exe", ".."},
+        {"mafia2definitiveedition", "1030830", "Mafia II Definitive Edition",
+         "pc/Mafia II Definitive Edition.exe", ".."},
+        {"mafiatheoldcountry", "1941540", "Mafia The Old Country",
+         "MafiaTheOldCountry/Binaries/Win64/MafiaTheOldCountry.exe", "../../.."},
+    };
+    for (const Want &w : wants) {
+        const QString      id = QString::fromLatin1(w.id);
+        const GameAdapter *a  = GameAdapterRegistry::find(id);
+        check(qPrintable(id + ": adapter exists"), a != nullptr);
+        if (!a) continue;
+        check(qPrintable(id + ": Steam app"), a->steamAppId() == QLatin1String(w.app),
+              a->steamAppId());
+        check(qPrintable(id + ": Steam folder and exe"),
+              a->steamLayout().folder == QLatin1String(w.folder) &&
+                  a->steamLayout().exe == QLatin1String(w.exe),
+              a->steamLayout().folder + "/" + a->steamLayout().exe);
+        check(qPrintable(id + ": no launcher"), !a->hasLauncher());
+        // The deploy folder, the game root and the install folder are one.
+        const QString install = QStringLiteral("/lib/steamapps/common/") + w.folder;
+        const QString exeDir  = QFileInfo(install + "/" + a->steamLayout().exe).path();
+        const QString dataDir = QDir::cleanPath(exeDir + "/" + a->dataSubdir());
+        check(qPrintable(id + ": deploys into the install folder"), dataDir == install,
+              a->dataSubdir() + " -> " + dataDir);
+        check(qPrintable(id + ": which is the game root too"),
+              QDir::cleanPath(dataDir + "/" + a->gameRootFromData()) == install);
+        check(qPrintable(id + ": overlaid as-is"), a->overlayDeploy());
+        check(qPrintable(id + ": every file is a manual download"),
+              a->manualDownloadsOnly());
+        check(qPrintable(id + ": its Nexus section is its id, and resolves back"),
+              a->nexusDomains() == QStringList({id}) &&
+                  GameAdapterRegistry::findByNexusDomain(id) == a);
+        check(qPrintable(id + ": no ScriptHook launcher"),
+              a->scriptHookLauncher().isEmpty());
+        check(qPrintable(id + ": not pinned, not in the first-run chooser"),
+              !a->pinned() && !a->builtin());
+    }
+
+    const GameAdapter *de = GameAdapterRegistry::find("mafiadefinitiveedition");
+    check("Mafia DE: .sds homes under sds_retail, as in Mafia III",
+          de && de->vanillaNameRoute().suffix == QStringLiteral(".sds") &&
+              de->vanillaNameRoute().underDir == QStringLiteral("sds_retail"));
+    check("Mafia DE: sold on GOG under the same folder name",
+          de && de->gogLayouts().size() == 1 &&
+              de->gogLayouts().first().folder == de->steamLayout().folder &&
+              de->gogLayouts().first().exe == de->steamLayout().exe);
+    for (const char *id : {"mafia2", "mafia2definitiveedition"}) {
+        const GameAdapter *a = GameAdapterRegistry::find(id);
+        check(qPrintable(QString::fromLatin1(id) + ": .sds homes under pc/"),
+              a && a->vanillaNameRoute().suffix == QStringLiteral(".sds") &&
+                  a->vanillaNameRoute().underDir == QStringLiteral("pc"));
+    }
+    const GameAdapter *old = GameAdapterRegistry::find("mafiatheoldcountry");
+    check("The Old Country: paks go to Content/Paks/~mods",
+          old && old->pakModsSubdir() ==
+                     QStringLiteral("MafiaTheOldCountry/Content/Paks/~mods"));
+    check("The Old Country: no .sds routing",
+          old && old->vanillaNameRoute().suffix.isEmpty());
+
+    // Lutris configs are named after the game's slug. The matcher drops
+    // "definitive" and "edition", so tokens that tell the originals from the
+    // remakes are impossible; a game either has tokens only it can match, or
+    // none. Every Mafia's tokens are tried against every Mafia's slug.
+    const QStringList slugs = {"mafia-iii-definitive-edition-1.yml",
+                               "mafia-definitive-edition-1.yml", "mafia-ii-1.yml",
+                               "mafia-ii-definitive-edition-1.yml",
+                               "mafia-the-old-country-1.yml"};
+    const QStringList ids   = {"mafia3", "mafiadefinitiveedition", "mafia2",
+                               "mafia2definitiveedition", "mafiatheoldcountry"};
+    for (int i = 0; i < ids.size(); ++i) {
+        const GameAdapter *a = GameAdapterRegistry::find(ids[i]);
+        if (!a || a->lutrisTokens().isEmpty()) continue;
+        QStringList hits;
+        for (const QString &slug : slugs) {
+            bool all = true;
+            for (const QString &tok : a->lutrisTokens())
+                if (!slug.contains(tok) && !store_scan::normalizeTitle(slug).contains(
+                                               store_scan::normalizeTitle(tok)))
+                    all = false;
+            if (all) hits << slug;
+        }
+        check(qPrintable(ids[i] + ": Lutris tokens match only its own config"),
+              hits == QStringList({slugs[i]}), hits.join(','));
+    }
+}
+
 // An nxm:// URL names a Nexus DOMAIN, while the adapters are keyed by profile
 // id. The download guard needs the adapter behind a domain to name the game
 // and to offer to add it, so the two spellings have to meet somewhere.
@@ -2126,6 +2284,7 @@ static void run_game_adapters()
     adapters_section::testCyberpunkClassification();
     adapters_section::testMafia3Classification();
     adapters_section::testMafia3ScriptHook();
+    adapters_section::testMafiaSeriesClassification();
     adapters_section::testAdapterByNexusDomain();
     adapters_section::testArchiveConfigPerEngineFamily();
     adapters_section::testFallout4IsDiscoverable();

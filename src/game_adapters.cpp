@@ -563,6 +563,131 @@ public:
     }
 };
 
+// Mafia: Definitive Edition, the 2020 remake, runs on Mafia III's engine and
+// keeps the same layout: .sds archives under sds_retail/, the exe at the
+// install root, and mods that are a copy of that tree. So it deploys exactly
+// as Mafia III does. Its Nomad Group ScriptHook loads by itself as a
+// dinput8.dll beside the exe, which the Proton DLL overrides already cover, so
+// there is no launcher to start.
+//
+// Each Mafia here is its own install with its own Nexus section, so none of
+// them borrows another's. None has a Vortex extension, so every file is a
+// manual download. No Lutris tokens: the title matcher ignores "definitive"
+// and "edition", so any token for this game would also claim the other
+// Mafias' configs.
+//
+// Built against a fake install, like Mafia III. The folder and exe names come
+// from Steam's app config, not from a real install.
+class MafiaDEAdapter : public GameAdapter {
+public:
+    QString id() const override { return QStringLiteral("mafiadefinitiveedition"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Mafia: Definitive Edition");
+    }
+    QString     steamAppId() const override { return QStringLiteral("1030840"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Mafia Definitive Edition", "mafiadefinitiveedition.exe", ""};
+    }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {
+            {"Mafia Definitive Edition", "mafiadefinitiveedition.exe", ""},
+        };
+    }
+    bool      manualDownloadsOnly() const override { return true; }
+    QString   dataSubdir() const override { return QStringLiteral("."); }
+    QString   gameRootFromData() const override { return QStringLiteral("."); }
+    NameRoute vanillaNameRoute() const override
+    {
+        return {QStringLiteral(".sds"), QStringLiteral("sds_retail")};
+    }
+};
+
+// Mafia II, the 2010 original and the 2020 Definitive Edition. Steam no longer
+// sells the original on its own, but DE buyers get it too, and it is a
+// separate install with a separate Nexus section. Both keep the exe in pc/
+// and their archives as .sds files under pc/ (pc/sds/...). Mods are pc/
+// and edit/ trees copied over the install folder, so the deploy goes to the
+// install root, two levels up from the exe's folder: dataSubdir "..",
+// overlaid as-is, and the game root is that same folder. A mod that ships a
+// bare .sds goes where the game keeps its own file of that name under pc/.
+//
+// Neither has a GOG layout. GOG sells Mafia II's DE only as a pack whose
+// folder name we don't know, so a GOG copy is located by hand. No Lutris
+// tokens: "mafia-ii" is part of both Mafia III's and the DE's names, and the
+// matcher ignores "definitive" and "edition".
+//
+// Built against fake installs. The layouts come from Steam's app config.
+class Mafia2AdapterBase : public GameAdapter {
+public:
+    bool      manualDownloadsOnly() const override { return true; }
+    QString   dataSubdir() const override { return QStringLiteral(".."); }
+    bool      overlayDeploy() const override { return true; }
+    QString   gameRootFromData() const override { return QStringLiteral("."); }
+    NameRoute vanillaNameRoute() const override
+    {
+        return {QStringLiteral(".sds"), QStringLiteral("pc")};
+    }
+};
+
+class Mafia2Adapter : public Mafia2AdapterBase {
+public:
+    QString     id() const override { return QStringLiteral("mafia2"); }
+    QString     displayName() const override { return QStringLiteral("Mafia II"); }
+    QString     steamAppId() const override { return QStringLiteral("50130"); }
+    SteamLayout steamLayout() const override { return {"Mafia II", "pc/mafia2.exe", ""}; }
+};
+
+class Mafia2DEAdapter : public Mafia2AdapterBase {
+public:
+    QString id() const override { return QStringLiteral("mafia2definitiveedition"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Mafia II: Definitive Edition");
+    }
+    QString     steamAppId() const override { return QStringLiteral("1030830"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Mafia II Definitive Edition", "pc/Mafia II Definitive Edition.exe", ""};
+    }
+};
+
+// Mafia: The Old Country (2025) runs on Unreal Engine 5. Mods are .pak files
+// (with their .utoc and .ucas, as UE5 ships them) dropped into
+// Content/Paks/~mods, which the engine reads with no loader. This is
+// Oblivion Remastered's arrangement: the pak routing gathers them into that
+// folder from wherever the mod keeps them. Anything else (a UE4SS under
+// Binaries/Win64, for example) is overlaid on the install root, which is
+// three levels up from the exe. Steam only; GOG doesn't sell it.
+//
+// Built against a fake install. The paths come from Steam's app config and
+// community guides.
+class MafiaOldCountryAdapter : public GameAdapter {
+public:
+    QString id() const override { return QStringLiteral("mafiatheoldcountry"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Mafia: The Old Country");
+    }
+    QString     steamAppId() const override { return QStringLiteral("1941540"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Mafia The Old Country",
+                "MafiaTheOldCountry/Binaries/Win64/MafiaTheOldCountry.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"mafia", "old-country"}; }
+    bool        manualDownloadsOnly() const override { return true; }
+    QString     dataSubdir() const override { return QStringLiteral("../../.."); }
+    bool        overlayDeploy() const override { return true; }
+    QString     gameRootFromData() const override { return QStringLiteral("."); }
+    QString     pakModsSubdir() const override
+    {
+        return QStringLiteral("MafiaTheOldCountry/Content/Paks/~mods");
+    }
+};
+
 class WitcherAdapter : public GameAdapter {
 public:
     QString id()          const override { return QStringLiteral("witcher"); }
@@ -888,6 +1013,10 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<SkyblivionAdapter>());
         out->push_back(std::make_unique<Cyberpunk2077Adapter>());
         out->push_back(std::make_unique<Mafia3Adapter>());
+        out->push_back(std::make_unique<MafiaDEAdapter>());
+        out->push_back(std::make_unique<Mafia2Adapter>());
+        out->push_back(std::make_unique<Mafia2DEAdapter>());
+        out->push_back(std::make_unique<MafiaOldCountryAdapter>());
         out->push_back(std::make_unique<WitcherAdapter>());
         out->push_back(std::make_unique<Witcher2Adapter>());
         out->push_back(std::make_unique<Witcher3Adapter>());
