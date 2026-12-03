@@ -71,6 +71,17 @@ public:
     // enabled, stale script extenders); summary dialog if any fire. False on
     // Cancel. Missing masters are left out of the game instead (see the .cpp).
     bool confirmLaunchIfWarnings();
+    // -- OpenMW's groundcover (openmwconfigwriter.h) --------------------------
+    enum class GroundcoverAnswer { TurnOn, NotNow, Never };
+    // Before Start or Launcher. When the openmw.cfg in `configDir` lists
+    // groundcover plugins and its settings.cfg leaves groundcover off, asks
+    // whether to turn it on: at most once a session, and never again after
+    // Don't Ask Again. Turning it on backs settings.cfg up first. Never stops
+    // the launch.
+    void offerGroundcover(const QString &configDir);
+    // The question offerGroundcover asks, given how many plugins are waiting.
+    // A message box by default; a test answers it instead.
+    void setGroundcoverQuestion(std::function<GroundcoverAnswer(int count)> ask);
     // Mark the rows whose script-extender DLL predates the installed game.
     // Called when Data/ changes (deploy, and the pre-launch re-sync), never
     // from a paint path: it reads every plugin DLL in the game folder.
@@ -181,6 +192,11 @@ private:
     // Pre-launch sanity check "don't warn again this session" - cleared on
     // restart so a new install pass re-validates.
     bool m_suppressLaunchSanityCheck = false;
+    // offerGroundcover's question; a test answers it instead.
+    std::function<GroundcoverAnswer(int)> m_askGroundcover;
+    // Whether offerGroundcover asked this session, whatever the answer.
+    bool m_groundcoverAsked = false;
+
     game_runtime::Probe m_gameRuntime;      // cached; see gameRuntimeProbe()
     QString             m_gameRuntimeFor;   // profile id the cache is for
 };

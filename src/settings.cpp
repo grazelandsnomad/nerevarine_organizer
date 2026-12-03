@@ -42,6 +42,7 @@ constexpr auto kUiTranslationTools    = "ui/translation_tools";
 constexpr auto kDownloadsWatch       = "downloads/watch_folder";
 
 constexpr auto kLootBannerDisabled  = "loot/banner_disabled";
+constexpr auto kGroundcoverNeverAsk = "openmw/groundcover_never_ask";
 constexpr auto kBackupMirrorNotice  = "backups/mirror_notice_shown_for";
 constexpr auto kQueueVisible        = "queue/visible";
 constexpr auto kSeparatorsHidden    = "separators/hidden_presets";
@@ -576,6 +577,16 @@ bool Settings::lootBannerDisabled()
 void Settings::setLootBannerDisabled(bool disabled)
 {
     QSettings().setValue(kLootBannerDisabled, disabled);
+}
+
+bool Settings::groundcoverNeverAsk()
+{
+    return QSettings().value(kGroundcoverNeverAsk, false).toBool();
+}
+
+void Settings::setGroundcoverNeverAsk(bool never)
+{
+    QSettings().setValue(kGroundcoverNeverAsk, never);
 }
 
 QString Settings::backupMirrorNoticeShownFor()

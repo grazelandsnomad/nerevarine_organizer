@@ -188,6 +188,21 @@ QStringList externalDataPaths(const QString &cfgText);
 // the base .esm files sit directly inside, so renamed mod folders don't trip it.
 bool looksLikeVanillaDataFolder(const QString &dirPath);
 
+// -- settings.cfg: [Groundcover] enabled ------------------------------------
+// OpenMW loads no groundcover= plugin while this setting is off, and off is
+// its default. So a list can register grass that never shows.
+
+// Whether settings.cfg text (empty when there is no file) turns groundcover
+// on: an `enabled` line set to true under [Groundcover]. Read as OpenMW reads
+// it: the section and the key exactly, the value in any case.
+bool groundcoverEnabled(const QString &settingsText);
+
+// `settingsText` with groundcover on. An `enabled` line under [Groundcover] is
+// rewritten, a section without one gets one under its header, and a file
+// without the section gets it at the end. Every other line is kept as it was,
+// and so are the file's line endings.
+QString withGroundcoverEnabled(const QString &settingsText);
+
 } // namespace openmw
 
 #endif // OPENMW_CONFIG_WRITER_H

@@ -8,6 +8,8 @@
 #include "modrow.h"
 #include "settings.h"
 #include "openmw_paths.h"
+#include "openmwconfigwriter.h"
+#include "safe_fs.h"
 #include "separatordialog.h"
 #include "mod_row.h"
 #include "modroles.h"
@@ -1621,6 +1623,78 @@ static creations::Plan planCreations(const ModlistModel &model, const QString &i
 DeployFlow::DeployFlow(WindowShell &shell, QObject *parent)
     : QObject(parent), m_shell(shell)
 {
+    m_askGroundcover = [this](int count) {
+        QMessageBox box(m_shell.dialogParent());
+        box.setIcon(QMessageBox::Question);
+        box.setWindowTitle(T("groundcover_off_title"));
+        box.setText(T("groundcover_off_body").arg(count));
+        QPushButton *on =
+            box.addButton(T("groundcover_off_turn_on"), QMessageBox::AcceptRole);
+        QPushButton *never =
+            box.addButton(T("groundcover_off_never"), QMessageBox::DestructiveRole);
+        QPushButton *later =
+            box.addButton(T("groundcover_off_not_now"), QMessageBox::RejectRole);
+        box.setDefaultButton(on);
+        box.setEscapeButton(later);
+        box.exec();
+        if (box.clickedButton() == on) return GroundcoverAnswer::TurnOn;
+        if (box.clickedButton() == never) return GroundcoverAnswer::Never;
+        return GroundcoverAnswer::NotNow;
+    };
+}
+
+void DeployFlow::setGroundcoverQuestion(std::function<GroundcoverAnswer(int)> ask)
+{
+    m_askGroundcover = std::move(ask);
+}
+
+void DeployFlow::offerGroundcover(const QString &configDir)
+{
+    if (m_groundcoverAsked || Settings::groundcoverNeverAsk() || !m_askGroundcover)
+        return;
+
+    const QDir dir(configDir);
+    QFile      cfg(dir.filePath(QStringLiteral("openmw.cfg")));
+    if (!cfg.open(QIODevice::ReadOnly)) return;
+    const auto count = openmw::parseConfigEntries(QString::fromUtf8(cfg.readAll()))
+                           .groundcoverFiles.size();
+    if (count == 0) return;
+
+    // Read as it is, line endings included: the rewrite keeps them.
+    const QString settingsPath = dir.filePath(QStringLiteral("settings.cfg"));
+    QString       settings;
+    {
+        QFile f(settingsPath);
+        if (f.open(QIODevice::ReadOnly))
+            settings = QString::fromUtf8(f.readAll());
+        else if (f.exists())
+            return; // there but unreadable: no guessing what it says
+    }
+    if (openmw::groundcoverEnabled(settings)) return;
+
+    m_groundcoverAsked = true;
+
+    const GroundcoverAnswer answer = m_askGroundcover(int(count));
+    qCInfo(logging::lcOpenMW) << "groundcover is off with" << count
+                              << "groundcover plugins; answer" << int(answer);
+    if (answer == GroundcoverAnswer::Never) Settings::setGroundcoverNeverAsk(true);
+    if (answer != GroundcoverAnswer::TurnOn) return;
+
+    if (QFileInfo::exists(settingsPath)) (void)safefs::snapshotBackup(settingsPath);
+    QSaveFile        out(settingsPath);
+    const QByteArray bytes = openmw::withGroundcoverEnabled(settings).toUtf8();
+    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() ||
+        !out.commit()) {
+        qCWarning(logging::lcOpenMW)
+            << "groundcover: could not write" << settingsPath << out.errorString();
+        m_shell.reportResult(
+            T("groundcover_off_title"),
+            T("groundcover_on_failed").arg(settingsPath, out.errorString()),
+            /*warning=*/true);
+        return;
+    }
+    qCInfo(logging::lcOpenMW) << "groundcover turned on in" << settingsPath;
+    m_shell.showStatus(T("groundcover_on_done"), 6000);
 }
 
 void DeployFlow::scheduleDeployHint()
@@ -2572,6 +2646,7 @@ void DeployFlow::onLaunchOpenMW()
 {
     if (refuseLaunchIfRebootPending()) return;
     if (!confirmLaunchIfWarnings()) return;
+    offerGroundcover(openmw_paths::configDir());
     // After the guards, so a cancelled warning dialog never stands the button
     // down. Released again below when nothing starts.
     emit launchStarted();
@@ -2589,6 +2664,7 @@ void DeployFlow::onLaunchOpenMWLauncher()
 {
     if (refuseLaunchIfRebootPending()) return;
     if (!confirmLaunchIfWarnings()) return;
+    offerGroundcover(openmw_paths::configDir());
     // The Launcher button's hold, as the other profiles' Launcher has it:
     // "Launching…" from the click, watched by process name so it lasts while
     // the launcher is up rather than a fixed half minute. After the guards, so

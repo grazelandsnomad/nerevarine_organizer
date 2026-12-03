@@ -1912,17 +1912,88 @@ void testConfigDirFollowsTheSavedPath()
     Settings::setOpenmwLauncherPath(id, QString());
 }
 
+void testGroundcoverSettingIsReadAsOpenMWReadsIt()
+{
+    std::cout << "testGroundcoverSettingIsReadAsOpenMWReadsIt\n";
+    using openmw::groundcoverEnabled;
+    check("no settings.cfg: off, OpenMW's default", !groundcoverEnabled(QString()));
+    check("on", groundcoverEnabled(QStringLiteral("[Groundcover]\nenabled = true\n")));
+    check("the value in any case",
+          groundcoverEnabled(QStringLiteral("[Groundcover]\nenabled=True\n")));
+    check("off", !groundcoverEnabled(QStringLiteral("[Groundcover]\nenabled = false\n")));
+    check("another section's enabled is not groundcover's",
+          !groundcoverEnabled(QStringLiteral("[Terrain]\nenabled = true\n[Groundcover]\n"
+                                             "density = 0.5\n")));
+    check("a commented-out line is not a setting",
+          !groundcoverEnabled(QStringLiteral("[Groundcover]\n# enabled = true\n")));
+    check("a CRLF file",
+          groundcoverEnabled(QStringLiteral("[Groundcover]\r\nenabled = true\r\n")));
+}
+
+void testGroundcoverIsTurnedOnWithoutTouchingTheRest()
+{
+    std::cout << "testGroundcoverIsTurnedOnWithoutTouchingTheRest\n";
+    using openmw::withGroundcoverEnabled;
+    check("no file: the section alone",
+          withGroundcoverEnabled(QString()) ==
+              QStringLiteral("[Groundcover]\nenabled = true\n"),
+          withGroundcoverEnabled(QString()));
+
+    const QString off = QStringLiteral("[Camera]\nfield of view = 70\n\n"
+                                       "[Groundcover]\nenabled = false\ndensity = 0.5\n");
+    const QString offWant =
+        QStringLiteral("[Camera]\nfield of view = 70\n\n"
+                       "[Groundcover]\nenabled = true\ndensity = 0.5\n");
+    check("an enabled = false line is rewritten, and only that line",
+          withGroundcoverEnabled(off) == offWant, withGroundcoverEnabled(off), offWant);
+
+    const QString noKey = QStringLiteral("[Groundcover]\ndensity = 0.5\n[Terrain]\n"
+                                         "enabled = false\n");
+    const QString noKeyWant =
+        QStringLiteral("[Groundcover]\nenabled = true\ndensity = 0.5\n"
+                       "[Terrain]\nenabled = false\n");
+    check("a section without the key gets it under its header",
+          withGroundcoverEnabled(noKey) == noKeyWant, withGroundcoverEnabled(noKey),
+          noKeyWant);
+
+    const QString noSection =
+        QStringLiteral("# OpenMW's header\n[Camera]\nfield of view = 70");
+    const QString noSectionWant =
+        QStringLiteral("# OpenMW's header\n[Camera]\nfield of view = 70\n\n"
+                       "[Groundcover]\nenabled = true\n");
+    check("a file without the section gets it at the end",
+          withGroundcoverEnabled(noSection) == noSectionWant,
+          withGroundcoverEnabled(noSection), noSectionWant);
+
+    const QString crlf = QStringLiteral("[Camera]\r\nfield of view = 70\r\n");
+    check("a CRLF file stays CRLF",
+          withGroundcoverEnabled(crlf) ==
+              QStringLiteral("[Camera]\r\nfield of view = 70\r\n\r\n"
+                             "[Groundcover]\r\nenabled = true\r\n"),
+          withGroundcoverEnabled(crlf));
+    check("a CRLF section gets a CRLF line",
+          withGroundcoverEnabled(QStringLiteral("[Groundcover]\r\ndensity = 1\r\n")) ==
+              QStringLiteral("[Groundcover]\r\nenabled = true\r\ndensity = 1\r\n"));
+
+    bool allOn = true;
+    for (const QString &text : {QString(), off, noKey, noSection, crlf})
+        allOn = allOn && openmw::groundcoverEnabled(withGroundcoverEnabled(text));
+    check("and every result reads as on", allOn);
+}
+
 } // namespace
 
 static void run_openmw_paths()
 {
-    std::cout << "=== openmw_paths ===\n";
+    std::cout << "=== openmw_paths, settings.cfg ===\n";
     testFlatpakIsRecognised();
     testConfigFolderFollowsTheBuild();
     testStartRunsTheGameNotTheLauncher();
     testLauncherWatchLooksForTheRealProcess();
     testFlatpakWrapperIsFound();
     testConfigDirFollowsTheSavedPath();
+    testGroundcoverSettingIsReadAsOpenMWReadsIt();
+    testGroundcoverIsTurnedOnWithoutTouchingTheRest();
 }
 
 int main(int argc, char **argv)

@@ -1361,6 +1361,105 @@ void testStartScriptHookRunsBesideTheRunningGame()
     QSettings().clear();
 }
 
+// Groundcover plugins registered while OpenMW has groundcover switched off,
+// which is its default: none of that grass shows. Asked about once a session,
+// settings.cfg changed only on Turn On and backed up first, and never asked
+// again after Don't Ask Again.
+static void testGroundcoverLeftOffIsOfferedBeforeLaunch()
+{
+    std::cout << "\ntestGroundcoverLeftOffIsOfferedBeforeLaunch\n";
+    QSettings().clear();
+    using Answer = DeployFlow::GroundcoverAnswer;
+
+    QTemporaryDir dir;
+    const QString openmwCfg   = dir.filePath(QStringLiteral("openmw.cfg"));
+    const QString settingsCfg = dir.filePath(QStringLiteral("settings.cfg"));
+
+    const QString off = QStringLiteral("[Camera]\nfield of view = 70\n\n"
+                                       "[Groundcover]\nenabled = false\n");
+    writeFile(openmwCfg, QStringLiteral("content=Morrowind.esm\n"
+                                        "groundcover=Grass_AC.esp\n"
+                                        "groundcover=Grass_BC.esp\n"));
+    writeFile(settingsCfg, off);
+    const auto text = [](const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+    const auto backups = [&dir] {
+        return QDir(dir.path())
+            .entryList({QStringLiteral("settings.cfg.bak.*")}, QDir::Files);
+    };
+
+    FakeShell  shell;
+    int        asked = 0, countSeen = 0;
+    Answer     answer = Answer::NotNow;
+    const auto ask    = [&](int count) {
+        ++asked;
+        countSeen = count;
+        return answer;
+    };
+
+    DeployFlow first(shell);
+    first.setGroundcoverQuestion(ask);
+    first.offerGroundcover(dir.path());
+    check("off with two groundcover plugins: asked, with the count",
+          asked == 1 && countSeen == 2, QString::number(countSeen));
+    check("Not Now leaves settings.cfg as it was", text(settingsCfg) == off);
+    first.offerGroundcover(dir.path());
+    check("and the same session is not asked twice", asked == 1);
+
+    // A new session answers Turn On.
+    answer = Answer::TurnOn;
+    DeployFlow second(shell);
+    second.setGroundcoverQuestion(ask);
+    second.offerGroundcover(dir.path());
+    const QString on = QStringLiteral("[Camera]\nfield of view = 70\n\n"
+                                      "[Groundcover]\nenabled = true\n");
+    check("Turn On: asked again in a new session", asked == 2);
+    check("settings.cfg turns it on and keeps the rest", text(settingsCfg) == on,
+          text(settingsCfg), on);
+    check("after a backup of the file as it was",
+          backups().size() == 1 && text(dir.filePath(backups().value(0))) == off,
+          backups().join(QLatin1Char(',')));
+    check("and the status bar says so",
+          shell.statuses.contains(QStringLiteral("groundcover_on_done")),
+          shell.statuses.join(QLatin1Char('|')));
+    DeployFlow third(shell);
+    third.setGroundcoverQuestion(ask);
+    third.offerGroundcover(dir.path());
+    check("once on, nothing is asked", asked == 2);
+
+    // No settings.cfg at all is OpenMW's default: off.
+    QFile::remove(settingsCfg);
+    answer = Answer::Never;
+    DeployFlow fourth(shell);
+    fourth.setGroundcoverQuestion(ask);
+    fourth.offerGroundcover(dir.path());
+    check("no settings.cfg reads as off, and is asked about", asked == 3);
+    check("Don't Ask Again writes no settings.cfg", !QFileInfo::exists(settingsCfg));
+    DeployFlow fifth(shell);
+    fifth.setGroundcoverQuestion(ask);
+    fifth.offerGroundcover(dir.path());
+    check("and holds in the next session", asked == 3);
+    QSettings().clear();
+
+    answer = Answer::TurnOn;
+    DeployFlow sixth(shell);
+    sixth.setGroundcoverQuestion(ask);
+    sixth.offerGroundcover(dir.path());
+    check("Turn On with no settings.cfg writes one with only the section",
+          text(settingsCfg) == QStringLiteral("[Groundcover]\nenabled = true\n"),
+          text(settingsCfg));
+
+    writeFile(openmwCfg, QStringLiteral("content=Morrowind.esm\n"));
+    QFile::remove(settingsCfg);
+    DeployFlow seventh(shell);
+    seventh.setGroundcoverQuestion(ask);
+    seventh.offerGroundcover(dir.path());
+    check("no groundcover plugins: nothing to ask about", asked == 4);
+    QSettings().clear();
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", QByteArray("offscreen"));
@@ -1391,6 +1490,7 @@ int main(int argc, char **argv)
     testDeployFlowFindsTheHeroicPrefixForAGogCopy();
     testDeployFlowSendsALooseSdsWhereTheGameKeepsIt();
     testStartScriptHookRunsBesideTheRunningGame();
+    testGroundcoverLeftOffIsOfferedBeforeLaunch();
 
     std::cout << "\n";
     if (s_failed == 0)

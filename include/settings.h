@@ -207,6 +207,12 @@ struct Settings {
     static bool    lootBannerDisabled();
     static void    setLootBannerDisabled(bool disabled);
 
+    // -- OpenMW groundcover ---
+    // "Don't Ask Again" on the question that offers to turn groundcover on
+    // when it is off while groundcover plugins are registered.
+    static bool groundcoverNeverAsk();
+    static void setGroundcoverNeverAsk(bool never);
+
     // -- Backup mirror notice ---
     // The mirror folder the one-time "your state is in a git checkout" banner
     // was last shown for. A checkout that moves gets a new mirror, and the

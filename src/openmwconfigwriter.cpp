@@ -824,4 +824,81 @@ bool looksLikeVanillaDataFolder(const QString &dirPath)
     return hasExpansion;
 }
 
+namespace {
+
+const QLatin1String kGroundcoverHeader("[Groundcover]");
+const QLatin1String kEnabledLine("enabled = true");
+
+bool isSectionHeader(const QString &trimmed)
+{
+    return trimmed.startsWith(QLatin1Char('[')) && trimmed.endsWith(QLatin1Char(']'));
+}
+
+// The key of a `key = value` line, or empty for a comment, a header or
+// anything without an '='. `trimmed` has no surrounding blanks.
+QString settingKey(const QString &trimmed)
+{
+    if (trimmed.startsWith(QLatin1Char('#'))) return {};
+    const qsizetype eq = trimmed.indexOf(QLatin1Char('='));
+    return eq < 0 ? QString() : trimmed.left(eq).trimmed();
+}
+
+} // namespace
+
+bool groundcoverEnabled(const QString &settingsText)
+{
+    bool inSection = false;
+    bool enabled   = false;
+    for (const QString &raw : settingsText.split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed(); // the '\r' of a CRLF file too
+        if (isSectionHeader(line)) {
+            inSection = line == kGroundcoverHeader;
+            continue;
+        }
+        if (!inSection || settingKey(line) != QLatin1String("enabled")) continue;
+        enabled = line.mid(line.indexOf(QLatin1Char('=')) + 1)
+                      .trimmed()
+                      .compare(QLatin1String("true"), Qt::CaseInsensitive) == 0;
+    }
+    return enabled;
+}
+
+QString withGroundcoverEnabled(const QString &settingsText)
+{
+    const bool    crlf = settingsText.contains(QLatin1String("\r\n"));
+    const QString eol  = crlf ? QStringLiteral("\r\n") : QStringLiteral("\n");
+    // Split on '\n' only, so each line keeps its own '\r'.
+    QStringList lines     = settingsText.split(QLatin1Char('\n'));
+    qsizetype   header    = -1;
+    bool        inSection = false;
+    bool        rewritten = false;
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        const QString line = lines.at(i).trimmed();
+        if (isSectionHeader(line)) {
+            inSection = line == kGroundcoverHeader;
+            if (inSection && header < 0) header = i;
+            continue;
+        }
+        if (!inSection || settingKey(line) != QLatin1String("enabled")) continue;
+        const bool cr = lines.at(i).endsWith(QLatin1Char('\r'));
+        lines[i]      = kEnabledLine + (cr ? QStringLiteral("\r") : QString());
+        rewritten     = true;
+    }
+    if (rewritten) return lines.join(QLatin1Char('\n'));
+    if (header >= 0) {
+        lines.insert(header + 1,
+                     kEnabledLine + (crlf ? QStringLiteral("\r") : QString()));
+        return lines.join(QLatin1Char('\n'));
+    }
+
+    // No section yet: a new one at the end, after a blank line as OpenMW
+    // separates its own.
+    QString out = settingsText;
+    if (!out.isEmpty()) {
+        if (!out.endsWith(QLatin1Char('\n'))) out += eol;
+        out += eol;
+    }
+    return out + kGroundcoverHeader + eol + kEnabledLine + eol;
+}
+
 } // namespace openmw
