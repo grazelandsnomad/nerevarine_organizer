@@ -189,6 +189,21 @@ public:
     virtual QString looseArchiveSubdir() const { return {}; }   // .archive, .xl
     virtual QString looseScriptSubdir()  const { return {}; }   // .reds
 
+    // Loose files that belong wherever the game keeps its own file of the
+    // same name, which no fixed folder can say. Mafia III reads its .sds
+    // archives from the many folders of sds_retail/, and a mod that replaces
+    // one often ships just the file ("put tables.sds in sds_retail/tables").
+    // Overlaid where it sits, that file would land at the install root, where
+    // nothing reads it, and the deploy would report success. So a loose file
+    // with `suffix` outside `underDir` goes to the folder under `underDir`
+    // that holds the game's own file of that name (root_routes::routeByHome).
+    // Empty suffix = no such rule.
+    struct NameRoute {
+        QString suffix;   // ".sds"
+        QString underDir; // "sds_retail", relative to the deploy folder
+    };
+    virtual NameRoute vanillaNameRoute() const { return {}; }
+
     // Plugins.txt lives in the data folder itself rather than in the prefix's
     // AppData/Local (Oblivion Remastered).
     virtual bool pluginsTxtInDataDir() const { return false; }

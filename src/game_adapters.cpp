@@ -548,6 +548,12 @@ public:
     {
         return {QStringLiteral("mafia3definitiveedition")};
     }
+    // A mod that replaces one archive often ships just that file, to be put
+    // "in sds_retail/tables"; it goes where the game keeps its own.
+    NameRoute vanillaNameRoute() const override
+    {
+        return {QStringLiteral(".sds"), QStringLiteral("sds_retail")};
+    }
 };
 
 class WitcherAdapter : public GameAdapter {

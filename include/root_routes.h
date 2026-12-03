@@ -26,6 +26,7 @@
 
 #include "bethesda_deploy.h"
 
+#include <QHash>
 #include <QList>
 #include <QString>
 
@@ -54,6 +55,27 @@ QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
 // no loose asset outside a routed folder) - so the Data/ pass must not fall
 // back to deploying the whole folder into Data/.
 bool onlyRoutedContent(const QString &modPath, const Routes &routes);
+
+// Where the game keeps each of its own files of one kind, by name: the
+// folders of `deployRoot`/`underDir` holding a file ending in `suffix`, keyed
+// by that file's lowercased name, as paths relative to `deployRoot`. A name
+// the game keeps in two folders is left out, since a loose file of that name
+// could belong in either. Walks the game's tree, so it runs on the deploy
+// worker, once the previous deployment is out and the tree is the game's own.
+QHash<QString, QString> homesByName(const QString &deployRoot, const QString &underDir,
+                                    const QString &suffix);
+
+// `sources` with the loose `suffix` files of every whole-folder source - one
+// that overlays a mod as it stands - aimed at the folder `homes` names for
+// them. "Loose" is anywhere outside `underDir`/; each such file whose name
+// `homes` knows becomes a source of its own, placed right after its mod's so
+// the load order still decides, and the whole-folder source skips it. A file
+// whose name `homes` does not know stays where the mod has it and is listed
+// in `unrouted` as "<label>: <path in the mod>".
+QList<bethesda_deploy::DeploySource>
+routeByHome(const QList<bethesda_deploy::DeploySource> &sources,
+            const QHash<QString, QString> &homes, const QString &suffix,
+            const QString &underDir, QStringList *unrouted = nullptr);
 
 } // namespace root_routes
 

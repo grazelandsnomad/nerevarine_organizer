@@ -1146,6 +1146,100 @@ void testDeployFlowOverlaysCyberpunkIntoItsInstallFolder()
     QSettings().clear();
 }
 
+// Mafia III: an overlay of the install folder, as Cyberpunk is, with the exe
+// at its root and one rule of its own. The game keeps each .sds in a folder of
+// its own under sds_retail/, and many mods ship just the file; overlaid where
+// it sits, that lands at the install root, which the game never reads. Built
+// against this mock, not a real install.
+void testDeployFlowSendsALooseSdsWhereTheGameKeepsIt()
+{
+    std::cout << "testDeployFlowSendsALooseSdsWhereTheGameKeepsIt\n";
+    QSettings().clear();
+    QTemporaryDir tmp;
+    const QString lib  = tmp.path() + "/steamapps";
+    const QString game = lib + "/common/Mafia III";
+    const QString reg  = lib + "/compatdata/360430/pfx/user.reg";
+    const QString mods = tmp.path() + "/mods";
+    writeFile(game + "/Mafia3DefinitiveEdition.exe", "MZ");
+    writeFile(game + "/sds_retail/tables/tables.sds", "STOCK TABLES");
+    writeFile(game + "/sds_retail/city/city_a.sds", "STOCK CITY");
+    writeFile(reg, "WINE REGISTRY Version 2\n\n"
+                   "[Software\\\\Wine\\\\DllOverrides] 1785137682\n"
+                   "\"atl100\"=\"native,builtin\"\n\n");
+    // The usual shape: the game's own path, replacing its file.
+    writeFile(mods + "/Tables/sds_retail/tables/tables.sds", "MOD TABLES");
+    // Just the file, as many ship.
+    writeFile(mods + "/Bare/city_a.sds", "MOD CITY");
+    writeFile(mods + "/Bare/readme.txt", "docs");
+    // A wrapper DLL beside the exe, as ScriptHook and ReShade ship theirs.
+    writeFile(mods + "/Hook/dinput8.dll", "MZ");
+
+    FakeShell shell;
+    shell.gameId       = QStringLiteral("mafia3");
+    shell.modsDirValue = mods;
+    for (const QString &name :
+         {QStringLiteral("Tables"), QStringLiteral("Bare"), QStringLiteral("Hook")}) {
+        ModEntry e      = ModEntry::named(name);
+        e.modPath       = mods + "/" + name;
+        e.installStatus = 1;
+        e.checked       = true;
+        shell.modelStore.append(e);
+    }
+    Settings::setDataDir(shell.gameId, game);
+
+    const QString manifest = resolveUserStatePath("deploy_manifest_modlist.json");
+    const QString backup   = resolveUserStatePath("deploy_backup_modlist");
+    writeFile(manifest, "{}");
+    const auto read = [](const QString &p) {
+        QFile f(p);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+
+    DeployFlow flow(shell);
+    bool       ran = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; });
+    check("the re-sync ran through to its continuation", ran);
+    check("the mod's tables.sds replaced the game's",
+          read(game + "/sds_retail/tables/tables.sds") == "MOD TABLES",
+          read(game + "/sds_retail/tables/tables.sds"));
+    check("a bare city_a.sds went to the folder the game keeps it in",
+          read(game + "/sds_retail/city/city_a.sds") == "MOD CITY",
+          read(game + "/sds_retail/city/city_a.sds"));
+    check("and not to the install root, where the game never looks",
+          !QFileInfo::exists(game + "/city_a.sds"));
+    check("the rest of that mod overlays as it stands",
+          QFileInfo::exists(game + "/readme.txt"));
+    check("the wrapper DLL sits beside the exe",
+          QFileInfo::exists(game + "/dinput8.dll"));
+    check("and the prefix was told to prefer it",
+          read(reg).contains("\"dinput8\"=\"native"), read(reg));
+
+    // Unticked, the next re-sync takes both back out and puts the game's own
+    // files back as they were. Hook stays ticked: with nothing enabled the
+    // re-sync has nothing to do and stands down.
+    shell.modelStore.setRole(0, Qt::CheckStateRole, int(Qt::Unchecked));
+    shell.modelStore.setRole(1, Qt::CheckStateRole, int(Qt::Unchecked));
+    bool again = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { again = true; });
+    check("the second re-sync ran through too", again);
+    check("the game's tables.sds is back, byte for byte",
+          read(game + "/sds_retail/tables/tables.sds") == "STOCK TABLES",
+          read(game + "/sds_retail/tables/tables.sds"));
+    check("and so is its city_a.sds",
+          read(game + "/sds_retail/city/city_a.sds") == "STOCK CITY",
+          read(game + "/sds_retail/city/city_a.sds"));
+    check("the overlaid readme is gone", !QFileInfo::exists(game + "/readme.txt"));
+    check("the mod still ticked keeps its DLL and its override",
+          QFileInfo::exists(game + "/dinput8.dll") &&
+              read(reg).contains("\"dinput8\"=\"native"),
+          read(reg));
+
+    QFile::remove(manifest);
+    QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
+    QDir(backup).removeRecursively();
+    QSettings().clear();
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", QByteArray("offscreen"));
@@ -1174,6 +1268,7 @@ int main(int argc, char **argv)
     testPreLaunchDeployStandsDownUntilInstallStatusIsMeasured();
     testDeployFlowRoutesABareCyberpunkArchive();
     testDeployFlowFindsTheHeroicPrefixForAGogCopy();
+    testDeployFlowSendsALooseSdsWhereTheGameKeepsIt();
 
     std::cout << "\n";
     if (s_failed == 0)

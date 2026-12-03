@@ -1427,9 +1427,29 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
         // eventual undeploy would leave the override behind for good.
         bethesdaUnregisterDllOverrides(adapter, dataDir, prev.dllOverrides);
     }
-    auto res = bethesda_deploy::deploy(dataDir, backupDir, sources,
-                                       bethesda_deploy::LinkMethod::Hardlink,
-                                       progress);
+    // Loose files that belong where the game keeps its own file of that name
+    // (Mafia III's .sds). Read off the game's tree here, on the worker and
+    // with the old deployment out, so what is read is the game's own.
+    QList<bethesda_deploy::DeploySource> toDeploy = sources;
+    if (adapter) {
+        const GameAdapter::NameRoute route = adapter->vanillaNameRoute();
+        if (!route.suffix.isEmpty()) {
+            const auto homes =
+                root_routes::homesByName(dataDir, route.underDir, route.suffix);
+            QStringList unrouted;
+            toDeploy = root_routes::routeByHome(sources, homes, route.suffix,
+                                                route.underDir, &unrouted);
+            qCInfo(logging::lcLaunch).noquote()
+                << "deploy: the game keeps" << homes.size() << route.suffix
+                << "file name(s) in one folder each under" << route.underDir;
+            for (const QString &u : std::as_const(unrouted))
+                qCWarning(logging::lcLaunch).noquote()
+                    << "deploy: no single folder of the game's holds a file named like"
+                    << u << "- placed where the mod has it";
+        }
+    }
+    auto res = bethesda_deploy::deploy(dataDir, backupDir, toDeploy,
+                                       bethesda_deploy::LinkMethod::Hardlink, progress);
     // Before the manifest is written: a wrapper DLL we placed is inert under
     // Proton until the prefix is told to prefer it, and the manifest is what
     // undeploy reads to take the override back out again.

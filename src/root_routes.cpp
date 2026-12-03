@@ -4,8 +4,11 @@
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QHash>
+#include <QMap>
+#include <QSet>
 
 #include <algorithm>
+#include <utility>
 
 namespace root_routes {
 namespace {
@@ -144,6 +147,107 @@ bool onlyRoutedContent(const QString &modPath, const Routes &routes)
         return false;
     }
     return routed;
+}
+
+QHash<QString, QString> homesByName(const QString &deployRoot, const QString &underDir,
+                                    const QString &suffix)
+{
+    QHash<QString, QString> homes;
+    if (deployRoot.isEmpty() || underDir.isEmpty() || suffix.isEmpty()) return homes;
+    // The folder as the disk spells it: Linux keeps case, and a Windows game's
+    // own files say "sds_retail" in whatever case the publisher shipped.
+    const QDir root(deployRoot);
+    QString    under;
+    for (const QString &d : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+        if (d.compare(underDir, Qt::CaseInsensitive) == 0) {
+            under = d;
+            break;
+        }
+    if (under.isEmpty()) return homes;
+
+    QSet<QString> twice;
+    QDirIterator  it(root.filePath(under), QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QFileInfo fi(it.next());
+        if (!fi.fileName().endsWith(suffix, Qt::CaseInsensitive)) continue;
+        const QString name = fi.fileName().toLower();
+        const QString dir  = root.relativeFilePath(fi.absolutePath());
+        const auto    seen = homes.constFind(name);
+        if (seen != homes.constEnd() && *seen != dir)
+            twice.insert(name);
+        else
+            homes.insert(name, dir);
+    }
+    for (const QString &n : std::as_const(twice)) homes.remove(n);
+    return homes;
+}
+
+QList<bethesda_deploy::DeploySource>
+routeByHome(const QList<bethesda_deploy::DeploySource> &sources,
+            const QHash<QString, QString> &homes, const QString &suffix,
+            const QString &underDir, QStringList *unrouted)
+{
+    if (suffix.isEmpty() || underDir.isEmpty()) return sources;
+    QList<bethesda_deploy::DeploySource> out;
+    out.reserve(sources.size());
+    for (bethesda_deploy::DeploySource src : sources) {
+        // Only a whole-folder overlay places files at their own path; a source
+        // that names its files, or is aimed at a folder, already says where
+        // they go.
+        if (!src.onlyFiles.isEmpty() || !src.destSubdir.isEmpty()) {
+            out.append(src);
+            continue;
+        }
+        const QDir base(src.dir);
+        // The loose ones, by lowercased name. "Loose" is outside any folder
+        // named like underDir, at any depth: a tree the mod already shaped -
+        // sds_retail/ itself, or one a DLC keeps further down - lands where
+        // the mod put it, and a DLC's file must not be sent to the base
+        // game's folder of the same name.
+        QHash<QString, QList<QFileInfo>> loose;
+        QDirIterator it(src.dir, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QFileInfo fi(it.next());
+            if (!fi.fileName().endsWith(suffix, Qt::CaseInsensitive)) continue;
+            const QString rel = base.relativeFilePath(fi.absoluteFilePath());
+            if (src.skipRels.contains(rel)) continue; // placed by another source
+            bool inTree = false;
+            for (const QString &part : QFileInfo(rel).path().split(QLatin1Char('/')))
+                if (part.compare(underDir, Qt::CaseInsensitive) == 0) inTree = true;
+            if (inTree) continue;
+            loose[fi.fileName().toLower()].append(fi);
+        }
+
+        QStringList names = loose.keys();
+        names.sort();
+        // Grouped by the folder a file sits in and where it goes, since one
+        // source names files relative to one folder. QMap for a stable order.
+        QMap<std::pair<QString, QString>, QStringList> routed;
+        for (const QString &name : std::as_const(names)) {
+            const QList<QFileInfo> files = loose.value(name);
+            const auto             home  = homes.constFind(name);
+            // Two of one name in one mod are options to choose between, not
+            // two copies to place; sending both to one folder would let
+            // whichever sorts last win.
+            if (home == homes.constEnd() || files.size() > 1) {
+                if (unrouted)
+                    for (const QFileInfo &fi : files)
+                        *unrouted << src.label + QStringLiteral(": ") +
+                                         base.relativeFilePath(fi.absoluteFilePath());
+                continue;
+            }
+            const QFileInfo &fi = files.first();
+            routed[{fi.absolutePath(), *home}] << fi.fileName();
+            src.skipRels << base.relativeFilePath(fi.absoluteFilePath());
+        }
+
+        out.append(src);
+        // Right after the mod's own source, so the load order still decides
+        // between this file and another mod's copy of it.
+        for (auto r = routed.cbegin(); r != routed.cend(); ++r)
+            out.append({src.label, r.key().first, r.value(), {}, r.key().second});
+    }
+    return out;
 }
 
 } // namespace root_routes

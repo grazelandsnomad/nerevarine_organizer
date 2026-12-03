@@ -823,6 +823,148 @@ static void testLooseRedscriptAndMixedMods()
           claimed == QStringList({"Mine.archive", "tweak.reds"}), claimed.join(','));
 }
 
+// Mafia III keeps each .sds in a folder of its own under sds_retail/, and many
+// mods ship just the file. Overlaid where it sits, a bare tables.sds lands at
+// the install root, which the game never reads, and the deploy reports success.
+// The game's own tree says where each name goes.
+static void testGameHomesByName()
+{
+    std::cout << "\n[root_routes: where the game keeps each .sds, by name]\n";
+    QTemporaryDir t;
+    const QString game = t.filePath("Mafia III");
+    touch(game + "/SDS_Retail/tables/tables.sds"); // the disk's own spelling
+    touch(game + "/SDS_Retail/city/City_A.sds");
+    touch(game + "/SDS_Retail/one/shared.sds");
+    touch(game + "/SDS_Retail/two/shared.sds"); // kept twice: ambiguous
+    touch(game + "/SDS_Retail/tables/readme.txt");
+    touch(game + "/elsewhere.sds"); // not under sds_retail/
+    const auto homes = root_routes::homesByName(game, "sds_retail", ".sds");
+    check("found under the folder whatever its case, keyed by lowercased name",
+          homes.value("tables.sds") == QStringLiteral("SDS_Retail/tables") &&
+              homes.value("city_a.sds") == QStringLiteral("SDS_Retail/city"),
+          homes.value("tables.sds") + " | " + homes.value("city_a.sds"));
+    check("a name kept in two folders is left out", !homes.contains("shared.sds"));
+    check("only the suffix, only under the folder", homes.size() == 2,
+          QString::number(homes.size()));
+    check(
+        "no such folder, no homes",
+        root_routes::homesByName(t.filePath("nothing"), "sds_retail", ".sds").isEmpty());
+}
+
+static const QHash<QString, QString> kSdsHomes{
+    {QStringLiteral("tables.sds"), QStringLiteral("sds_retail/tables")},
+    {QStringLiteral("city_a.sds"), QStringLiteral("sds_retail/city")},
+};
+
+static bethesda_deploy::DeploySource wholeFolder(const QString &label, const QString &dir)
+{
+    return {label, dir, {}, {}, {}};
+}
+
+static void testLooseSdsGoesHome()
+{
+    std::cout << "\n[root_routes: a loose .sds goes where the game keeps it]\n";
+    QTemporaryDir t;
+    const QString mod = t.filePath("mod");
+    touch(mod + "/Tables.SDS"); // as the mod spells it
+    touch(mod + "/Extras/city_a.sds");
+    touch(mod + "/readme.txt");
+    const QString next = t.filePath("next");
+    touch(next + "/other.txt");
+    QStringList unrouted;
+    const auto  out =
+        root_routes::routeByHome({wholeFolder("Mod", mod), wholeFolder("Next", next)},
+                                 kSdsHomes, ".sds", "sds_retail", &unrouted);
+    check("each file gets a source of its own, right after its mod's",
+          out.size() == 4 && out[0].label == "Mod" && out[1].label == "Mod" &&
+              out[2].label == "Mod" && out[3].label == "Next",
+          QString::number(out.size()));
+    if (out.size() != 4) return;
+    check("the mod's own source skips both, and places the rest",
+          out[0].dir == mod && out[0].onlyFiles.isEmpty() &&
+              out[0].destSubdir.isEmpty() &&
+              QSet<QString>(out[0].skipRels.begin(), out[0].skipRels.end()) ==
+                  QSet<QString>({"Tables.SDS", "Extras/city_a.sds"}),
+          out[0].skipRels.join(','));
+    // QMap order: by the folder a file sits in, then where it goes.
+    check("a bare one is aimed at its folder, under the mod's spelling",
+          out[1].dir == mod && out[1].onlyFiles == QStringList({"Tables.SDS"}) &&
+              out[1].destSubdir == QStringLiteral("sds_retail/tables"),
+          out[1].dir + " -> " + out[1].destSubdir);
+    check("one in a folder of the mod's own is pulled out of it",
+          out[2].dir == QDir(mod).filePath("Extras") &&
+              out[2].onlyFiles == QStringList({"city_a.sds"}) &&
+              out[2].destSubdir == QStringLiteral("sds_retail/city"),
+          out[2].dir + " -> " + out[2].destSubdir);
+    check("the next mod is untouched", out[3].skipRels.isEmpty() && out[3].dir == next);
+    check("nothing went unrouted", unrouted.isEmpty(), unrouted.join(','));
+}
+
+static void testShapedSdsTreesAreLeftAlone()
+{
+    std::cout << "\n[root_routes: an .sds already inside an sds_retail tree stays put]\n";
+    QTemporaryDir t;
+    const QString mod = t.filePath("mod");
+    touch(mod + "/sds_retail/tables/tables.sds"); // where it goes already
+    touch(mod + "/SDS_RETAIL/city_a.sds");        // shaped otherwise: the mod's say
+    // A DLC keeps a tree of its own further down, with names the base game
+    // also uses; sending it to the base game's folder would replace the wrong file.
+    touch(mod + "/dlc/dlc1/sds_retail/tables/tables.sds");
+    QStringList unrouted;
+    const auto  out = root_routes::routeByHome({wholeFolder("Shaped", mod)}, kSdsHomes,
+                                               ".sds", "sds_retail", &unrouted);
+    check("one source, unchanged",
+          out.size() == 1 && out[0].skipRels.isEmpty() && out[0].onlyFiles.isEmpty() &&
+              out[0].destSubdir.isEmpty(),
+          QString::number(out.size()));
+    check("and nothing to report", unrouted.isEmpty(), unrouted.join(','));
+}
+
+static void testUnknownAndAmbiguousSdsStay()
+{
+    std::cout
+        << "\n[root_routes: an .sds that could go anywhere stays where the mod has it]\n";
+    QTemporaryDir t;
+    const QString mod = t.filePath("mod");
+    touch(mod + "/newthing.sds");        // the game has no such file
+    touch(mod + "/shared.sds");          // the game keeps it twice
+    touch(mod + "/Option A/tables.sds"); // two choices in one mod
+    touch(mod + "/Option B/tables.sds");
+    QStringList unrouted;
+    const auto  out = root_routes::routeByHome({wholeFolder("Unsure", mod)}, kSdsHomes,
+                                               ".sds", "sds_retail", &unrouted);
+    check("nothing is routed", out.size() == 1 && out[0].skipRels.isEmpty(),
+          QString::number(out.size()));
+    unrouted.sort();
+    check("each one is named in the log, with its mod",
+          unrouted ==
+              QStringList({"Unsure: Option A/tables.sds", "Unsure: Option B/tables.sds",
+                           "Unsure: newthing.sds", "Unsure: shared.sds"}),
+          unrouted.join(" | "));
+}
+
+static void testAimedSourcesPassThrough()
+{
+    std::cout
+        << "\n[root_routes: a source that already says where its files go is kept]\n";
+    QTemporaryDir t;
+    const QString mod = t.filePath("mod");
+    touch(mod + "/tables.sds");
+    const bethesda_deploy::DeploySource named{"Named", mod, {"tables.sds"}, {}, {}};
+    const bethesda_deploy::DeploySource aimed{"Aimed", mod, {}, {}, "sds_retail/x"};
+
+    const auto out =
+        root_routes::routeByHome({named, aimed}, kSdsHomes, ".sds", "sds_retail");
+    check("both as they were",
+          out.size() == 2 && out[0].onlyFiles == QStringList({"tables.sds"}) &&
+              out[0].destSubdir.isEmpty() &&
+              out[1].destSubdir == QStringLiteral("sds_retail/x") &&
+              out[1].skipRels.isEmpty(),
+          QString::number(out.size()));
+    check("and a game without the rule changes nothing",
+          root_routes::routeByHome({wholeFolder("M", mod)}, {}, {}, {}).size() == 1);
+}
+
 } // namespace routes_section
 
 static void run_root_routes()
@@ -835,6 +977,11 @@ static void run_root_routes()
     routes_section::testLooseArchiveIsRoutedToTheModFolder();
     routes_section::testAWellPackedArchiveIsLeftAlone();
     routes_section::testLooseRedscriptAndMixedMods();
+    routes_section::testGameHomesByName();
+    routes_section::testLooseSdsGoesHome();
+    routes_section::testShapedSdsTreesAreLeftAlone();
+    routes_section::testUnknownAndAmbiguousSdsStay();
+    routes_section::testAimedSourcesPassThrough();
 }
 
 namespace archives_section {
