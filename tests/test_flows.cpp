@@ -18,7 +18,10 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QEventLoop>
+#include <QProcess>
+#include <QThread>
 #include <QTimer>
 #include <QDir>
 #include <QFile>
@@ -1240,6 +1243,124 @@ void testDeployFlowSendsALooseSdsWhereTheGameKeepsIt()
     QSettings().clear();
 }
 
+// Start ScriptHook. Greavesy's launcher hooks a game that is already running,
+// so the click has to find the game and run the launcher in the game's own
+// prefix under the Proton build the game runs under - two builds cannot share
+// one wineserver. Steam's command line for a running game names that build's
+// runner beside the exe; a stand-in process with that command line plays the
+// game here, and two fake runners write down which of them was used.
+void testStartScriptHookRunsBesideTheRunningGame()
+{
+    std::cout << "testStartScriptHookRunsBesideTheRunningGame\n";
+    QSettings().clear();
+    QTemporaryDir tmp;
+    // As /proc and the launcher's real path spell it.
+    const QString root = QFileInfo(tmp.path()).canonicalFilePath();
+    const QString lib  = root + "/steamapps";
+    const QString game = lib + "/common/Mafia III";
+    const QString pfx  = lib + "/compatdata/360430";
+    const QString ran  = root + "/ran.txt";
+    writeFile(game + "/Mafia3DefinitiveEdition.exe", "MZ");
+    const auto fakeRunner = [&](const QString &dir, const QString &tag) {
+        const QString path = dir + "/proton";
+        writeFile(path,
+                  QStringLiteral(
+                      "#!/bin/sh\necho \"%1 $* in $STEAM_COMPAT_DATA_PATH\" > '%2'\n")
+                      .arg(tag, ran));
+        QFile::setPermissions(path,
+                              QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        return path;
+    };
+    fakeRunner(root + "/Proton A", QStringLiteral("prefix's"));
+    const QString gameRunner = fakeRunner(root + "/Proton B", QStringLiteral("game's"));
+    // config_info as Steam writes it: the version, then paths inside the
+    // build that set the prefix up - here not the one the game runs under.
+    writeFile(pfx + "/config_info",
+              QStringLiteral(
+                  "9.0-201\n%1/files/share/fonts/\n%1/files/share/default_pfx/\n%2/\n")
+                  .arg(root + "/Proton A", root + "/steam"));
+    const auto read = [](const QString &p) {
+        QFile f(p);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+    const auto lastReport = [](const FakeShell &sh) {
+        return sh.reports.isEmpty() ? QStringLiteral("no report")
+                                    : sh.reports.last().second;
+    };
+
+    FakeShell shell;
+    shell.gameId   = QStringLiteral("mafia3");
+    shell.gameName = QStringLiteral("Mafia III: Definitive Edition");
+    Settings::setDataDir(shell.gameId, game);
+    DeployFlow flow(shell);
+
+    check("nothing to offer before the launcher is deployed",
+          flow.scriptHookLauncherPath().isEmpty(), flow.scriptHookLauncherPath());
+    flow.onStartScriptHook();
+    check("and a click then says it is gone",
+          shell.reports.size() == 1 && lastReport(shell).contains("script_hook_missing"),
+          lastReport(shell));
+
+    writeFile(game + "/M3ScriptHookLauncher.exe", "MZ"); // as the archive spells it
+    check("offered once it is there, whatever its case",
+          flow.scriptHookLauncherPath() == game + "/M3ScriptHookLauncher.exe",
+          flow.scriptHookLauncherPath());
+
+    shell.reports.clear();
+    flow.onStartScriptHook();
+    check("with the game not running it says so",
+          shell.reports.size() == 1 &&
+              lastReport(shell).contains("script_hook_not_running"),
+          lastReport(shell));
+    check("and runs nothing", !QFileInfo::exists(ran) && shell.statuses.isEmpty(),
+          shell.statuses.join(" | "));
+
+    // The game, as Steam's runner starts it. The trailing ':' keeps the shell
+    // from exec'ing sleep in its own place, which would drop the arguments.
+    QProcess standIn;
+    standIn.start(QStringLiteral("sh"),
+                  {QStringLiteral("-c"), QStringLiteral("sleep 30; :"), gameRunner,
+                   QStringLiteral("waitforexitandrun"),
+                   game + "/Mafia3DefinitiveEdition.exe"});
+    check("the stand-in game is up", standIn.waitForStarted(5000));
+    shell.reports.clear();
+    flow.onStartScriptHook();
+    // The runner is started detached: give it a moment to write.
+    QElapsedTimer clock;
+    clock.start();
+    while (!QFileInfo::exists(ran) && clock.elapsed() < 5000) QThread::msleep(50);
+    const QString line = read(ran).trimmed();
+    check("the launcher ran under the game's runner, not the prefix's",
+          line.startsWith("game's "), line);
+    check(
+        "as \"run <launcher>\", in the game's own prefix",
+        line ==
+            QStringLiteral("game's run %1/M3ScriptHookLauncher.exe in %2").arg(game, pfx),
+        line);
+    check("with nothing to report and a word in the status bar",
+          shell.reports.isEmpty() && shell.statuses.size() == 1 &&
+              shell.statuses.first().contains("script_hook_started"),
+          shell.statuses.join(" | "));
+    standIn.kill();
+    standIn.waitForFinished(2000);
+
+    // A copy outside any Steam library: ScriptHook's author supports only
+    // Steam's, and the prefix the launch finds would be Steam's, not its own.
+    const QString gog = root + "/Jocs/Mafia III Definitive Edition";
+    writeFile(gog + "/Mafia3DefinitiveEdition.exe", "MZ");
+    writeFile(gog + "/M3ScripthookLauncher.exe", "MZ");
+    Settings::setDataDir(shell.gameId, gog);
+    QFile::remove(ran);
+    shell.reports.clear();
+    flow.onStartScriptHook();
+    check("a copy outside a Steam library is told it is Steam's only",
+          shell.reports.size() == 1 &&
+              lastReport(shell).contains("script_hook_steam_only") &&
+              !QFileInfo::exists(ran),
+          lastReport(shell));
+    QSettings().clear();
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", QByteArray("offscreen"));
@@ -1269,6 +1390,7 @@ int main(int argc, char **argv)
     testDeployFlowRoutesABareCyberpunkArchive();
     testDeployFlowFindsTheHeroicPrefixForAGogCopy();
     testDeployFlowSendsALooseSdsWhereTheGameKeepsIt();
+    testStartScriptHookRunsBesideTheRunningGame();
 
     std::cout << "\n";
     if (s_failed == 0)

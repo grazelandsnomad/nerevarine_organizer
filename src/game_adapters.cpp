@@ -554,6 +554,13 @@ public:
     {
         return {QStringLiteral(".sds"), QStringLiteral("sds_retail")};
     }
+    // Greavesy's ScriptHook (mafia3 section): unpacked into the game folder,
+    // and its launcher run once a save has loaded. The Definitive Edition's
+    // auto-loading one needs nothing here - it loads as a DLL beside the exe.
+    QString scriptHookLauncher() const override
+    {
+        return QStringLiteral("M3ScripthookLauncher.exe");
+    }
 };
 
 class WitcherAdapter : public GameAdapter {

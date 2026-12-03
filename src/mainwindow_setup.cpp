@@ -507,6 +507,14 @@ void MainWindow::setupToolbar()
     m_launchBtn = qobject_cast<QToolButton *>(tb->widgetForAction(m_actLaunchGame));
     m_actLaunchSteamLauncher = tb->addAction(T("toolbar_launch_launcher"), m_deployFlow, &DeployFlow::onLaunchSteamLauncher);
     m_launcherBtn = qobject_cast<QToolButton *>(tb->widgetForAction(m_actLaunchSteamLauncher));
+    // A script hook started by hand into the running game (Mafia III). Hidden
+    // until its launcher is in the game folder; see updateScriptHookAction().
+    m_actStartScriptHook = tb->addAction(T("toolbar_start_script_hook"), m_deployFlow,
+                                         &DeployFlow::onStartScriptHook);
+    m_actStartScriptHook->setToolTip(T("toolbar_start_script_hook_tip"));
+    // Hidden from the start: registering an action with no profile verdict
+    // yet shows it, and only one game has a script hook to start.
+    m_actStartScriptHook->setProperty("nerev_profile_visible", false);
 
     // Dependency canvas. Takes the slot "Tune INI" had, as asked - Tune INI
     // itself moves to the Mods menu below rather than being deleted, since it
@@ -717,6 +725,7 @@ void MainWindow::setupToolbar()
     }
     m_tbCustom->registerAction("launch_game",           m_actLaunchGame,          T("toolbar_launch_game"));
     m_tbCustom->registerAction("launch_steam_launcher", m_actLaunchSteamLauncher, T("toolbar_launch_launcher"));
+    m_tbCustom->registerAction("start_script_hook",     m_actStartScriptHook,     T("toolbar_start_script_hook"));
     m_tbCustom->registerAction("dep_graph",             m_actDepGraph,            T("toolbar_dep_graph"));
     m_tbCustom->registerAction("launch_openmw",         m_actLaunchOpenMW,        T("toolbar_launch_openmw"));
     m_tbCustom->registerAction("launch_openmw_launcher",m_actLaunchLauncher,      T("toolbar_launch_launcher"));
@@ -833,6 +842,14 @@ void MainWindow::updateLauncherButtons()
               QStringLiteral("toolbar_launch_launcher"), true);
     applyLook(look, m_actLaunchLauncher, m_launchLauncherBtn,
               QStringLiteral("toolbar_launch_launcher"), true);
+}
+
+void MainWindow::updateScriptHookAction()
+{
+    if (!m_actStartScriptHook || !m_deployFlow || !m_tbCustom) return;
+    m_actStartScriptHook->setProperty("nerev_profile_visible",
+                                      !m_deployFlow->scriptHookLauncherPath().isEmpty());
+    m_tbCustom->applyVisibility(m_actStartScriptHook);
 }
 
 void MainWindow::scheduleCheckButtonRefresh()
@@ -2030,6 +2047,7 @@ void MainWindow::updateGameButton()
     setProfileVis(m_actLaunchLauncher,      isMorrowind);
     setProfileVis(m_actLaunchGame,          !isMorrowind);
     setProfileVis(m_actLaunchSteamLauncher, !isMorrowind && hasLauncher);
+    updateScriptHookAction();
     // Tune INI is a MENU action now, not a toolbar one, so it is not
     // registered with m_tbCustom and has no user-visibility property. Routing
     // it through setProfileVis would AND against an unset property and hide it

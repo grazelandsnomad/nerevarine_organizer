@@ -35,6 +35,7 @@ public slots:
     void onLaunchOpenMWLauncher();
     void onLaunchGame();            // generic launch for non-Morrowind games
     void onLaunchSteamLauncher();   // launches the game's official launcher
+    void onStartScriptHook();       // runs a script hook's launcher into the running game
 
 public:
     // Bethesda profiles only load what is physically in the game's Data
@@ -60,6 +61,12 @@ public:
     // first, behind a progress dialog. `then` runs once Data/ is in sync (at
     // once when there was nothing to do): the launch itself.
     void maybeDeployBeforeLaunch(const QString &id, std::function<void()> then = {});
+    // The current game's script hook launcher (GameAdapter::scriptHookLauncher)
+    // in the folder the last deploy went to, or empty: the game names none,
+    // nothing was deployed, or the file is not there. One listing of the game
+    // folder - no store scan, no prompt, nothing saved - since the toolbar
+    // asks whenever the window comes back to the front.
+    QString scriptHookLauncherPath() const;
     // Sums the warning signals (missing deps, empty installs, forbidden
     // enabled, stale script extenders); summary dialog if any fire. False on
     // Cancel. Missing masters are left out of the game instead (see the .cpp).
@@ -121,6 +128,10 @@ signals:
     void launcherStarted();
     void launcherMonitored();
     void launcherFinished();
+    // A deploy, an undeploy or the pre-launch re-sync changed what is in the
+    // game folder, so what the toolbar offers from it (Start ScriptHook) is
+    // looked at again.
+    void gameFolderChanged();
 
 private:
     // The deploy proper, once the game's downloads have moved: gathers the

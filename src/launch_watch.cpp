@@ -6,6 +6,15 @@
 #include <QRegularExpression>
 
 namespace launch_watch {
+namespace {
+
+// The last component of a Windows or a Linux path.
+QString leafOf(const QString &path)
+{
+    return path.section(QRegularExpression(QStringLiteral("[\\\\/]")), -1);
+}
+
+} // namespace
 
 ExtenderLog extenderLogFor(const QString &loaderExeName)
 {
@@ -26,20 +35,37 @@ ExtenderLog extenderLogFor(const QString &loaderExeName)
 bool processRunning(const QStringList &cmdlines, const QString &exeName)
 {
     if (exeName.isEmpty()) return false;
-    const QString want =
-        exeName.section(QRegularExpression(QStringLiteral("[\\\\/]")), -1);
+    const QString want = leafOf(exeName);
     if (want.isEmpty()) return false;
     for (const QString &line : cmdlines) {
         // A command line is argv joined by NULs; any argument may be the exe
         // (Proton passes it as one), so each is checked on its own.
         const QStringList args = line.split(QLatin1Char('\0'), Qt::SkipEmptyParts);
-        for (const QString &arg : args) {
-            const QString leaf =
-                arg.section(QRegularExpression(QStringLiteral("[\\\\/]")), -1);
-            if (leaf.compare(want, Qt::CaseInsensitive) == 0) return true;
-        }
+        for (const QString &arg : args)
+            if (leafOf(arg).compare(want, Qt::CaseInsensitive) == 0) return true;
     }
     return false;
+}
+
+QString protonRunnerOf(const QStringList &cmdlines, const QString &exeName)
+{
+    const QString want = leafOf(exeName);
+    if (want.isEmpty()) return {};
+    for (const QString &line : cmdlines) {
+        const QStringList args      = line.split(QLatin1Char('\0'), Qt::SkipEmptyParts);
+        bool              namesGame = false;
+        QString           runner;
+        for (const QString &arg : args) {
+            const QString leaf = leafOf(arg);
+            if (leaf.compare(want, Qt::CaseInsensitive) == 0) namesGame = true;
+            // A path, not the bare word: "proton" alone is no file to run.
+            else if (runner.isEmpty() && leaf == QLatin1String("proton") &&
+                     arg.contains(QLatin1Char('/')))
+                runner = arg;
+        }
+        if (namesGame && !runner.isEmpty()) return runner;
+    }
+    return {};
 }
 
 bool concluded(Sighting &s, bool alive, qint64 nowMs, qint64 giveUpMs)

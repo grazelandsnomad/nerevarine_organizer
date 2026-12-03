@@ -492,6 +492,8 @@ MainWindow::MainWindow(QWidget *parent)
             [this] { setLauncherRunning(true, true); });
     connect(m_deployFlow, &DeployFlow::launcherFinished,  this,
             [this] { setLauncherRunning(false, false); });
+    connect(m_deployFlow, &DeployFlow::gameFolderChanged, this,
+            &MainWindow::updateScriptHookAction);
     m_libraryFlow  = new LibraryFlow(*this, this);
     setupMenuBar();
     setupToolbar();
@@ -561,6 +563,8 @@ MainWindow::MainWindow(QWidget *parent)
             [this](Qt::ApplicationState state) {
                 if (state != Qt::ApplicationActive) return;
                 m_deployFlow->scheduleCreationsCheck();
+                // A script hook unpacked into the game folder by hand.
+                updateScriptHookAction();
                 // And folders the user made in the file manager while they were away.
                 // This is the moment MO2's refresh covers; it costs one stat unless
                 // the mods directory has actually changed (LibraryFlow keeps its

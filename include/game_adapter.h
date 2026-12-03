@@ -204,6 +204,13 @@ public:
     };
     virtual NameRoute vanillaNameRoute() const { return {}; }
 
+    // A program that hooks the game once it is running, started by hand
+    // rather than in place of the game: Mafia III's original ScriptHook, whose
+    // author says to load a save, then run its launcher from the game folder.
+    // A file name in the game root, matched without case; "" = none. The
+    // toolbar offers to run it while it is there (DeployFlow::onStartScriptHook).
+    virtual QString scriptHookLauncher() const { return {}; }
+
     // Plugins.txt lives in the data folder itself rather than in the prefix's
     // AppData/Local (Oblivion Remastered).
     virtual bool pluginsTxtInDataDir() const { return false; }

@@ -946,6 +946,11 @@ private:
     // running game and a launcher coming up are two states, not one.
     void setLauncherRunning(bool running, bool monitored);
     void updateLauncherButtons();
+    // Start ScriptHook: shown while the current game's script hook launcher
+    // is in its folder (DeployFlow::scriptHookLauncherPath). Looked at on a
+    // game switch, after a deploy, and when the window comes back to the
+    // front - the user may have unpacked the hook into the folder by hand.
+    void updateScriptHookAction();
     // The update paths' common start: each row still there and not already
     // updating gets prepareItemForInstall + a file list fetched without the
     // picker. Returns how many started.
@@ -1138,6 +1143,7 @@ private:
     QAction               *m_actLaunchLauncher        = nullptr;
     QAction               *m_actLaunchGame            = nullptr;  // "▶ Start" for non-Morrowind
     QAction               *m_actLaunchSteamLauncher   = nullptr;  // "▶ Launcher" for non-Morrowind
+    QAction               *m_actStartScriptHook       = nullptr;  // "▶ ScriptHook" - Mafia III
     QAction               *m_actTuneSkyrimIni         = nullptr;  // "⚙ Tune INI" - Skyrim AE only
     QAction               *m_actDepGraph              = nullptr;  // dependency canvas
     QAction               *m_actSortLoot              = nullptr;  // "⇅ Sort with LOOT" - LOOT-supported profiles only

@@ -7,6 +7,7 @@
 #include "dll_overrides.h"
 #include "game_adapter.h"
 #include "game_detect.h"
+#include "game_runtime.h"
 #include "root_routes.h"
 #include "steam_client.h"
 
@@ -1956,6 +1957,44 @@ static void testMafia3Classification()
     check("stays out of the first-run chooser", !a->builtin());
 }
 
+// Greavesy's ScriptHook hooks a game that is already running: its launcher is
+// run by hand once a save has loaded. The toolbar offers that only while the
+// launcher is in the game folder, spelled however the mod's archive spells it.
+static void testMafia3ScriptHook()
+{
+    std::cout << "\n[Mafia III: ScriptHook's launcher, found in the game folder]\n";
+    const GameAdapter *a = GameAdapterRegistry::find("mafia3");
+    check("adapter exists", a != nullptr);
+    if (!a) return;
+    check("names the launcher its author says to run",
+          a->scriptHookLauncher() == QStringLiteral("M3ScripthookLauncher.exe"),
+          a->scriptHookLauncher());
+    QStringList others;
+    for (const GameAdapter *g : GameAdapterRegistry::all())
+        if (g != a && !g->scriptHookLauncher().isEmpty()) others << g->id();
+    check("and no other game names one", others.isEmpty(), others.join(','));
+
+    QTemporaryDir t;
+    const QString root = t.filePath("Mafia III");
+    deploy_section::touch(root + "/Mafia3DefinitiveEdition.exe", "MZ");
+    check("not offered before it is deployed",
+          game_runtime::fileInRoot(root, a->scriptHookLauncher()).isEmpty());
+    // Not beside the exe, and a folder rather than the file.
+    deploy_section::touch(root + "/scripts/M3ScripthookLauncher.exe", "MZ");
+    QDir().mkpath(root + "/m3scripthooklauncher.exe");
+    check("nor from a subfolder, nor as a folder of that name",
+          game_runtime::fileInRoot(root, a->scriptHookLauncher()).isEmpty());
+    // As the mod's archive spells it.
+    deploy_section::touch(root + "/M3ScriptHookLauncher.exe", "MZ");
+    check("found beside the exe whatever its case, as the disk spells it",
+          game_runtime::fileInRoot(root, a->scriptHookLauncher()) ==
+              QDir(root).filePath("M3ScriptHookLauncher.exe"),
+          game_runtime::fileInRoot(root, a->scriptHookLauncher()));
+    check("no folder or no name, nothing",
+          game_runtime::fileInRoot({}, a->scriptHookLauncher()).isEmpty() &&
+              game_runtime::fileInRoot(root, {}).isEmpty());
+}
+
 // An nxm:// URL names a Nexus DOMAIN, while the adapters are keyed by profile
 // id. The download guard needs the adapter behind a domain to name the game
 // and to offer to add it, so the two spellings have to meet somewhere.
@@ -2086,6 +2125,7 @@ static void run_game_adapters()
     adapters_section::testDarkSouls2Classification();
     adapters_section::testCyberpunkClassification();
     adapters_section::testMafia3Classification();
+    adapters_section::testMafia3ScriptHook();
     adapters_section::testAdapterByNexusDomain();
     adapters_section::testArchiveConfigPerEngineFamily();
     adapters_section::testFallout4IsDiscoverable();

@@ -37,4 +37,16 @@ Probe probe(const QString &gameRoot, const QString &exeName,
     return out;
 }
 
+QString fileInRoot(const QString &gameRoot, const QString &name)
+{
+    if (gameRoot.isEmpty() || name.isEmpty()) return {};
+    const QDir root(gameRoot);
+    // Name order, so of two spellings side by side the same one always wins.
+    const QStringList files =
+        root.entryList(QDir::Files | QDir::Hidden | QDir::System, QDir::Name);
+    for (const QString &f : files)
+        if (f.compare(name, Qt::CaseInsensitive) == 0) return root.filePath(f);
+    return {};
+}
+
 } // namespace game_runtime

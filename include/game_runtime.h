@@ -44,6 +44,13 @@ struct Probe {
 Probe probe(const QString &gameRoot, const QString &exeName,
             const QString &extenderPrefix);
 
+// The file called `name` directly in `gameRoot`, as a path, or empty when
+// there is none. Matched without case: a mod's archive spells a file its own
+// way, a Linux disk keeps that spelling, and the game - a Windows program -
+// never minds. For a program a mod puts beside the game's exe, such as Mafia
+// III's ScriptHook launcher.
+QString fileInRoot(const QString &gameRoot, const QString &name);
+
 } // namespace game_runtime
 
 #endif // GAME_RUNTIME_H

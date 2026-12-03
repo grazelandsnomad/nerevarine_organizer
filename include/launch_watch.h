@@ -45,6 +45,15 @@ ExtenderLog extenderLogFor(const QString &loaderExeName);
 // command line will find itself.
 bool processRunning(const QStringList &cmdlines, const QString &exeName);
 
+// The Proton runner a running game was started under: on a command line that
+// names `exeName`, the argument that is a path to a file called "proton".
+// Steam starts a game as ".../Proton 9.0/proton waitforexitandrun
+// .../Game.exe", and the processes around it (the reaper, the runtime's entry
+// point) carry the same two arguments. A second program that has to reach the
+// game - a script hook's injector - must run under that same build, or it
+// cannot talk to the game's wineserver. Empty when no such line is found.
+QString protonRunnerOf(const QStringList &cmdlines, const QString &exeName);
+
 // Every process command line on this machine, one entry per process. The one
 // impure function here; separated so the matcher above stays testable.
 QStringList runningCommandLines();

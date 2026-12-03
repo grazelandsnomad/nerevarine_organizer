@@ -78,6 +78,52 @@ void testProcessRunning()
               QStringLiteral("Fallout4.exe")));
 }
 
+// A script hook's injector has to run under the same Proton build as the
+// game it reaches, and Steam's command lines for a running game name that
+// build's runner beside the game's exe. Shaped as Steam starts Mafia III.
+void testProtonRunnerOf()
+{
+    std::cout << "testProtonRunnerOf\n";
+    const auto cmdline = [](const QStringList &args) {
+        return args.join(QChar(QChar::Null));
+    };
+    const QString runner = QStringLiteral(
+        "/home/u/.local/share/Steam/steamapps/common/Proton 9.0 (Beta)/proton");
+    const QString exe =
+        QStringLiteral("/home/u/.local/share/Steam/steamapps/common/Mafia III/"
+                       "Mafia3DefinitiveEdition.exe");
+    const QStringList lines = {
+        cmdline({QStringLiteral("/usr/bin/bash"), QStringLiteral("-l")}),
+        // Another game, under another build: not this game's runner.
+        cmdline({QStringLiteral("/usr/bin/python3"),
+                 QStringLiteral("/games/compatibilitytools.d/GE-Proton9-20/proton"),
+                 QStringLiteral("waitforexitandrun"),
+                 QStringLiteral("/games/x/Other.exe")}),
+        cmdline({QStringLiteral("/usr/bin/python3"), runner,
+                 QStringLiteral("waitforexitandrun"), exe}),
+        cmdline({QStringLiteral("Z:\\home\\u\\Mafia III\\Mafia3DefinitiveEdition.exe")}),
+    };
+    check("the runner on the game's own line, spaces and all",
+          protonRunnerOf(lines, QStringLiteral("Mafia3DefinitiveEdition.exe")) == runner,
+          protonRunnerOf(lines, QStringLiteral("Mafia3DefinitiveEdition.exe")));
+    check("matched without case, as the game is",
+          protonRunnerOf(lines, QStringLiteral("mafia3definitiveedition.EXE")) == runner);
+    check("another game's runner is not this one's",
+          protonRunnerOf(lines, QStringLiteral("Other.exe")) ==
+              QStringLiteral("/games/compatibilitytools.d/GE-Proton9-20/proton"));
+    check("a game with no runner on its line has none",
+          protonRunnerOf({lines.last()}, QStringLiteral("Mafia3DefinitiveEdition.exe"))
+              .isEmpty());
+    check(
+        "the bare word is not a runner",
+        protonRunnerOf({cmdline({QStringLiteral("proton"), QStringLiteral("run"), exe})},
+                       QStringLiteral("Mafia3DefinitiveEdition.exe"))
+            .isEmpty());
+    check("a game that is not running has none",
+          protonRunnerOf(lines, QStringLiteral("SkyrimSE.exe")).isEmpty());
+    check("an empty name has none", protonRunnerOf(lines, QString()).isEmpty());
+}
+
 // The poll's decision, shared by the Start watch and the Launcher watch so
 // the two cannot drift: keep going while the process is up or has not shown
 // yet, conclude when it has come and gone or the wait runs out.
@@ -190,6 +236,7 @@ int main(int argc, char **argv)
     std::cout << "== launch_watch ==\n";
     testExtenderLogFor();
     testProcessRunning();
+    testProtonRunnerOf();
     testConcluded();
     testTailLines();
     testJudge();

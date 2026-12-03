@@ -191,7 +191,13 @@ static QStringList bethesdaPrefixUserDirs(const GameAdapter *adapter, const QStr
 static QString bethesdaResolveDataDir(QWidget *parent, const QString &id, const GameAdapter *adapter, bool allowPrompt);
 static void bethesdaStatePaths(const QString &modlistFile, QString &manifestPath, QString &backupDir);
 static QString findScriptExtenderLoader(const GameAdapter *adapter, const QString &installDir);
-static bool launchViaProton(QWidget *parent, const QString &appId, const QString &exePath);
+// What launchViaProton managed: NoCommand when no Proton command could be put
+// together (the log says which part was missing), StartFailed when the runner
+// would not start (and the user was told).
+enum class ProtonLaunch { Started, NoCommand, StartFailed };
+static ProtonLaunch launchViaProton(QWidget *parent, const QString &appId,
+                                    const QString &exePath,
+                                    const QString &gameRunner = {});
 static QList<bethesda_deploy::DeploySource> gatherBethesdaSources(const ModlistModel &model, const QList<int> &order, const GameAdapter *adapter, const QString &modsDir);
 static bool launchViaGog(const QString &gogExe);
 static QString resolveBethesdaIniDir(const QString &id, const GameAdapter *adapter, const QString &dataDir);
@@ -1911,6 +1917,7 @@ void DeployFlow::deployAfterAdoption(const QString &id, const GameAdapter *adapt
             // Data/ just changed, so which plugins can load may have too.
             self->refreshScriptExtenderFlags();
             self->m_shell.scanMissingMasters();
+            emit self->gameFolderChanged();
         });
 }
 
@@ -2141,6 +2148,7 @@ void DeployFlow::onUndeployBethesda()
                             .arg(0).arg(0);
     ui::info(m_shell.dialogParent(), T("undeploy_title"), summary);
     updateDeployHint();   // manifest is gone, so the banner comes back
+    emit gameFolderChanged();
 }
 
 // Deploy-on-launch: if this Bethesda profile has been deployed before (a
@@ -2208,6 +2216,7 @@ void DeployFlow::maybeDeployBeforeLaunch(const QString &id, std::function<void()
         m_shell.showStatus(adopted.failed.first(), 10000);
     refreshScriptExtenderFlags();
     m_shell.scanMissingMasters();
+    emit gameFolderChanged();
     if (then) then();
     });
 }
@@ -2725,13 +2734,20 @@ static bool dispatchSteamUrl(QWidget *parent, const QString &url)
 //   line 2  a path inside that Proton build (…/files/share/fonts/)
 //   line 4  the Steam client install path
 // From line 2 the Proton root is whatever precedes "/files/", and <root>/proton
-// is the runner. Returns false if any of that fails to resolve, so the caller
-// can fall back to the ordinary Steam launch rather than leaving the user with
-// a button that does nothing.
-static bool launchViaProton(QWidget *parent, const QString &appId,
-                            const QString &exePath)
+// is the runner. Returns NoCommand if any of that fails to resolve, so the
+// caller can fall back to the ordinary Steam launch rather than leaving the
+// user with a button that does nothing.
+//
+// `gameRunner` is for a program that has to reach a game already running (a
+// script hook's injector): the runner that game was started under, read off
+// its command line (launch_watch::protonRunnerOf). Two Proton builds cannot
+// share one wineserver, and config_info names the build that last set the
+// prefix up - normally the same one, but not after a switch of Proton version
+// that has not run the game yet.
+static ProtonLaunch launchViaProton(QWidget *parent, const QString &appId,
+                                    const QString &exePath, const QString &gameRunner)
 {
-    if (appId.isEmpty() || exePath.isEmpty()) return false;
+    if (appId.isEmpty() || exePath.isEmpty()) return ProtonLaunch::NoCommand;
 
     // The prefix lives in the SAME library as the game, which for a
     // multi-drive setup is not the one under $HOME. Cut the exe path at its
@@ -2757,33 +2773,48 @@ static bool launchViaProton(QWidget *parent, const QString &appId,
     }
     if (compatdata.isEmpty()) {
         qCWarning(logging::lcLaunch) << "proton: no compatdata for app" << appId;
-        return false;
+        return ProtonLaunch::NoCommand;
     }
 
     QFile info(compatdata + "/config_info");
     if (!info.open(QIODevice::ReadOnly | QIODevice::Text)) {
         qCWarning(logging::lcLaunch) << "proton: unreadable" << info.fileName();
-        return false;
+        return ProtonLaunch::NoCommand;
     }
     const QStringList lines =
         QString::fromUtf8(info.readAll()).split('\n');
     info.close();
     if (lines.size() < 4) {
         qCWarning(logging::lcLaunch) << "proton: config_info too short";
-        return false;
+        return ProtonLaunch::NoCommand;
     }
     const QString marker = lines.value(1).trimmed();
     const int filesAt = marker.indexOf(QLatin1String("/files/"));
     if (filesAt <= 0) {
         qCWarning(logging::lcLaunch) << "proton: cannot find the runner from" << marker;
-        return false;
+        return ProtonLaunch::NoCommand;
     }
     const QString protonRoot   = marker.left(filesAt);
-    const QString runner       = protonRoot + "/proton";
+    QString       runner       = protonRoot + "/proton";
     const QString steamClient  = lines.value(3).trimmed();
+    if (!gameRunner.isEmpty()) {
+        // Canonical on both sides: ~/.steam/steam and ~/.local/share/Steam
+        // are one folder by two names.
+        const QString its = QFileInfo(gameRunner).canonicalFilePath();
+        if (its.isEmpty())
+            qCWarning(logging::lcLaunch).noquote()
+                << "proton: the game runs under" << gameRunner
+                << "which is not on this side of its container - using" << runner;
+        else if (its != QFileInfo(runner).canonicalFilePath()) {
+            qCWarning(logging::lcLaunch).noquote()
+                << "proton: the prefix records" << runner << "but the game runs under"
+                << gameRunner << "- using the game's";
+            runner = gameRunner;
+        }
+    }
     if (!QFileInfo::exists(runner)) {
         qCWarning(logging::lcLaunch) << "proton: no runner at" << runner;
-        return false;
+        return ProtonLaunch::NoCommand;
     }
 
     qCInfo(logging::lcLaunch).nospace()
@@ -2800,7 +2831,7 @@ static bool launchViaProton(QWidget *parent, const QString &appId,
         qCWarning(logging::lcLaunch) << "proton: runner failed to start";
         ui::warn(parent, T("launch_error_title"), T("launch_error_body").arg(exePath));
     }
-    return ok;
+    return ok ? ProtonLaunch::Started : ProtonLaunch::StartFailed;
 }
 
 void DeployFlow::launchWhenSteamReady(const QString &appId, const QString &loader,
@@ -2812,7 +2843,7 @@ void DeployFlow::launchWhenSteamReady(const QString &appId, const QString &loade
     // once something has actually been launched, not before: a wait for Steam
     // can take a minute and would eat the window the game has to appear in.
     const auto run = [this, parent, appId, loader, gameExe] {
-        if (launchViaProton(parent, appId, loader)) {
+        if (launchViaProton(parent, appId, loader) == ProtonLaunch::Started) {
             watchLaunch(gameExe);
             return;
         }
@@ -3076,6 +3107,75 @@ bool opengothicResolvePaths(QWidget *parent, const QString &id,
     return true;
 }
 
+QString DeployFlow::scriptHookLauncherPath() const
+{
+    const QString      id      = m_shell.currentGameId();
+    const GameAdapter *adapter = GameAdapterRegistry::find(id);
+    if (!adapter || adapter->scriptHookLauncher().isEmpty()) return {};
+    // The folder as the last deploy left it in Settings, not the full
+    // resolution: that can scan the stores and saves what it finds.
+    const QString dataDir = Settings::dataDir(id);
+    if (dataDir.isEmpty()) return {};
+    return game_runtime::fileInRoot(bethesdaGameRoot(adapter, dataDir),
+                                    adapter->scriptHookLauncher());
+}
+
+// Mafia III's original ScriptHook is not loaded by the game: its launcher
+// hooks a game that is already running, and its author says to run it once a
+// save has loaded, which nothing outside the game can see. So it is a button
+// the user presses, and all this does is check the game is up and run the
+// launcher where it can reach the game: in the game's own Proton prefix,
+// under the Proton build the game itself is running under.
+void DeployFlow::onStartScriptHook()
+{
+    const QString      id      = m_shell.currentGameId();
+    const GameAdapter *adapter = GameAdapterRegistry::find(id);
+    if (!adapter || adapter->scriptHookLauncher().isEmpty()) return;
+    const QString title = T("script_hook_title");
+    const QString game  = m_shell.currentGameName();
+
+    // The button only shows while it is there; something took it out since.
+    const QString launcher = scriptHookLauncherPath();
+    if (launcher.isEmpty()) {
+        m_shell.reportResult(
+            title, T("script_hook_missing").arg(adapter->scriptHookLauncher()), true);
+        return;
+    }
+    // The Steam copy only. ScriptHook's author supports no other, and the
+    // prefix launchViaProton finds is Steam's: for a GOG copy it would run the
+    // launcher in a prefix where the game is not.
+    const QString real = QFileInfo(launcher).canonicalFilePath();
+    if (!real.contains(QLatin1String("/steamapps/"))) {
+        qCInfo(logging::lcLaunch).noquote()
+            << "script hook:" << real << "is not in a Steam library";
+        m_shell.reportResult(title, T("script_hook_steam_only").arg(game), false);
+        return;
+    }
+    const QString     exeName = QFileInfo(adapter->steamLayout().exe).fileName();
+    const QStringList procs   = launch_watch::runningCommandLines();
+    if (!launch_watch::processRunning(procs, exeName)) {
+        qCInfo(logging::lcLaunch).noquote()
+            << "script hook:" << exeName << "is not running";
+        m_shell.reportResult(title, T("script_hook_not_running").arg(game), false);
+        return;
+    }
+    const QString runner = launch_watch::protonRunnerOf(procs, exeName);
+    qCInfo(logging::lcLaunch).noquote()
+        << "script hook:" << real << "into the running" << exeName << "- its runner"
+        << (runner.isEmpty() ? QStringLiteral("not seen") : runner);
+    switch (launchViaProton(m_shell.dialogParent(), GameProfileRegistry::steamAppId(id),
+                            real, runner)) {
+    case ProtonLaunch::Started:
+        m_shell.showStatus(T("script_hook_started").arg(game), 10000);
+        break;
+    case ProtonLaunch::NoCommand:
+        m_shell.reportResult(title, T("script_hook_no_prefix").arg(game), true);
+        break;
+    case ProtonLaunch::StartFailed:
+        break; // launchViaProton has said so
+    }
+}
+
 void DeployFlow::onLaunchGame()
 {
     const QString id    = m_shell.currentGameId();
@@ -3210,6 +3310,11 @@ void DeployFlow::watchLaunch(const QString &gameExe)
                  launch_watch::details(o));
     });
     m_launchWatchTimer->start();
+    // A game whose script hook is started by hand once a save has loaded:
+    // said now, while the user is still looking here rather than at the game.
+    if (!scriptHookLauncherPath().isEmpty())
+        m_shell.notify()->show(T("script_hook_after_a_save").arg(w->gameName),
+                               QStringLiteral("#1a6fa8"));
     emit launchMonitored();
 }
 
