@@ -89,6 +89,17 @@ public:
     // Fully classified for deploy, so hiding it behind "Show all games"
     // only made working support undiscoverable (same call as Fallout 4).
     bool    pinned()           const override { return true; }
+
+    // SE and AE are one install, one folder and one SkyrimSE.exe. Only that
+    // exe's own FileVersion separates them, so both adapters pay for the
+    // read (once between them - the path is the same) rather than each
+    // claiming to be installed whenever the other is.
+    bool editionNeedsRuntime() const override { return true; }
+    // SE is the 1.5.97 line: anything below 1.6 is this edition.
+    bool editionMatchesRuntime(const pe_info::Version &v) const override {
+        if (!v.valid) return true;      // unreadable: do not hide either one
+        return v.major < 1 || (v.major == 1 && v.minor < 6);
+    }
 };
 
 // Anniversary Edition is not a separate install: it is Special Edition
@@ -112,6 +123,14 @@ public:
     QString displayName() const override { return QStringLiteral("Skyrim Anniversary Edition"); }
     // Deliberately NOT id(): there is no such Nexus domain.
     QString nexusDomain() const override { return QStringLiteral("skyrimspecialedition"); }
+    // The other half of SE's rule: AE is the 1.6-and-up line. Together the
+    // two cover every version, so exactly one of them claims a given install
+    // - except an unreadable exe, which both accept rather than hide Skyrim
+    // altogether.
+    bool editionMatchesRuntime(const pe_info::Version &v) const override {
+        if (!v.valid) return true;
+        return v.major > 1 || (v.major == 1 && v.minor >= 6);
+    }
 };
 
 // The 2011 original - Legendary Edition, "Oldrim" to the modding scene.

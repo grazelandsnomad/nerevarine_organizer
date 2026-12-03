@@ -4,6 +4,8 @@
 #include "modentry.h"
 #include "modrow.h"
 #include "game_profiles.h"
+#include "game_adapter.h"
+#include "game_detect.h"
 #include "settings.h"
 #include "target_language.h"
 
@@ -750,6 +752,157 @@ static void mp_testTranslationLanguageDefaultsEmpty()
               Settings::translationLanguage()) == QStringLiteral("spanish"));
 }
 
+// -- game_detect: which games are actually installed ------------------------
+//
+// The dropdown used to list every pinned game whether the machine had it or
+// not. These exercise the cascade against a fake Steam library, so none of it
+// depends on what is installed on the machine running the tests.
+
+// Build <root>/steamapps with one app installed, the way Steam lays it out.
+static game_detect::Roots mp_fakeSteam(const QString &root, const QString &appId,
+                                       const QString &installDir, const QString &exe)
+{
+    const QString apps   = root + "/steamapps";
+    const QString common = apps + "/common";
+    QDir().mkpath(common + "/" + installDir);
+    QFile acf(apps + "/appmanifest_" + appId + ".acf");
+    if (acf.open(QIODevice::WriteOnly)) {
+        acf.write(QString("\"AppState\"\n{\n\t\"appid\"\t\"%1\"\n"
+                          "\t\"installdir\"\t\"%2\"\n}\n")
+                      .arg(appId, installDir).toUtf8());
+        acf.close();
+    }
+    if (!exe.isEmpty()) {
+        QFile f(common + "/" + installDir + "/" + exe);
+        if (f.open(QIODevice::WriteOnly)) { f.write("MZ"); f.close(); }
+    }
+    game_detect::Roots r;
+    r.steamAppsDirs   << apps;
+    r.steamCommonDirs << common;
+    return r;
+}
+
+static void mp_testGameDetectFindsSteamInstall()
+{
+    std::cout << "\n[game_detect: a Steam install is found through its manifest]\n";
+    mp_clearHarness();
+    QTemporaryDir lib;
+
+    const GameAdapter *se = GameAdapterRegistry::find("skyrimspecialedition");
+    check("the adapter exists", se != nullptr);
+    if (!se) return;
+
+    const game_detect::Roots roots =
+        mp_fakeSteam(lib.path(), "489830", "Skyrim Special Edition", "SkyrimSE.exe");
+
+    const game_detect::Result r = game_detect::probe(se, roots);
+    check("the install is found", r.presence == game_detect::Presence::Installed);
+    check("and it names the executable",
+          r.exePath.endsWith("/Skyrim Special Edition/SkyrimSE.exe"), r.exePath);
+
+    // A game that is not in that library is Missing, not Unknown: we looked.
+    const GameAdapter *sf = GameAdapterRegistry::find("starfield");
+    if (sf) {
+        const game_detect::Result miss = game_detect::probe(sf, roots);
+        check("a game that is not there comes back Missing",
+              miss.presence == game_detect::Presence::Missing);
+        check("and Missing is the one state the menu demotes", !miss.detected());
+    }
+}
+
+static void mp_testGameDetectPrefersRecordedPath()
+{
+    std::cout << "\n[game_detect: a path the profile recorded beats the store scan]\n";
+    mp_clearHarness();
+    QTemporaryDir lib, hand;
+
+    const GameAdapter *se = GameAdapterRegistry::find("skyrimspecialedition");
+    if (!se) { check("the adapter exists", false); return; }
+
+    const game_detect::Roots roots =
+        mp_fakeSteam(lib.path(), "489830", "Skyrim Special Edition", "SkyrimSE.exe");
+
+    // A hand-copied install the name grid would never find.
+    const QString handExe = hand.path() + "/SkyrimSE.exe";
+    { QFile f(handExe); if (f.open(QIODevice::WriteOnly)) { f.write("MZ"); f.close(); } }
+    Settings::setGameExePath("skyrimspecialedition", handExe);
+
+    const game_detect::Result r = game_detect::probe(se, roots);
+    check("the recorded path wins", r.exePath == handExe, r.exePath);
+
+    // ...but only while it is still on disk. A stale record must not outvote
+    // a real install, or a moved game would stay "found" at the old path.
+    QFile::remove(handExe);
+    const game_detect::Result after = game_detect::probe(se, roots);
+    check("a recorded path that is gone falls through to the store",
+          after.exePath.endsWith("/Skyrim Special Edition/SkyrimSE.exe"), after.exePath);
+}
+
+// The whole point of the feature: one Skyrim install must not make both
+// Skyrim entries claim to be installed.
+static void mp_testGameDetectSplitsSkyrimEditions()
+{
+    std::cout << "\n[game_detect: one Skyrim install, one Skyrim entry]\n";
+    mp_clearHarness();
+    QTemporaryDir lib;
+
+    const GameAdapter *se = GameAdapterRegistry::find("skyrimspecialedition");
+    const GameAdapter *ae = GameAdapterRegistry::find("skyrimanniversaryedition");
+    if (!se || !ae) { check("both adapters exist", false); return; }
+
+    const game_detect::Roots roots =
+        mp_fakeSteam(lib.path(), "489830", "Skyrim Special Edition", "SkyrimSE.exe");
+
+    const auto results = game_detect::sweep({se, ae}, roots);
+    check("both see the same install",
+          results["skyrimspecialedition"].presence == game_detect::Presence::Installed
+          && results["skyrimanniversaryedition"].presence == game_detect::Presence::Installed);
+    check("and both name the same executable",
+          results["skyrimspecialedition"].exePath
+              == results["skyrimanniversaryedition"].exePath);
+
+    // The stub exe carries no version resource, so neither edition is ruled
+    // out - the deliberate safe direction. What must NOT happen is a game
+    // disappearing because a file could not be parsed.
+    check("an unreadable version hides neither",
+          results["skyrimspecialedition"].detected()
+          && results["skyrimanniversaryedition"].detected());
+}
+
+static void mp_testGameDetectCacheRoundTrip()
+{
+    std::cout << "\n[game_detect: the cache survives, and an absent entry is Unknown]\n";
+    mp_clearHarness();
+
+    QHash<QString, game_detect::Result> in;
+    game_detect::Result found;
+    found.presence = game_detect::Presence::Installed;
+    found.exePath  = "/nowhere/Game.exe";   // deliberately absent from disk
+    found.hasMods  = true;
+    in.insert("starfield", found);
+    game_detect::Result gone;
+    gone.presence = game_detect::Presence::Missing;
+    in.insert("oblivion", gone);
+
+    game_detect::saveCache(in);
+    const auto out = game_detect::loadCache();
+
+    check("an installed entry comes back installed",
+          out.value("starfield").presence == game_detect::Presence::Installed);
+    check("with its exe path and mods flag",
+          out.value("starfield").exePath == "/nowhere/Game.exe"
+          && out.value("starfield").hasMods);
+    check("a missing entry comes back missing",
+          out.value("oblivion").presence == game_detect::Presence::Missing);
+
+    // The rule that matters. A game nobody has looked at must read as
+    // Unknown and still be shown: a default meaning "not installed" would
+    // empty the game menu for every existing user on first upgrade.
+    check("a game with no entry at all is Unknown",
+          out.value("morrowind").presence == game_detect::Presence::Unknown);
+    check("and Unknown is shown, not hidden", out.value("morrowind").detected());
+}
+
 static void mp_testRenameCarriesTranslationLanguage()
 {
     std::cout << "\n[renaming a profile keeps its translation language]\n";
@@ -793,6 +946,10 @@ static void run_modlist_profiles()
     mp_testTranslationLanguageDefaultsEmpty();
     mp_testTranslationLanguageSurvivesSaveLoad();
     mp_testRenameCarriesTranslationLanguage();
+    mp_testGameDetectFindsSteamInstall();
+    mp_testGameDetectPrefersRecordedPath();
+    mp_testGameDetectSplitsSkyrimEditions();
+    mp_testGameDetectCacheRoundTrip();
 }
 
 int main(int argc, char **argv)

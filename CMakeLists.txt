@@ -119,6 +119,7 @@ set(CORE_SOURCES
     src/markup_protect.cpp
     src/pe_info.cpp
     src/game_runtime.cpp
+    src/game_detect.cpp
     src/skse_check.cpp
     src/mod_aliases.cpp
     src/mod_match.cpp

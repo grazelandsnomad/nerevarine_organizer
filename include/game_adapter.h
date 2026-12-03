@@ -13,6 +13,8 @@
 // The path-detection generics (findSteamExe/Gog/Lutris) in
 // game_adapters.cpp consume the adapter data and know nothing per-game.
 
+#include "pe_info.h"
+
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -233,6 +235,26 @@ public:
     // Show in the toolbar "switch game" pinned section: fixed order at
     // the top, greyed out if no profile exists yet.
     virtual bool pinned() const { return false; }
+
+    // -- Editions that share one install --------------------------------
+    //
+    // Skyrim Special Edition and Anniversary Edition are two adapters over
+    // one Steam app, one folder and one SkyrimSE.exe. Nothing on disk tells
+    // them apart except that exe's own FileVersion, so a path check alone
+    // reports both installed for everybody and the game menu offers a
+    // Skyrim the user does not have.
+    //
+    // editionNeedsRuntime() opts an adapter into the version read, which is
+    // not free - game_runtime::probe reads the whole executable - so only
+    // the adapters that cannot be identified without it say yes.
+    virtual bool editionNeedsRuntime() const { return false; }
+
+    // Is an install reporting version `v` THIS edition's?
+    //
+    // Return false only when `v` is definitely the sibling edition's. An
+    // invalid version means the exe could not be read, and that must answer
+    // true: a game is never hidden because a file would not open.
+    virtual bool editionMatchesRuntime(const pe_info::Version &) const { return true; }
 
     // Eligible for the first-run chooser. True for OpenMW + a small
     // curated list; grows as install/launch paths get tested.

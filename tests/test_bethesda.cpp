@@ -6,6 +6,7 @@
 #include "proton_paths.h"
 #include "dll_overrides.h"
 #include "game_adapter.h"
+#include "game_detect.h"
 #include "root_routes.h"
 #include "steam_client.h"
 
@@ -1577,6 +1578,95 @@ static void testSkyrimEditionsAreSeparate()
 
 // Every id doubles as a Nexus domain unless the adapter says otherwise, and
 // call sites that only have a profile id rely on that. Skyrim AE is the sole
+// SE and AE are one install, one folder and one SkyrimSE.exe. A path check
+// alone therefore reports BOTH installed for everybody, which is how a user
+// with only AE ended up looking at two Skyrims in the game menu. The exe's own
+// FileVersion is the only thing that separates them, and these are the rules
+// the installed-games sweep applies to it.
+static void testSkyrimEditionRuntimeSplit()
+{
+    std::cout << "\n[Skyrim SE vs AE: the exe version decides which is installed]\n";
+    const GameAdapter *se = GameAdapterRegistry::find("skyrimspecialedition");
+    const GameAdapter *ae = GameAdapterRegistry::find("skyrimanniversaryedition");
+    check("both adapters exist", se && ae);
+    if (!se || !ae) return;
+
+    const auto ver = [](int a, int b, int c) {
+        pe_info::Version v; v.major = a; v.minor = b; v.build = c; v.valid = true;
+        return v;
+    };
+
+    check("both ask for the version read, since neither can be told apart without it",
+          se->editionNeedsRuntime() && ae->editionNeedsRuntime());
+
+    // 1.5.97 is the SE line.
+    check("1.5.97 is SE and not AE",
+          se->editionMatchesRuntime(ver(1, 5, 97))
+              && !ae->editionMatchesRuntime(ver(1, 5, 97)));
+    // 1.6 and up is the AE line. 1.7.104 is a real measured install, and a
+    // rule written as "== 1.6" rather than ">= 1.6" answers it backwards.
+    check("1.6.640 is AE and not SE",
+          ae->editionMatchesRuntime(ver(1, 6, 640))
+              && !se->editionMatchesRuntime(ver(1, 6, 640)));
+    check("1.7.104 is AE and not SE",
+          ae->editionMatchesRuntime(ver(1, 7, 104))
+              && !se->editionMatchesRuntime(ver(1, 7, 104)));
+
+    // The safety rule. An exe that will not open must not hide Skyrim.
+    check("an unreadable version matches BOTH rather than hiding either",
+          se->editionMatchesRuntime({}) && ae->editionMatchesRuntime({}));
+
+    // Exactly one of them claims any given readable install, so the menu can
+    // never show both as detected.
+    for (const auto &v : {ver(1, 5, 97), ver(1, 5, 80), ver(1, 6, 317),
+                          ver(1, 6, 1170), ver(1, 7, 104), ver(2, 0, 0)}) {
+        const bool both = se->editionMatchesRuntime(v) && ae->editionMatchesRuntime(v);
+        const bool none = !se->editionMatchesRuntime(v) && !ae->editionMatchesRuntime(v);
+        check(("exactly one edition claims " + v.shortString()).toStdString().c_str(),
+              !both && !none);
+    }
+
+    // No other adapter pays for the read.
+    QStringList asking;
+    for (const GameAdapter *a : GameAdapterRegistry::all())
+        if (a->editionNeedsRuntime()) asking << a->id();
+    asking.sort();
+    check("only the Skyrim pair reads the executable",
+          asking == QStringList({QStringLiteral("skyrimanniversaryedition"),
+                                 QStringLiteral("skyrimspecialedition")}),
+          asking.join(", "));
+}
+
+// The cache behind the game menu. The rule that matters is the default: a
+// game with no entry must read as Unknown and still be shown. A default
+// meaning "not installed" would empty the dropdown for every existing user
+// the first time a new build ran - this project has shipped that bug once
+// already, when a new field made old cache entries parse as "not installed".
+static void testGameDetectDefaults()
+{
+    std::cout << "\n[game_detect: an unknown game is shown, not hidden]\n";
+    using namespace game_detect;
+
+    check("a default-constructed result is Unknown", Result{}.presence == Presence::Unknown);
+    check("and Unknown counts as detected, so the menu shows it", Result{}.detected());
+    check("but Unknown is not a claim that it is installed", !Result{}.installed());
+
+    Result missing; missing.presence = Presence::Missing;
+    check("only Missing drops a game out of the detected section", !missing.detected());
+
+    // An install that is there but is the sibling edition's: present on disk,
+    // and still not this game.
+    Result wrongEdition;
+    wrongEdition.presence       = Presence::Installed;
+    wrongEdition.editionMatches = false;
+    check("an install of the other edition is not this game",
+          !wrongEdition.detected() && wrongEdition.installed());
+
+    // Unknown is the zero value, which is what an absent QSettings key and
+    // any older cache entry both deserialise to.
+    check("Unknown is the zero value", int(Presence::Unknown) == 0);
+}
+
 // exception today; a second one added without the override would silently
 // build dead URLs, so assert the rule holds for everyone else.
 static void testNexusDomainDefaultsToId()
@@ -1760,6 +1850,8 @@ static void run_game_adapters()
     adapters_section::testLoadOrderClassification();
     adapters_section::testStarfieldIsFullyClassified();
     adapters_section::testSkyrimEditionsAreSeparate();
+    adapters_section::testSkyrimEditionRuntimeSplit();
+    adapters_section::testGameDetectDefaults();
     adapters_section::testNexusDomainDefaultsToId();
     adapters_section::testEnderalClassification();
     adapters_section::testDarkSouls2Classification();

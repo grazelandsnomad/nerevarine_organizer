@@ -296,6 +296,10 @@ MainWindow::MainWindow(QWidget *parent)
 
     m_profiles = new GameProfileRegistry(this);
     m_profiles->load();
+    // Last sweep's answer, so the very first game menu is already sorted into
+    // detected and not. Reading it is QSettings only - the sweep that refreshes
+    // it runs on a worker once the window is up (startGameDetectSweep).
+    m_gameDetect = game_detect::loadCache();
     applyCurrentProfileToMirrors();
 
     // Groundcover-approved mod paths (user confirmed at install time).
@@ -661,6 +665,9 @@ MainWindow::MainWindow(QWidget *parent)
     // First-run welcome, then the desktop-shortcut and missing-tools prompts
     // in sequence. Deferred so the window paints before the modal grabs focus.
     QTimer::singleShot(300, this, &MainWindow::maybeShowFirstRunWizard);
+    // Refresh which games are installed. Deferred, and then off-thread, so it
+    // competes with neither the first paint nor the startup reads.
+    QTimer::singleShot(1200, this, &MainWindow::startGameDetectSweep);
 
     // Animation timer for "installing" spinner (120 ms ≈ 8 fps)
     m_animTimer = new QTimer(this);
@@ -1440,11 +1447,13 @@ bool MainWindow::confirmGameForDownload(const QString &game)
         // was the whole of what the user saw, and the way forward - the game
         // menu - is somewhere else entirely.
         //
-        // Only for a pinned adapter, and that is the point rather than a
-        // shortcut: an unpinned game is absent from the game menu unless
-        // "Show all games" is on, so adding one from here would leave a
-        // profile that cannot be switched back to. One rule, in one place.
-        const bool canAdd = incomingAdapter && incomingAdapter->pinned();
+        // Any game an adapter claims. The rule used to be "pinned only",
+        // because an unpinned game was absent from the game menu unless
+        // "Show all games" was on, and adding one would have left a profile
+        // that could not be switched back to. The menu's "More games…"
+        // submenu now lists every adapter and a configured profile always
+        // shows, so that reason is gone - still one rule, in one place.
+        const bool canAdd = incomingAdapter != nullptr;
         box.setText(T("wrong_game_body_unknown").arg(incoming, here));
         if (canAdd) box.setInformativeText(T("wrong_game_add_hint").arg(incoming, here));
         QPushButton *add = nullptr;
@@ -3776,14 +3785,6 @@ int MainWindow::createNewModlistProfile(const QString &suggestedName)
 }
 
 
-
-void MainWindow::onAddGame()
-{
-    // Reached from "More games…" under the toolbar's game button, whose menu
-    // already lists every game this release can manage.
-    ui::info(this, T("add_game_title"), T("add_game_more_body"));
-}
-
 bool MainWindow::addAndDetectGame(const QString &gameId, const QString &displayName)
 {
     // Already configured? Just switch.
@@ -3832,6 +3833,12 @@ bool MainWindow::addAndDetectGame(const QString &gameId, const QString &displayN
     // Confirm to the user where it was found.
     ui::info(this, displayName,
              T("add_game_detected").arg(displayName, QDir::toNativeSeparators(exe)));
+
+    // Remember where it was found. The locators above are the expensive ones
+    // (a GOG folder grid, a vdf parse), and every later caller - the runtime
+    // probe, the deploy resolver, the installed-games sweep - used to repeat
+    // the whole search because this answer was thrown away.
+    Settings::setGameExePath(gameId, exe);
 
     createGameProfile(gameId, displayName);
     return true;

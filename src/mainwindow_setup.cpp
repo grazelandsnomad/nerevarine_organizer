@@ -36,6 +36,8 @@
 #include "forbidden_mods.h"
 #include "game_profiles.h"
 #include "game_adapter.h"
+#include "game_detect.h"
+#include "async_guarded.h"
 #include "conflict_inspector.h"
 #include "report_dialog.h"
 #include "toolbar_customization.h"
@@ -1887,61 +1889,124 @@ void MainWindow::updateGameButton()
 
     auto *menu = new QMenu(m_gameBtn);
 
-    // The pinned-game list comes from the GameAdapter registry now --
-    // each adapter sets pinned()=true to surface its game at the top
-    // of the menu in registration order, even when the user hasn't
-    // created a profile for it yet.  Other games (Skyrim, Oblivion,
-    // Fallout 4, Cyberpunk, Witcher 1-3, Stardew, Gothic 1-3, Dark
-    // Souls, Mortal Shell, Skyblivion, Skywind, Fallout London…) are
-    // intentionally NOT pinned for the current release pending per-game
-    // testing of the install/launch paths.
-    QSet<int> pinnedIdx;
-    for (const GameAdapter *a : GameAdapterRegistry::pinned()) {
-        const QString  pid          = a->id();
-        const QString  fallbackName = a->displayName();
-        int found = -1;
-        for (int i = 0; i < m_profiles->size(); ++i)
-            if (m_profiles->games()[i].id == pid) { found = i; break; }
+    // Which games does this machine actually have?
+    //
+    // The menu used to list every pinned() adapter unconditionally, so a user
+    // saw games they did not own - and both Skyrims at once, because SE and AE
+    // share one install and one exe and nothing here read the version that
+    // separates them. m_gameDetect holds the last sweep's answer (see
+    // game_detect.h); a game with no entry reads as Unknown, which is shown,
+    // never hidden. Detected games stay at the top, the rest fold into one
+    // "More games…" submenu so every game is still one click away.
+    const int curIdx = m_profiles->currentIndex();
 
+    auto profileIndexFor = [this](const QString &pid) {
+        for (int i = 0; i < m_profiles->size(); ++i)
+            if (m_profiles->games()[i].id == pid) return i;
+        return -1;
+    };
+
+    auto addGameAction = [&](QMenu *into, const GameAdapter *a, int found) {
+        const game_detect::Result det = m_gameDetect.value(a->id());
+        QString label = a->displayName();
+        // The build number, for the editions that are only told apart by it.
+        // Answers "which Skyrim is this" without opening a file manager.
+        if (a->editionNeedsRuntime() && det.runtime.valid && det.editionMatches)
+            label += QStringLiteral("   ") + det.runtime.shortString();
+
+        auto *act = into->addAction(label);
         if (found >= 0) {
-            // Use the pinned name, not whatever the profile stored
-            auto *act = menu->addAction(fallbackName);
             act->setCheckable(true);
-            act->setChecked(found == m_profiles->currentIndex());
+            act->setChecked(found == curIdx);
             connect(act, &QAction::triggered, this, [this, found]() { switchToGame(found); });
-            pinnedIdx.insert(found);
         } else if (a->isMorrowind()) {
             // OpenMW must always be configured (created on first run); if it
             // somehow isn't, fall back to a disabled placeholder.
-            auto *act = menu->addAction(fallbackName);
             act->setEnabled(false);
         } else {
             // Click to detect + add this game on first use.
-            auto *act = menu->addAction(fallbackName);
+            const QString pid  = a->id();
+            const QString name = a->displayName();
             connect(act, &QAction::triggered, this,
-                    [this, pid, fallbackName]() { addAndDetectGame(pid, fallbackName); });
+                    [this, pid, name]() { addAndDetectGame(pid, name); });
+        }
+    };
+
+    // "Show all games" now decides how much the submenu holds, not whether
+    // the unpinned ones exist at all: the pinned list is a curated order, but
+    // a game this machine really has belongs on top whatever its flag says.
+    QList<const GameAdapter *> considered = GameAdapterRegistry::pinned();
+    if (Settings::showAllGames()) {
+        for (const GameAdapter *a : GameAdapterRegistry::all())
+            if (!a->pinned()) considered.append(a);
+    } else {
+        // An unpinned game the user has already configured would otherwise
+        // vanish from the menu entirely once it is their current one.
+        for (const GameAdapter *a : GameAdapterRegistry::all()) {
+            if (a->pinned()) continue;
+            if (profileIndexFor(a->id()) >= 0) considered.append(a);
         }
     }
 
-    // Remaining (non-pinned) games the user has added are gated on the
-    // experimental "Show all games" preference (Settings menu).  0.4
-    // ships pinned to OpenMW + FNV whose install/launch paths are tested
-    // for the release; flipping the toggle surfaces the legacy game list
-    // for users who installed pre-0.4 with another game configured.
+    QSet<int> shownIdx;
+    QList<QPair<const GameAdapter *, int>> top, rest;
+    for (const GameAdapter *a : std::as_const(considered)) {
+        const int found = profileIndexFor(a->id());
+        if (found >= 0) shownIdx.insert(found);
+        const game_detect::Result det = m_gameDetect.value(a->id());
+        // On top: the game currently open (you cannot hide what is in front
+        // of you), anything the sweep found, and anything already modded -
+        // a library survives the game being moved or uninstalled for a while.
+        const bool isTop = (found >= 0 && found == curIdx)
+                           || det.detected() || det.hasMods;
+        (isTop ? top : rest).append({a, found});
+    }
+
+    for (const auto &[a, found] : std::as_const(top))
+        addGameAction(menu, a, found);
+    if (top.isEmpty()) {
+        auto *act = menu->addAction(T("games_none_detected"));
+        act->setEnabled(false);
+    }
+
+    menu->addSeparator();
+    QMenu *more = menu->addMenu(T("toolbar_manage_games"));
+
+    // A disabled action as a section header, the same shape the good-states
+    // menu uses (backup_manager.cpp). Only when it has something to head:
+    // a machine with every supported game installed would otherwise get a
+    // label over nothing.
+    if (!rest.isEmpty()) {
+        auto *hdr = more->addAction(T("games_section_not_detected"));
+        hdr->setEnabled(false);
+        for (const auto &[a, found] : std::as_const(rest))
+            addGameAction(more, a, found);
+    }
+
+    // Profiles whose game id no adapter claims any more (configured by an
+    // older build). Reachable only here, and only with the toggle on.
     if (Settings::showAllGames()) {
         bool needSep = true;
         for (int i = 0; i < m_profiles->size(); ++i) {
-            if (pinnedIdx.contains(i)) continue;
-            if (needSep) { menu->addSeparator(); needSep = false; }
-            auto *act = menu->addAction(m_profiles->games()[i].displayName);
+            if (shownIdx.contains(i)) continue;
+            if (needSep) { more->addSeparator(); needSep = false; }
+            auto *act = more->addAction(m_profiles->games()[i].displayName);
             act->setCheckable(true);
-            act->setChecked(i == m_profiles->currentIndex());
+            act->setChecked(i == curIdx);
             connect(act, &QAction::triggered, this, [this, i]() { switchToGame(i); });
         }
-
-        menu->addSeparator();
-        menu->addAction(T("toolbar_manage_games"), this, &MainWindow::onAddGame);
     }
+
+    more->addSeparator();
+    auto *rescan = more->addAction(T("games_rescan"), this, &MainWindow::onRescanGames);
+    rescan->setEnabled(!m_gameDetectRunning);
+    auto *showAll = more->addAction(T("menu_show_all_games"));
+    showAll->setCheckable(true);
+    showAll->setChecked(Settings::showAllGames());
+    connect(showAll, &QAction::toggled, this, [this](bool on) {
+        Settings::setShowAllGames(on);
+        updateGameButton();
+    });
 
     // Replace the old menu (avoid memory leak)
     delete m_gameBtn->menu();
@@ -2003,6 +2068,48 @@ void MainWindow::updateGameButton()
     // per-game menu build here - the old logic is intentionally preserved
     // in version control history.
 }
+
+// Ask the disk which games are here, on a worker, and repaint when it lands.
+//
+// Every locator this reaches is blocking and I/O heavy - libraryfolders.vdf,
+// Heroic's library cache, a folder grid - against a library that can be a
+// spinning disk where scan_cache.h measured a directory open at 103 ms. None
+// of it may touch the UI thread, and none of it is allowed to delay the first
+// paint either: the menu already has the last run's answer, read out of
+// QSettings in the constructor.
+//
+// `announce` is the difference between the quiet startup refresh and the
+// explicit "Rescan for installed games", which says what it found.
+void MainWindow::runGameDetectSweep(bool announce)
+{
+    if (m_gameDetectRunning) return;
+    m_gameDetectRunning = true;
+    if (announce) statusBar()->showMessage(T("games_rescan_running"), 4000);
+
+    async::guarded(this,
+        [](MainWindow *) {
+            // Worker thread. The adapters are immutable singletons and this
+            // reads only the filesystem and QSettings, so nothing here
+            // touches a widget or a plain member - async::guarded's contract.
+            const game_detect::Roots roots = game_detect::gatherRoots();
+            return game_detect::sweep(GameAdapterRegistry::all(), roots);
+        },
+        [announce](MainWindow *self, QHash<QString, game_detect::Result> results) {
+            self->m_gameDetectRunning = false;
+            self->m_gameDetect = results;
+            game_detect::saveCache(results);
+            self->updateGameButton();
+            if (!announce) return;
+            int found = 0;
+            for (auto it = results.constBegin(); it != results.constEnd(); ++it)
+                if (it->installed()) ++found;
+            self->statusBar()->showMessage(
+                T("games_rescan_done").arg(found).arg(results.size()), 6000);
+        });
+}
+
+void MainWindow::startGameDetectSweep() { runGameDetectSweep(/*announce=*/false); }
+void MainWindow::onRescanGames()        { runGameDetectSweep(/*announce=*/true);  }
 
 void MainWindow::switchToGame(int idx)
 {
