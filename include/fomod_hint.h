@@ -328,14 +328,17 @@ Runtime classifyRuntimeVariant(const QString &optionName,
 
 // The runtime the installed game actually runs.
 //
-// Skyrim answers from the id alone - skyrimanniversaryedition is 1.6.x,
-// skyrimspecialedition 1.5.97, Enderal SE pinned to 1.5.97 - because there the
-// split IS the profile. Fallout 4 cannot: one id covers both, so it answers
-// from `gameVersion`, which the caller reads off the executable.
+// `gameVersion`, read off the executable, decides wherever it is readable.
+// Fallout 4 always needed it - one id covers both builds - and Skyrim needs
+// it too: SE and AE are one install patched to different versions, so a
+// profile named for one edition is routinely sitting on the other's build,
+// and answering from the name alone recommended files that cannot load.
 //
-// None for everything else, and for a Fallout 4 with no readable version:
-// without the fact there is no verdict, which disables the pass exactly as
-// before.
+// Skyrim falls back to the id when the exe cannot be read, because there the
+// profile's own name is the best evidence left. Fallout 4 has no such
+// fallback and answers None, which disables the pass exactly as before.
+//
+// None for every game with no runtime split.
 Runtime runtimePreferenceForGame(const QString &gameId,
                                  const pe_info::Version &gameVersion = {});
 

@@ -1902,12 +1902,17 @@ static void run_fomod_fallout4_runtime()
     check("an unreadable version decides nothing",
           fomod::runtimePreferenceForGame("fallout4", {}) == RT::None);
 
-    // Skyrim keeps answering from the id, version or no version.
-    check("Skyrim AE still answers from its profile",
+    // Skyrim answers from the id only when there is no version to read. It
+    // used to answer from the id always, which meant an SE profile sitting on
+    // a patched 1.6+ install - the normal state of affairs, since SE and AE
+    // are one install - kept being told 1.5.97 files were the right ones.
+    check("Skyrim AE answers from its profile when the exe is unreadable",
           fomod::runtimePreferenceForGame("skyrimanniversaryedition") == RT::Current);
-    check("Skyrim SE too, and a version does not sway it",
-          fomod::runtimePreferenceForGame("skyrimspecialedition", ver(1, 11, 240))
-              == RT::Legacy);
+    check("Skyrim SE too",
+          fomod::runtimePreferenceForGame("skyrimspecialedition") == RT::Legacy);
+    check("but a readable version outranks the profile name",
+          fomod::runtimePreferenceForGame("skyrimspecialedition", ver(1, 6, 640))
+              == RT::Current);
 
     // The Fallout 4 vocabulary for the same split. "AE" is what the installer
     // that prompted this uses; the scene also writes NG / next gen.
@@ -2390,6 +2395,41 @@ static void run_fomod_hint()
     check("other games disable the pass",
           fomod::runtimePreferenceForGame("morrowind") == RT::None
           && fomod::runtimePreferenceForGame("skyrim") == RT::None);
+
+    // ...but the executable outranks the name when we can read it. SE and AE
+    // are one install patched to different builds, so a profile called
+    // Special Edition routinely sits on a 1.6+ game. It used to be answered
+    // Legacy, and every file recommendation after that named 1.5.97 builds
+    // that cannot load. Measured on the install that prompted this: 1.7.104.
+    {
+        const auto ver = [](int a, int b, int c) {
+            pe_info::Version v; v.major = a; v.minor = b; v.build = c; v.valid = true;
+            return v;
+        };
+        check("an SE profile on a 1.7.104 install is AE in fact",
+              fomod::runtimePreferenceForGame("skyrimspecialedition", ver(1, 7, 104))
+                  == RT::Current);
+        check("and on a 1.6 install too",
+              fomod::runtimePreferenceForGame("skyrimspecialedition", ver(1, 6, 640))
+                  == RT::Current);
+        check("an AE profile on a 1.5.97 install is SE in fact",
+              fomod::runtimePreferenceForGame("skyrimanniversaryedition", ver(1, 5, 97))
+                  == RT::Legacy);
+        check("a matching pair still agrees",
+              fomod::runtimePreferenceForGame("skyrimanniversaryedition", ver(1, 7, 104))
+                  == RT::Current
+              && fomod::runtimePreferenceForGame("skyrimspecialedition", ver(1, 5, 97))
+                  == RT::Legacy);
+        check("an unreadable exe falls back to the profile name",
+              fomod::runtimePreferenceForGame("skyrimspecialedition", {}) == RT::Legacy
+              && fomod::runtimePreferenceForGame("skyrimanniversaryedition", {})
+                  == RT::Current);
+        check("Enderal SE follows its own install",
+              fomod::runtimePreferenceForGame("enderalspecialedition", ver(1, 5, 97))
+                  == RT::Legacy);
+        check("and a game with no split is unaffected by a version",
+              fomod::runtimePreferenceForGame("skyrim", ver(1, 9, 32)) == RT::None);
+    }
 
     std::cout << "\n[cited mods: the evidence for a missing-mod warning]\n";
     {

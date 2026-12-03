@@ -513,11 +513,23 @@ QString betterRuntimeFile(const QString &chosen, const QStringList &candidates,
 Runtime runtimePreferenceForGame(const QString &gameId,
                                  const pe_info::Version &gameVersion)
 {
-    if (gameId == QLatin1String("skyrimanniversaryedition"))
-        return Runtime::Current;
-    if (gameId == QLatin1String("skyrimspecialedition")
-        || gameId == QLatin1String("enderalspecialedition"))
-        return Runtime::Legacy;
+    // Skyrim's two editions are one install patched to different builds, so
+    // the profile name is a statement of intent and the executable is the
+    // fact. Measured wins when we have it: a profile called Special Edition
+    // sitting on a 1.6+ install used to be answered Legacy, and every file
+    // recommendation that followed named 1.5.97 builds that cannot load. The
+    // id is the fallback for an exe we could not read, which is where the
+    // profile's own name is the best evidence left.
+    if (gameId == QLatin1String("skyrimanniversaryedition")
+        || gameId == QLatin1String("skyrimspecialedition")
+        || gameId == QLatin1String("enderalspecialedition")) {
+        if (gameVersion.valid)
+            return (gameVersion.major > 1
+                    || (gameVersion.major == 1 && gameVersion.minor >= 6))
+                       ? Runtime::Current : Runtime::Legacy;
+        return gameId == QLatin1String("skyrimanniversaryedition")
+                   ? Runtime::Current : Runtime::Legacy;
+    }
 
     // Fallout 4 ships both runtimes under one id, so the executable decides.
     //
