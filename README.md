@@ -1,6 +1,6 @@
 # Nerevarine Organizer
 
-A native Linux mod manager for OpenMW and other games, like Fallout 4, Skyrim, Cyperpunk 2077, etc.
+A native Linux mod manager for OpenMW and other games, like Fallout 4, Skyrim, Cyberpunk 2077, etc.
 
 ## 0.78 - in development
 
@@ -43,23 +43,23 @@ Full notes: [`docs/release-notes/0.77.md`](docs/release-notes/0.77.md)
 [0.74](docs/release-notes/0.74.md))
 
 # Tech Stack
-C++26 and Qt6.
+C++23 and Qt6.
 
 ### Build from source
 
 CachyOS / Arch / Manjaro:
 ```sh
-sudo pacman -S --noconfirm qt6-base qt6-networkauth qt6-svg qtkeychain cmake ninja p7zip
+sudo pacman -S --noconfirm qt6-base qt6-svg qtkeychain-qt6 cmake ninja p7zip
 ```
 
 Ubuntu / Debian:
 ```sh
-sudo apt install qt6-base-dev qt6-networkauth-dev qtkeychain-qt6-dev cmake ninja-build p7zip-full
+sudo apt install qt6-base-dev qtkeychain-qt6-dev cmake ninja-build p7zip-full
 ```
 
 Fedora:
 ```sh
-sudo dnf install qt6-qtbase-devel qt6-qtnetworkauth-devel qt6keychain-devel cmake ninja-build p7zip
+sudo dnf install qt6-qtbase-devel qtkeychain-qt6-devel cmake ninja-build 7zip
 ```
 
 Then:
@@ -107,8 +107,23 @@ Bug reports and pull requests are welcome.
 
 | Area | File |
 |---|---|
-| Main window, toolbar, modlist, download queue, config sync | `src/mainwindow.cpp` |
+| Main window: toolbar, menus, game and profile switching, summary dialogs | `src/mainwindow.cpp`, `src/mainwindow_setup.cpp` |
+| List editing: context menu, remove, separators, sorting | `src/mainwindow_list.cpp` |
+| The mod list itself (one model, rows named by id) | `src/modlist_model.cpp` |
+| What a flow may ask of the window (a fake one drives the flow tests) | `include/window_shell.h` |
+| Deploy, undeploy and every game launch | `src/deploy_flow.cpp` |
+| Modlist imports (MO2, Wabbajack, `openmw.cfg`) and the export | `src/import_flow.cpp` |
+| Move, consolidate and clean up the mod library on disk | `src/library_flow.cpp` |
+| One adapter per supported game: stores, folders, LOOT, Nexus section | `src/game_adapters.cpp` |
+| Deploy into a game folder, with the replaced files kept aside | `src/bethesda_deploy.cpp` |
+| Mod files that belong outside the data folder | `src/root_routes.cpp` |
+| Did the game that Start launched actually run | `src/launch_watch.cpp` |
+| Install pipeline: verify, extract, find the mod's real root | `src/mainwindow_install.cpp`, `src/installcontroller.cpp`, `src/install_layout.cpp` |
+| Nexus: API key, `nxm://` links, download queue | `src/mainwindow_nexus.cpp`, `src/downloadqueue.cpp` |
+| Nexus API client, and update checks across many mods | `src/nexusclient.cpp`, `src/nexuscontroller.cpp` |
+| `openmw.cfg` sync, load order, modlist save/load, missing masters | `src/mainwindow_config.cpp` |
 | Pure `openmw.cfg` renderer (testable, no Qt widgets) | `src/openmwconfigwriter.cpp` |
+| OpenMW log triage: which mod an error comes from | `src/log_triage.cpp` |
 | TES3 `.bsa` TOC reader (conflict inspector) | `src/bsareader.cpp` |
 | Which mod wins a shared file (load-order aware) | `src/conflict_direction.cpp` |
 | TES4-family record reader (plugin-level clashes) | `src/plugin_records.cpp` |

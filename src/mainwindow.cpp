@@ -3396,21 +3396,6 @@ void MainWindow::onAnimTick()
 
 // Game profile management
 
-// Built-in games the app knows about out of the box
-// -- Featured modlists ---
-// Each entry appears in the "Featured Modlists" toolbar dropdown when the
-// matching game is active.  Set url to the modlist's web page; leave it empty
-// to use a placeholder message until the real URL is filled in.
-struct FeaturedModlist { QString name; QString gameId; QString url; };
-static const QList<FeaturedModlist> kFeaturedModlists = {
-    // Featured modlists are on hold - the whole dropdown currently shows a
-    // "work in progress" message instead of routing to the individual entries
-    // below. Leaving the data here (commented) so when the feature is
-    // reinstated the list is ready to re-populate.
-    // TODO: replace the empty string with the actual URL once published
-    // {"calazzo OpenMW modlist", "morrowind", ""},
-};
-
 // First-run wizard chooser data.  The set of "builtin" games -- those
 // the wizard offers on first launch -- is now derived from the
 // GameAdapter registry (each adapter sets builtin() = true for its

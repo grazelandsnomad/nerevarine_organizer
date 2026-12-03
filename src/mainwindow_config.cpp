@@ -905,11 +905,8 @@ void MainWindow::syncGameConfig()
         syncOpenMWConfig();
         return;
     }
-    // TODO: implement per-engine writers as needed:
-    //   oblivion / oblivionremastered   → %USERPROFILE%/Documents/My Games/.../Plugins.txt
-    //   skyrim / skyrimspecialedition   → %USERPROFILE%/Documents/My Games/.../Plugins.txt
-    //   fallout3 / falloutnewvegas / fallout4  → similar Plugins.txt conventions
-    // For now, non-Morrowind profiles rely on the user's own launcher/config tools.
+    // Every other game gets its files and its Plugins.txt from Deploy
+    // (deploy_flow.cpp), so a list change has nothing to write for it here.
 }
 
 void MainWindow::onEditLoadOrder()
