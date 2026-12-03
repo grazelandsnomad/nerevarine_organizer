@@ -4,15 +4,14 @@
 # For a bleeding-edge variant that tracks main, see PKGBUILD-git in this dir.
 
 pkgname=nerevarine-organizer
-pkgver=0.1.0
+pkgver=0.77
 pkgrel=1
-pkgdesc="Native Qt6 mod manager for OpenMW (Morrowind)"
+pkgdesc="Native Qt6 mod manager for OpenMW, Skyrim, Fallout, Cyberpunk 2077 and other games"
 arch=('x86_64')
-url="https://github.com/jalcazo/nerevarine_organizer"
-license=('MIT')
+url="https://github.com/grazelandsnomad/nerevarine_organizer"
+license=('GPL-3.0-or-later')
 depends=(
     'qt6-base'
-    'qt6-networkauth'
     'qt6-svg'
     'qtkeychain-qt6'
     'p7zip'
@@ -23,11 +22,15 @@ optdepends=(
     'openmw: launch the Morrowind game from the toolbar button'
     'loot: community-curated plugin load-order sorting'
 )
+# No LTO: GCC 16.2 with -flto miscompiles safefs::snapshotBackup when its
+# callers pass different keep counts (-fipa-bit-cp), so test_fs fails. The
+# release builds don't use LTO either.
+options=('!lto')
 makedepends=('cmake' 'ninja')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
 # Run `updpkgsums` after updating pkgver to refresh this; `SKIP` is a
 # placeholder for unreleased versions.
-sha256sums=('d69ed48c8f51f53ae989a0f223404422ae25ebf5e6b5e06fa5c5f5ee4cc08618')
+sha256sums=('e44b92af2f82b32282c0e05ed40adadba6f56625cbabee781fd25068b09a8610')
 
 build() {
     cd "nerevarine_organizer-$pkgver"
@@ -39,13 +42,17 @@ build() {
 
 check() {
     cd "nerevarine_organizer-$pkgver"
-    ./build/tests/test_annotation_codec
-    ./build/tests/test_plugin_parser
-    ./build/tests/test_fs_utils
+    # The offline suite CI runs. The integration tests need the network and a
+    # Nexus API key, so they are left out.
+    QT_QPA_PLATFORM=offscreen ctest --test-dir build -L unit --output-on-failure
 }
 
 package() {
     cd "nerevarine_organizer-$pkgver"
     DESTDIR="$pkgdir" cmake --install build
+    # 0.77's install step also writes the system-wide desktop and icon caches,
+    # which belong to pacman's hooks; later releases skip them under DESTDIR.
+    rm -f "$pkgdir"/usr/share/applications/{mimeinfo,intent}.cache \
+          "$pkgdir"/usr/share/icons/hicolor/icon-theme.cache
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE" 2>/dev/null || true
 }

@@ -3,19 +3,18 @@
 # Rename this file to `PKGBUILD` when submitting to the AUR as
 # nerevarine-organizer-git.
 #
-# This tracks the main branch of the upstream repo.  For a stable-release
-# variant see PKGBUILD (in this same directory) once tagged releases exist.
+# This tracks the main branch of the upstream repo.  For the stable-release
+# variant see PKGBUILD in this same directory.
 
 pkgname=nerevarine-organizer-git
 pkgver=r1.0000000
 pkgrel=1
-pkgdesc="Native Qt6 mod manager for OpenMW / Morrowind / Skyrim / Fallout / Cyberpunk / etc."
+pkgdesc="Native Qt6 mod manager for OpenMW, Skyrim, Fallout, Cyberpunk 2077 and other games"
 arch=('x86_64')
-url="https://github.com/jalcazo/nerevarine_organizer"
-license=('MIT')
+url="https://github.com/grazelandsnomad/nerevarine_organizer"
+license=('GPL-3.0-or-later')
 depends=(
     'qt6-base'
-    'qt6-networkauth'
     'qt6-svg'
     'qtkeychain-qt6'
     'p7zip'
@@ -27,6 +26,10 @@ optdepends=(
     'openmw: run the Morrowind game from the launch toolbar button'
     'loot: community-curated plugin load-order sorting'
 )
+# No LTO: GCC 16.2 with -flto miscompiles safefs::snapshotBackup when its
+# callers pass different keep counts (-fipa-bit-cp), so test_fs fails. The
+# release builds don't use LTO either.
+options=('!lto')
 makedepends=(
     'cmake'
     'ninja'
@@ -34,7 +37,7 @@ makedepends=(
 )
 provides=("${pkgname%-git}")
 conflicts=("${pkgname%-git}")
-source=("${pkgname%-git}::git+https://github.com/jalcazo/nerevarine_organizer.git")
+source=("${pkgname%-git}::git+https://github.com/grazelandsnomad/nerevarine_organizer.git")
 sha256sums=('SKIP')
 
 pkgver() {
@@ -52,11 +55,9 @@ build() {
 
 check() {
     cd "${pkgname%-git}"
-    ./build/tests/test_annotation_codec
-    ./build/tests/test_plugin_parser
-    ./build/tests/test_fs_utils
-    # test_nxm hits the network; skip in CI-like environments.
-    # Uncomment to run: ./build/tests/test_nxm
+    # The offline suite CI runs. The integration tests need the network and a
+    # Nexus API key, so they are left out.
+    QT_QPA_PLATFORM=offscreen ctest --test-dir build -L unit --output-on-failure
 }
 
 package() {
