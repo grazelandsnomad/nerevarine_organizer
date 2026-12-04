@@ -127,6 +127,14 @@ public:
     // opengothic.h - none of which any other engine has an equivalent of.
     virtual bool isOpenGothic() const { return false; }
 
+    // True iff this is one of Warhorse's Kingdom Come: Deliverance games.
+    // Their engine reads mods from Mods/ in the install folder, one folder
+    // per mod (Mods/<id>/mod.manifest, Mods/<id>/Data/*.pak), and loads them
+    // in the order Mods/mod_order.txt gives. Gates the per-mod folder mapping
+    // and the generated files in kcd_mods.h, which no other game here has an
+    // equivalent of.
+    virtual bool isKingdomCome() const { return false; }
+
     // True when this game's mods can only be fetched by hand, so a downloads
     // watcher is worth running for it (see download_watch.h).
     //

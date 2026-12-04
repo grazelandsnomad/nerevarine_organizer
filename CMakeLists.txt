@@ -158,6 +158,7 @@ set(CORE_SOURCES
     src/openmwconfigwriter.cpp
     src/openmw_paths.cpp
     src/opengothic.cpp
+    src/kcd_mods.cpp
     src/store_scan.cpp
     src/download_watch.cpp
     src/proton_paths.cpp
@@ -340,6 +341,7 @@ set(CORE_SOURCES
     include/fs_utils.h
     include/openmwconfigwriter.h
     include/openmw_paths.h
+    include/kcd_mods.h
     include/master_satisfaction.h
     include/bsareader.h
     include/safe_fs.h

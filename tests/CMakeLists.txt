@@ -21,6 +21,8 @@ endfunction()
 #   test_bethesda               Bethesda deploy, load order, archive ini, proton
 #                               paths, game adapters
 #   test_opengothic             Gothic II detection, VDFS stamps, mod inis
+#   test_kcd                    Kingdom Come: a folder per mod under Mods/, its
+#                               manifest and mod_order.txt
 #   test_store_scan             Heroic/GOG/Steam detection, title normalisation
 #   test_skse                   script-extender plugins against the installed game
 #   test_download_watch         catching a manual download
@@ -59,6 +61,7 @@ set(UNIT_TESTS
     test_fomod
     test_bethesda
     test_opengothic
+    test_kcd
     test_store_scan
     test_skse
     test_download_watch

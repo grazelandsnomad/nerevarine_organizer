@@ -688,6 +688,79 @@ public:
     }
 };
 
+// -- Warhorse -----------------------------------------------------------
+// Kingdom Come: Deliverance (2018) and Kingdom Come: Deliverance II (2025).
+// Both read mods from Mods/ in the install folder, one folder per mod, and
+// that is the one thing no other game here does: see kcd_mods.h for how a mod
+// is given its folder and what is written beside it. Everything a mod touches
+// is under the install folder (Mods/, and for a few a user.cfg or a DLL beside
+// the exe), so the deploy goes to the install root. The exe is two folders
+// down in both games, hence dataSubdir "../..", and the game root is that
+// same folder.
+//
+// Nexus has mod-manager integration for both, so files arrive over nxm://
+// like any other game's.
+//
+// Built against fake installs: neither game has been through this on a real
+// one, so both stay unpinned. The folder and exe names are read off Steam's
+// and GOG's build records. GOG's first game spells its folder "bin" where
+// Steam says "Bin"; its second keeps the exe in a folder named after the
+// store. Epic copies are not detected, since nothing here reads Epic's
+// library.
+class KingdomComeAdapterBase : public GameAdapter {
+public:
+    bool    isKingdomCome() const override { return true; }
+    QString dataSubdir() const override { return QStringLiteral("../.."); }
+    bool    overlayDeploy() const override { return true; }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+};
+
+// No Lutris tokens: any that match this game's config also match the
+// sequel's, whose name only adds to this one's.
+class KingdomComeAdapter : public KingdomComeAdapterBase {
+public:
+    QString id() const override { return QStringLiteral("kingdomcomedeliverance"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Kingdom Come: Deliverance");
+    }
+    QString     steamAppId() const override { return QStringLiteral("379430"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"KingdomComeDeliverance", "Bin/Win64/KingdomCome.exe", ""};
+    }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {
+            {"Kingdom Come Deliverance", "bin/Win64/KingdomCome.exe", ""},
+        };
+    }
+};
+
+class KingdomCome2Adapter : public KingdomComeAdapterBase {
+public:
+    QString id() const override { return QStringLiteral("kingdomcomedeliverance2"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Kingdom Come: Deliverance II");
+    }
+    QString     steamAppId() const override { return QStringLiteral("1771300"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"KingdomComeDeliverance2",
+                "Bin/Win64MasterMasterSteamPGO/KingdomCome.exe", ""};
+    }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {
+            {"Kingdom Come Deliverance II", "Bin/Win64MasterMasterGogPGO/KingdomCome.exe",
+             ""},
+        };
+    }
+    // "-ii" keeps the first game's config out: its name stops one word short.
+    QStringList lutrisTokens() const override { return {"kingdom-come-deliverance-ii"}; }
+};
+
 class WitcherAdapter : public GameAdapter {
 public:
     QString id()          const override { return QStringLiteral("witcher"); }
@@ -1017,6 +1090,8 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<Mafia2Adapter>());
         out->push_back(std::make_unique<Mafia2DEAdapter>());
         out->push_back(std::make_unique<MafiaOldCountryAdapter>());
+        out->push_back(std::make_unique<KingdomComeAdapter>());
+        out->push_back(std::make_unique<KingdomCome2Adapter>());
         out->push_back(std::make_unique<WitcherAdapter>());
         out->push_back(std::make_unique<Witcher2Adapter>());
         out->push_back(std::make_unique<Witcher3Adapter>());

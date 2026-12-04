@@ -1387,6 +1387,106 @@ void testDeployFlowSendsOldCountryPaksToMods()
     QSettings().clear();
 }
 
+// Kingdom Come: Deliverance reads one folder per mod under Mods/. Each mod is
+// given the folder its id names, whatever its folder in the library is called
+// and however it was packed; a config that belongs beside the game is laid
+// over the install folder; and a mod the player put in by hand is left alone.
+// The install here spells the folder "mods", as Warhorse's own guide does, and
+// the deploy has to land in that one rather than start a second beside it.
+// Built against this mock, not a real install.
+void testDeployFlowGivesEachKingdomComeModItsOwnFolder()
+{
+    std::cout << "testDeployFlowGivesEachKingdomComeModItsOwnFolder\n";
+    QSettings().clear();
+    QTemporaryDir tmp;
+    const QString game = tmp.path() + "/steamapps/common/KingdomComeDeliverance";
+    const QString mods = tmp.path() + "/mods";
+    writeFile(game + "/Bin/Win64/KingdomCome.exe", "MZ");
+    writeFile(game + "/Data/Tables.pak", "STOCK");
+    writeFile(game + "/mods/handmade/Data/h.pak", "BY HAND");
+    // The mod's own folder, left by the installer under its Nexus title. The
+    // first game's manifest has a name and no id.
+    writeFile(mods + "/Unlimited Saving-1-1/mod.manifest",
+              "<kcd_mod><info><name>Unlimited Saving II</name></info></kcd_mod>");
+    writeFile(mods + "/Unlimited Saving-1-1/Data/saving.pak", "SAVING");
+    // Packed for dropping into the game folder, Mods/ and all.
+    writeFile(mods + "/Pack/Mods/Roads/mod.manifest",
+              "<kcd_mod><info><name>Roads</name><modid>dangerous_roads</modid></info>"
+              "</kcd_mod>");
+    writeFile(mods + "/Pack/Mods/Roads/Data/roads.pak", "ROADS");
+    // Just the archive, with nothing around it.
+    writeFile(mods + "/Bare Pak/bare.pak", "BARE");
+    // Not a mod folder at all: it goes beside the game.
+    writeFile(mods + "/Config/user.cfg", "r_vsync = 0\n");
+
+    FakeShell shell;
+    shell.gameId       = QStringLiteral("kingdomcomedeliverance");
+    shell.modsDirValue = mods;
+    for (const QString &name :
+         {QStringLiteral("Unlimited Saving-1-1"), QStringLiteral("Pack"),
+          QStringLiteral("Bare Pak"), QStringLiteral("Config")}) {
+        ModEntry e      = ModEntry::named(name);
+        e.modPath       = mods + "/" + name;
+        e.installStatus = 1;
+        e.checked       = true;
+        shell.modelStore.append(e);
+    }
+    Settings::setDataDir(shell.gameId, game);
+
+    const QString manifest = resolveUserStatePath("deploy_manifest_modlist.json");
+    const QString backup   = resolveUserStatePath("deploy_backup_modlist");
+    writeFile(manifest, "{}");
+    const auto read = [](const QString &p) {
+        QFile f(p);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+
+    DeployFlow flow(shell);
+    bool       ran = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; });
+    check("the re-sync ran through to its continuation", ran);
+    check("a mod folder goes whole to the folder its name gives",
+          read(game + "/mods/unlimited_saving_ii/Data/saving.pak") == "SAVING" &&
+              QFileInfo::exists(game + "/mods/unlimited_saving_ii/mod.manifest"),
+          QDir(game + "/mods").entryList(QDir::Dirs | QDir::NoDotAndDotDot).join(','));
+    check("one packed inside Mods/ goes to its modid, not to the packer's folder name",
+          read(game + "/mods/dangerous_roads/Data/roads.pak") == "ROADS" &&
+              !QFileInfo::exists(game + "/mods/Roads"),
+          QDir(game + "/mods").entryList(QDir::Dirs | QDir::NoDotAndDotDot).join(','));
+    check("a bare .pak gets a mod folder and a Data/ of its own",
+          read(game + "/mods/bare_pak/Data/bare.pak") == "BARE");
+    check("in the folder the install already has, not a second one beside it",
+          !QFileInfo::exists(game + "/Mods"));
+    check("none of them is laid over the install folder itself",
+          !QFileInfo::exists(game + "/mod.manifest") &&
+              !QFileInfo::exists(game + "/Data/saving.pak") &&
+              !QFileInfo::exists(game + "/bare.pak"));
+    check("a config that belongs beside the game is",
+          read(game + "/user.cfg") == "r_vsync = 0\n");
+    check("the mod put in by hand is untouched",
+          read(game + "/mods/handmade/Data/h.pak") == "BY HAND");
+
+    // Unticked, the three come back out with their folders. Config stays
+    // ticked: with nothing enabled the re-sync stands down.
+    for (int row : {0, 1, 2})
+        shell.modelStore.setRole(row, Qt::CheckStateRole, int(Qt::Unchecked));
+    bool again = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { again = true; });
+    check("the second re-sync ran through too", again);
+    check("only the hand-installed mod is left under mods/",
+          QDir(game + "/mods").entryList(QDir::Dirs | QDir::NoDotAndDotDot) ==
+              QStringList({"handmade"}),
+          QDir(game + "/mods").entryList(QDir::Dirs | QDir::NoDotAndDotDot).join(','));
+    check("with its file", read(game + "/mods/handmade/Data/h.pak") == "BY HAND");
+    check("and the config still ticked is still there",
+          QFileInfo::exists(game + "/user.cfg"));
+
+    QFile::remove(manifest);
+    QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
+    QDir(backup).removeRecursively();
+    QSettings().clear();
+}
+
 // Start ScriptHook. Greavesy's launcher hooks a game that is already running,
 // so the click has to find the game and run the launcher in the game's own
 // prefix under the Proton build the game runs under - two builds cannot share
@@ -1635,6 +1735,7 @@ int main(int argc, char **argv)
     testDeployFlowSendsALooseSdsWhereTheGameKeepsIt();
     testDeployFlowOverlaysMafia2FromItsInstallRoot();
     testDeployFlowSendsOldCountryPaksToMods();
+    testDeployFlowGivesEachKingdomComeModItsOwnFolder();
     testStartScriptHookRunsBesideTheRunningGame();
     testGroundcoverLeftOffIsOfferedBeforeLaunch();
 

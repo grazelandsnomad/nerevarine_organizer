@@ -2153,6 +2153,99 @@ static void testMafiaSeriesClassification()
     }
 }
 
+// Kingdom Come: Deliverance and its sequel: the install folder is the deploy
+// folder, two up from the exe, and the one-folder-per-mod mapping in
+// kcd_mods.h is switched on for these two and nothing else.
+static void testKingdomComeClassification()
+{
+    std::cout << "\n[Kingdom Come: Deliverance I and II]\n";
+    struct Want {
+        const char *id, *app, *folder, *exe, *gogFolder, *gogExe;
+    };
+    const Want wants[] = {
+        {"kingdomcomedeliverance", "379430", "KingdomComeDeliverance",
+         "Bin/Win64/KingdomCome.exe", "Kingdom Come Deliverance",
+         "bin/Win64/KingdomCome.exe"},
+        {"kingdomcomedeliverance2", "1771300", "KingdomComeDeliverance2",
+         "Bin/Win64MasterMasterSteamPGO/KingdomCome.exe", "Kingdom Come Deliverance II",
+         "Bin/Win64MasterMasterGogPGO/KingdomCome.exe"},
+    };
+    for (const Want &w : wants) {
+        const QString      id = QString::fromLatin1(w.id);
+        const GameAdapter *a  = GameAdapterRegistry::find(id);
+        check(qPrintable(id + ": adapter exists"), a != nullptr);
+        if (!a) continue;
+        check(qPrintable(id + ": Steam app"), a->steamAppId() == QLatin1String(w.app),
+              a->steamAppId());
+        check(qPrintable(id + ": Steam folder and exe"),
+              a->steamLayout().folder == QLatin1String(w.folder) &&
+                  a->steamLayout().exe == QLatin1String(w.exe),
+              a->steamLayout().folder + "/" + a->steamLayout().exe);
+        check(qPrintable(id + ": GOG folder and exe, as GOG spells them"),
+              a->gogLayouts().size() == 1 &&
+                  a->gogLayouts().first().folder == QLatin1String(w.gogFolder) &&
+                  a->gogLayouts().first().exe == QLatin1String(w.gogExe));
+        check(qPrintable(id + ": no launcher"), !a->hasLauncher());
+        // Both stores keep the exe two folders down, under different names.
+        for (const QString &exe : {a->steamLayout().exe, a->gogLayouts().first().exe}) {
+            const QString install = QStringLiteral("/games/Kingdom Come");
+            const QString exeDir  = QFileInfo(install + "/" + exe).path();
+            const QString dataDir = QDir::cleanPath(exeDir + "/" + a->dataSubdir());
+            check(qPrintable(id + ": deploys into the install folder from " + exe),
+                  dataDir == install &&
+                      QDir::cleanPath(dataDir + "/" + a->gameRootFromData()) == install,
+                  dataDir);
+        }
+        check(qPrintable(id + ": overlaid, not hunted for a Data/ root"),
+              a->overlayDeploy());
+        check(qPrintable(id + ": one folder per mod under Mods/"), a->isKingdomCome());
+        check(
+            qPrintable(id + ": Nexus sends its files over nxm, so no downloads watcher"),
+            !a->manualDownloadsOnly());
+        check(qPrintable(id + ": its Nexus section is its id, and resolves back"),
+              a->nexusDomains() == QStringList({id}) &&
+                  GameAdapterRegistry::findByNexusDomain(id) == a);
+        check(qPrintable(id + ": no plugin list, no script extender, no pak route"),
+              a->loadOrderStyle() == LoadOrderStyle::Unknown &&
+                  a->scriptExtenderLoaders().isEmpty() && a->pakModsSubdir().isEmpty() &&
+                  a->vanillaNameRoute().suffix.isEmpty());
+        check(qPrintable(id + ": not pinned, not in the first-run chooser"),
+              !a->pinned() && !a->builtin());
+    }
+
+    QStringList others;
+    for (const GameAdapter *g : GameAdapterRegistry::all())
+        if (g->isKingdomCome() && !QString(g->id()).startsWith("kingdomcomedeliverance"))
+            others << g->id();
+    check("no other game is given a folder per mod", others.isEmpty(), others.join(','));
+
+    // The sequel's name only adds to the first game's, so nothing can match
+    // the first game's Lutris config without matching the sequel's too.
+    const QStringList slugs = {"kingdom-come-deliverance-1712345678.yml",
+                               "kingdom-come-deliverance-ii-1712345678.yml"};
+    const QStringList ids   = {"kingdomcomedeliverance", "kingdomcomedeliverance2"};
+    for (int i = 0; i < ids.size(); ++i) {
+        const GameAdapter *a = GameAdapterRegistry::find(ids[i]);
+        if (!a || a->lutrisTokens().isEmpty()) continue;
+        QStringList hits;
+        for (const QString &slug : slugs) {
+            bool all = true;
+            for (const QString &tok : a->lutrisTokens())
+                if (!slug.contains(tok) && !store_scan::normalizeTitle(slug).contains(
+                                               store_scan::normalizeTitle(tok)))
+                    all = false;
+            if (all) hits << slug;
+        }
+        check(qPrintable(ids[i] + ": Lutris tokens match only its own config"),
+              hits == QStringList({slugs[i]}), hits.join(','));
+    }
+    const GameAdapter *first  = GameAdapterRegistry::find("kingdomcomedeliverance");
+    const GameAdapter *second = GameAdapterRegistry::find("kingdomcomedeliverance2");
+    check("the first game has no Lutris tokens, the sequel has",
+          first && second && first->lutrisTokens().isEmpty() &&
+              !second->lutrisTokens().isEmpty());
+}
+
 // An nxm:// URL names a Nexus DOMAIN, while the adapters are keyed by profile
 // id. The download guard needs the adapter behind a domain to name the game
 // and to offer to add it, so the two spellings have to meet somewhere.
@@ -2285,6 +2378,7 @@ static void run_game_adapters()
     adapters_section::testMafia3Classification();
     adapters_section::testMafia3ScriptHook();
     adapters_section::testMafiaSeriesClassification();
+    adapters_section::testKingdomComeClassification();
     adapters_section::testAdapterByNexusDomain();
     adapters_section::testArchiveConfigPerEngineFamily();
     adapters_section::testFallout4IsDiscoverable();

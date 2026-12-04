@@ -23,6 +23,7 @@
 #include "bethesda_loadorder.h"
 #include "bethesda_archives.h"
 #include "bethesda_custom_ini.h"
+#include "kcd_mods.h"
 #include "opengothic.h"
 #include "heroic_launch.h"
 #include "store_scan.h"
@@ -1017,6 +1018,13 @@ static QList<bethesda_deploy::DeploySource> gatherBethesdaSources(const ModlistM
                         sources.append({label, modPath, m.inis, {}, QStringLiteral("system")});
                     continue;
                 }
+            }
+            // Kingdom Come reads one folder per mod under Mods/, so each mod
+            // is given its own instead of being laid over the install folder.
+            // See kcd::sourcesFor for the shapes a mod comes in.
+            if (adapter && adapter->isKingdomCome()) {
+                sources += kcd::sourcesFor(label, modPath);
+                continue;
             }
             // Content the engine reads from one fixed folder only, wherever
             // the mod left it: a bare .archive at the mod's root would
