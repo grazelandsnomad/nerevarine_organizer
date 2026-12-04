@@ -117,6 +117,7 @@ Bug reports and pull requests are welcome.
 | One adapter per supported game: stores, folders, LOOT, Nexus section | `src/game_adapters.cpp` |
 | Deploy into a game folder, with the replaced files kept aside | `src/bethesda_deploy.cpp` |
 | Mod files that belong outside the data folder | `src/root_routes.cpp` |
+| Kingdom Come: a folder per mod, its manifest and load order | `src/kcd_mods.cpp` |
 | Did the game that Start launched actually run | `src/launch_watch.cpp` |
 | Install pipeline: verify, extract, find the mod's real root | `src/mainwindow_install.cpp`, `src/installcontroller.cpp`, `src/install_layout.cpp` |
 | Nexus: API key, `nxm://` links, download queue | `src/mainwindow_nexus.cpp`, `src/downloadqueue.cpp` |

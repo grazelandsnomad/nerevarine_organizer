@@ -38,6 +38,7 @@ namespace kcd {
 // spelling the install folder already has ("mods" is as common as "Mods").
 inline constexpr char kModsDir[]      = "Mods";
 inline constexpr char kManifestName[] = "mod.manifest";
+inline constexpr char kOrderName[]    = "mod_order.txt";
 
 // What a mod.manifest says, as far as placing the mod goes.
 struct ManifestInfo {
@@ -84,6 +85,53 @@ QString modFolderName(const ManifestInfo &manifest, const QString &fallbackName)
 // every other mod off.
 QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
                                                 const QString &modPath);
+
+// -- what the deploy writes beside the mods ------------------------------
+//
+// Two files are made up rather than taken from a mod, and both are deployed
+// like any mod's file, from a staging folder: the deploy then backs up what
+// they displace, lists them in its manifest and takes them back out on
+// undeploy, with nothing here to undo.
+
+// A mod.manifest for a mod that came without one. The second game does not
+// load a mod that has none.
+QByteArray buildManifest(const QString &name, const QString &modid);
+
+// The lines of Mods/mod_order.txt: one id a line, loaded top to bottom, the
+// last one winning. The game loads ONLY what the file names - the second game
+// applies that to Steam Workshop mods as well - so writing one must not switch
+// off what was loading before:
+//
+//   - `existing` given (the install already has the file): its entries stay,
+//     in their order, and that is all that stays. What the player left out of
+//     their own list stays out.
+//   - `existing` null (no file, so everything was loading): `workshop` and
+//     then `byHand` are named first, which is the order the game uses by
+//     itself.
+//
+// `ours`, in list order, always comes last, and is named once.
+QStringList modOrder(const QStringList *existing, const QStringList &workshop,
+                     const QStringList &byHand, const QStringList &ours);
+
+struct Generated {
+    // The sources handed in, then the generated files'.
+    QList<bethesda_deploy::DeploySource> sources;
+    int         ordered  = 0; // this list's mods named in mod_order.txt; 0 = none written
+    int         kept     = 0; // entries named before them
+    int         workshop = 0; // how many of those are Steam Workshop mods
+    QStringList manifestsFor; // labels of the mods given a mod.manifest
+};
+
+// `sources` (as sourcesFor made them, in list order) plus a mod.manifest for
+// every Mods/<id> none of them brings one for, and a mod_order.txt when they
+// place at least one mod. `gameRoot` is read for what is already there, so it
+// has to be the install as the player has it, with any earlier deployment
+// taken out. `stagingDir` is emptied and rewritten. `workshopDir` is Steam's
+// folder of Workshop mods for the game, which need not exist. `orderLabel`
+// is the name the order file is deployed under.
+Generated withGenerated(const QList<bethesda_deploy::DeploySource> &sources,
+                        const QString &gameRoot, const QString &stagingDir,
+                        const QString &workshopDir, const QString &orderLabel);
 
 } // namespace kcd
 

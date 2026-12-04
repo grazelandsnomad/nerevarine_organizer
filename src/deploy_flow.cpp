@@ -762,6 +762,14 @@ static void bethesdaRootStatePaths(const QString &modlistFile,
     backupDir    = resolveUserStatePath("deploy_backup_" + key + "__root");
 }
 
+// Where the files a deploy makes up itself are written before being deployed
+// like any mod's (Kingdom Come's mod_order.txt and stand-in manifests).
+static QString bethesdaGeneratedDir(const QString &modlistFile)
+{
+    const QString key = QFileInfo(modlistFile).completeBaseName();
+    return resolveUserStatePath("deploy_generated_" + key);
+}
+
 // What the deployment beside it was made from - bethesda_deploy::
 // sourceFingerprint, or the word "changed" once markDeployStale has said a
 // mod's files moved under it. Absent for deployments made before it existed.
@@ -939,6 +947,7 @@ static QString bethesdaApplyUndeploy(const QString &id, const GameAdapter *adapt
     }
     QFile::remove(manifestPath);
     QFile::remove(bethesdaFingerprintPath(modlistFile));
+    QDir(bethesdaGeneratedDir(modlistFile)).removeRecursively();
     if (removedOut) *removedOut = u.removed;
     QString summary = T("undeploy_done").arg(u.removed).arg(u.restored).arg(u.errors.size());
     if (!unset.isEmpty())
@@ -1469,6 +1478,17 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
                     << u << "- placed where the mod has it";
         }
     }
+    // Kingdom Come: a manifest for each mod that came without one, and the
+    // load order. Worked out here for the same reason: what the install's
+    // Mods/ holds now is the player's own, and it has to stay loading.
+    kcd::Generated kcdMade;
+    if (adapter && adapter->isKingdomCome()) {
+        const QString workshop = QDir::cleanPath(
+            dataDir + QStringLiteral("/../../workshop/content/") + adapter->steamAppId());
+        kcdMade = kcd::withGenerated(toDeploy, dataDir, bethesdaGeneratedDir(modlistFile),
+                                     workshop, QStringLiteral("Nerevarine Organizer"));
+        toDeploy = kcdMade.sources;
+    }
     auto res = bethesda_deploy::deploy(dataDir, backupDir, toDeploy,
                                        bethesda_deploy::LinkMethod::Hardlink, progress);
     // Before the manifest is written: a wrapper DLL we placed is inert under
@@ -1554,6 +1574,16 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
     // The Gothic line goes last because it is the one that decides what the
     // engine will actually load.
     if (!gothicNote.isEmpty()) summary += QStringLiteral("\n\n") + gothicNote;
+    // Likewise for Kingdom Come: the order file decides what loads at all.
+    if (kcdMade.ordered > 0)
+        summary += QStringLiteral("\n\n") + T("deploy_kcd_mod_order")
+                                                .arg(kcdMade.ordered)
+                                                .arg(kcdMade.kept)
+                                                .arg(kcdMade.workshop);
+    if (!kcdMade.manifestsFor.isEmpty())
+        summary += QStringLiteral("\n\n") +
+                   T("deploy_kcd_manifests")
+                       .arg(kcdMade.manifestsFor.join(QStringLiteral(", ")));
     return {summary, details.join(QStringLiteral("\n\n")), int(act.held.size())};
 }
 

@@ -1465,6 +1465,10 @@ void testDeployFlowGivesEachKingdomComeModItsOwnFolder()
           read(game + "/user.cfg") == "r_vsync = 0\n");
     check("the mod put in by hand is untouched",
           read(game + "/mods/handmade/Data/h.pak") == "BY HAND");
+    check("the order names it first, by its folder, then ours in list order",
+          read(game + "/mods/mod_order.txt") ==
+              "handmade\nunlimited_saving_ii\ndangerous_roads\nbare_pak\n",
+          read(game + "/mods/mod_order.txt"));
 
     // Unticked, the three come back out with their folders. Config stays
     // ticked: with nothing enabled the re-sync stands down.
@@ -1484,6 +1488,107 @@ void testDeployFlowGivesEachKingdomComeModItsOwnFolder()
     QFile::remove(manifest);
     QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
     QDir(backup).removeRecursively();
+    QDir(resolveUserStatePath("deploy_generated_modlist")).removeRecursively();
+    QSettings().clear();
+}
+
+// Kingdom Come: Deliverance II loads only what Mods/mod_order.txt names, Steam
+// Workshop mods included, and only mods that have a mod.manifest. So a deploy
+// writes the order - what was loading before, then this list's mods in list
+// order - and a manifest for a mod that came without one; and when the list no
+// longer places a mod, the player's own order file is back as they left it.
+// Built against this mock, not a real install.
+void testDeployFlowWritesKingdomComesLoadOrder()
+{
+    std::cout << "testDeployFlowWritesKingdomComesLoadOrder\n";
+    QSettings().clear();
+    QTemporaryDir tmp;
+    const QString lib  = tmp.path() + "/steamapps";
+    const QString game = lib + "/common/KingdomComeDeliverance2";
+    const QString mods = tmp.path() + "/mods";
+    const auto    xml  = [](const char *name, const char *id) {
+        return QStringLiteral("<kcd_mod><info><name>%1</name><modid>%2</modid></info>"
+                              "</kcd_mod>")
+            .arg(QLatin1String(name), QLatin1String(id))
+            .toUtf8();
+    };
+    writeFile(game + "/Bin/Win64MasterMasterSteamPGO/KingdomCome.exe", "MZ");
+    writeFile(game + "/Mods/hand_made/mod.manifest", xml("Hand Made", "hand_made"));
+    writeFile(lib + "/workshop/content/1771300/42/mod.manifest",
+              xml("From Steam", "ws_mod"));
+    writeFile(mods + "/Trainers/mod.manifest", xml("Better Trainers", "better_trainers"));
+    writeFile(mods + "/Trainers/Data/t.pak", "T");
+    writeFile(mods + "/Bare Pak/bare.pak", "B");
+    writeFile(mods + "/Config/user.cfg", "r_vsync = 0\n");
+
+    FakeShell shell;
+    shell.gameId       = QStringLiteral("kingdomcomedeliverance2");
+    shell.modsDirValue = mods;
+    for (const QString &name : {QStringLiteral("Trainers"), QStringLiteral("Bare Pak"),
+                                QStringLiteral("Config")}) {
+        ModEntry e      = ModEntry::named(name);
+        e.modPath       = mods + "/" + name;
+        e.installStatus = 1;
+        e.checked       = true;
+        shell.modelStore.append(e);
+    }
+    Settings::setDataDir(shell.gameId, game);
+
+    const QString manifest = resolveUserStatePath("deploy_manifest_modlist.json");
+    const QString backup   = resolveUserStatePath("deploy_backup_modlist");
+    const QString staged   = resolveUserStatePath("deploy_generated_modlist");
+    writeFile(manifest, "{}");
+    const auto read = [](const QString &p) {
+        QFile f(p);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+    const QString order = game + "/Mods/mod_order.txt";
+
+    DeployFlow flow(shell);
+    bool       ran = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; });
+    check("the re-sync ran through to its continuation", ran);
+    check("no order file before: the Workshop mod and the hand-installed one stay "
+          "loading, then ours in list order",
+          read(order) == "ws_mod\nhand_made\nbetter_trainers\nbare_pak\n", read(order));
+    check(
+        "the mod without a manifest was given one, under its own id",
+        read(game + "/Mods/bare_pak/mod.manifest").contains("<modid>bare_pak</modid>") &&
+            read(game + "/Mods/bare_pak/Data/bare.pak") == "B",
+        read(game + "/Mods/bare_pak/mod.manifest"));
+    check("the mod with one keeps its own",
+          read(game + "/Mods/better_trainers/mod.manifest").contains("Better Trainers"));
+
+    // The first mod is unticked. The re-sync takes the old deployment out
+    // first, order file and all, so the order is worked out afresh.
+    shell.modelStore.setRole(0, Qt::CheckStateRole, int(Qt::Unchecked));
+    bool again = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { again = true; });
+    check("the second re-sync ran through too", again);
+    check("the unticked mod is out of the order and out of Mods/",
+          read(order) == "ws_mod\nhand_made\nbare_pak\n" &&
+              !QFileInfo::exists(game + "/Mods/better_trainers"),
+          read(order));
+
+    // With no mod of ours left, nothing is written and nothing of ours stays.
+    shell.modelStore.setRole(1, Qt::CheckStateRole, int(Qt::Unchecked));
+    bool third = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { third = true; });
+    check("the third re-sync ran through too", third);
+    check("no order file is left where the player had none", !QFileInfo::exists(order));
+    check("only the hand-installed mod is under Mods/",
+          QDir(game + "/Mods").entryList(QDir::AllEntries | QDir::NoDotAndDotDot) ==
+              QStringList({"hand_made"}),
+          QDir(game + "/Mods")
+              .entryList(QDir::AllEntries | QDir::NoDotAndDotDot)
+              .join(','));
+    check("and the config still ticked is beside the game",
+          QFileInfo::exists(game + "/user.cfg"));
+
+    QFile::remove(manifest);
+    QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
+    QDir(backup).removeRecursively();
+    QDir(staged).removeRecursively();
     QSettings().clear();
 }
 
@@ -1736,6 +1841,7 @@ int main(int argc, char **argv)
     testDeployFlowOverlaysMafia2FromItsInstallRoot();
     testDeployFlowSendsOldCountryPaksToMods();
     testDeployFlowGivesEachKingdomComeModItsOwnFolder();
+    testDeployFlowWritesKingdomComesLoadOrder();
     testStartScriptHookRunsBesideTheRunningGame();
     testGroundcoverLeftOffIsOfferedBeforeLaunch();
 

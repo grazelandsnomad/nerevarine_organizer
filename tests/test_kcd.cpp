@@ -321,6 +321,130 @@ void testEverythingElseOverlays()
           describe(orderSrc, t.path()));
 }
 
+QString readText(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+void testAStandInManifestReadsBack()
+{
+    std::cout << "\n[a written mod.manifest is one the reader takes]\n";
+    QTemporaryDir t;
+    writeFile(t.filePath("m/mod.manifest"),
+              kcd::buildManifest("Cut & Thrust <2>", "cut_thrust"));
+    const kcd::ManifestInfo m = kcd::readManifest(t.filePath("m"));
+    check("the id and the name come back, markup in the name escaped",
+          m.found && m.modid == "cut_thrust" && m.name == "Cut & Thrust <2>",
+          m.modid + " / " + m.name);
+    check("it is the game's own document",
+          kcd::buildManifest("N", "n").contains("<kcd_mod>") &&
+              kcd::buildManifest("N", "n").contains("<modid>n</modid>"));
+}
+
+void testModOrderKeepsWhatWasLoading()
+{
+    std::cout << "\n[mod_order.txt: ours last, and nothing switched off]\n";
+    const QStringList ours{"first", "second"};
+    const QStringList existing{"theirs", "", "  spaced  ", "SECOND", "#off", "theirs"};
+    check("the player's own file: its entries in their order, then ours in list order",
+          kcd::modOrder(&existing, {"ws"}, {"hand"}, ours) ==
+              QStringList({"theirs", "spaced", "#off", "first", "second"}),
+          kcd::modOrder(&existing, {"ws"}, {"hand"}, ours).join(','));
+    const QStringList none;
+    check("an empty file of theirs names nothing but ours",
+          kcd::modOrder(&none, {"ws"}, {"hand"}, ours) == ours);
+    check("no file: Workshop mods, then the hand-installed, then ours",
+          kcd::modOrder(nullptr, {"ws_b", "ws_a"}, {"hand", "First"}, ours) ==
+              QStringList({"ws_b", "ws_a", "hand", "first", "second"}),
+          kcd::modOrder(nullptr, {"ws_b", "ws_a"}, {"hand", "First"}, ours).join(','));
+    check("one of ours named twice is listed once",
+          kcd::modOrder(nullptr, {}, {}, {"a", "b", "A"}) == QStringList({"a", "b"}));
+}
+
+// The whole of it against a folder: sources as sourcesFor makes them, the
+// generated files, a real deploy and a real undeploy.
+void testGeneratedFilesDeployAndComeBackOut()
+{
+    std::cout << "\n[generated files: deployed like a mod's, and undone like one]\n";
+    QTemporaryDir t;
+    const QString lib     = t.filePath("steamapps");
+    const QString game    = lib + "/common/KingdomComeDeliverance2";
+    const QString ws      = lib + "/workshop/content/1771300";
+    const QString staging = t.filePath("staging");
+    const QString backup  = t.filePath("backup");
+    writeFile(game + "/Bin/Win64MasterMasterSteamPGO/KingdomCome.exe", "MZ");
+    writeFile(game + "/mods/Hand Made/mod.manifest", manifest("Hand Made", "hand_made"));
+    writeFile(game + "/mods/Hand Made/Data/h.pak");
+    writeFile(game + "/mods/no_manifest/Data/n.pak");
+    writeFile(ws + "/900/mod.manifest", manifest("Nine", "ws_nine"));
+    writeFile(ws + "/1000/mod.manifest", manifest("Thousand", "ws_thousand"));
+    writeFile(ws + "/55/readme.txt"); // not a mod
+
+    writeFile(t.filePath("lib/With/mod.manifest"), manifest("With", "with_manifest"));
+    writeFile(t.filePath("lib/With/Data/w.pak"));
+    writeFile(t.filePath("lib/Bare Pak/bare.pak"));
+    writeFile(t.filePath("lib/Config/user.cfg"));
+    QList<DeploySource> sources;
+    sources += kcd::sourcesFor("With", t.filePath("lib/With"));
+    sources += kcd::sourcesFor("Bare Pak", t.filePath("lib/Bare Pak"));
+    sources += kcd::sourcesFor("Config", t.filePath("lib/Config"));
+
+    writeFile(staging + "/stale.txt");
+    const kcd::Generated gen = kcd::withGenerated(sources, game, staging, ws, "Order");
+    check("a manifest is written only for the mod that came without one",
+          gen.manifestsFor == QStringList({"Bare Pak"}), gen.manifestsFor.join(','));
+    check("two of ours ordered, after two from the Workshop and two put in by hand",
+          gen.ordered == 2 && gen.kept == 4 && gen.workshop == 2,
+          QString("%1/%2/%3").arg(gen.ordered).arg(gen.kept).arg(gen.workshop));
+    check("the staging folder was emptied first",
+          !QFileInfo::exists(staging + "/stale.txt"));
+
+    const auto res = bethesda_deploy::deploy(game, backup, gen.sources);
+    check("deployed without error", res.errors.isEmpty(), res.errors.join(','));
+    check("Workshop mods by number, hand-installed A to Z by their ids, then ours",
+          readText(game + "/mods/mod_order.txt") ==
+              "ws_nine\nws_thousand\nhand_made\nno_manifest\nwith_manifest\nbare_pak\n",
+          readText(game + "/mods/mod_order.txt"));
+    const kcd::ManifestInfo made = kcd::readManifest(game + "/mods/bare_pak");
+    check("the stand-in manifest names the mod by its folder and its row",
+          made.modid == "bare_pak" && made.name == "Bare Pak",
+          made.modid + " / " + made.name);
+    check("the mod's own manifest is the one deployed for it",
+          kcd::readManifest(game + "/mods/with_manifest").name == "With");
+    check("all in the install's own mods/", !QFileInfo::exists(game + "/Mods"));
+
+    bethesda_deploy::undeploy(game, backup, res.manifest);
+    check("undeploy leaves no order file where there was none",
+          !QFileInfo::exists(game + "/mods/mod_order.txt"));
+    check("and only the player's own mods",
+          QDir(game + "/mods").entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name) ==
+              QStringList({"Hand Made", "no_manifest"}));
+
+    // The player's own list: kept, displaced while deployed, and put back.
+    writeFile(game + "/mods/mod_order.txt", "hand_made\r\nold_entry\r\n");
+    const kcd::Generated second = kcd::withGenerated(sources, game, staging, ws, "Order");
+    check("their file decides what is kept: no Workshop mod is added to it",
+          second.kept == 2 && second.workshop == 0,
+          QString("%1/%2").arg(second.kept).arg(second.workshop));
+    const auto res2 = bethesda_deploy::deploy(game, backup, second.sources);
+    check("their entries first, ours after",
+          readText(game + "/mods/mod_order.txt") ==
+              "hand_made\nold_entry\nwith_manifest\nbare_pak\n",
+          readText(game + "/mods/mod_order.txt"));
+    bethesda_deploy::undeploy(game, backup, res2.manifest);
+    check("their file is back byte for byte",
+          readText(game + "/mods/mod_order.txt") == "hand_made\r\nold_entry\r\n",
+          readText(game + "/mods/mod_order.txt"));
+
+    // Nothing of ours under Mods/: nothing is written and their file stands.
+    const kcd::Generated nothing = kcd::withGenerated(
+        kcd::sourcesFor("Config", t.filePath("lib/Config")), game, staging, ws, "Order");
+    check("a list that places no mod writes no order file",
+          nothing.ordered == 0 && nothing.sources.size() == 1 &&
+              nothing.manifestsFor.isEmpty());
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -334,6 +458,9 @@ int main(int argc, char **argv)
     testModFoldersBelowTheTop();
     testTheMakingsOfAMod();
     testEverythingElseOverlays();
+    testAStandInManifestReadsBack();
+    testModOrderKeepsWhatWasLoading();
+    testGeneratedFilesDeployAndComeBackOut();
 
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;
