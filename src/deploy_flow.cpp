@@ -550,7 +550,8 @@ static root_routes::Routes bethesdaRoutes(const GameAdapter *adapter)
 {
     if (!adapter) return {};
     return {adapter->pakModsSubdir(), adapter->extenderPluginsSubdir(),
-            adapter->looseArchiveSubdir(), adapter->looseScriptSubdir()};
+            adapter->looseArchiveSubdir(), adapter->looseScriptSubdir(),
+            adapter->gameFolders()};
 }
 
 // Resolve the prefix Plugins.txt path (active set / order).  Manual override

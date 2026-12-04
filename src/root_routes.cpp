@@ -42,28 +42,74 @@ bool hasAnyExt(const QString &name, const QStringList &exts)
     return false;
 }
 
-// Loose files of one kind, gathered to one folder of the game root. Files
-// already sitting exactly at that folder are left alone: the overlay pass
-// places those itself, and claiming them would deploy the same file twice.
-// Anything deeper or shallower IS claimed, including a mod that wrapped the
-// whole correct path in a folder of its own.
-void looseRoute(const QString &label, const QString &modPath,
-                const QStringList &exts, const QString &dest,
-                QList<bethesda_deploy::DeploySource> &out,
-                QStringList *claimedRels)
+// Where the folder path `parts` holds `want` as a run of whole segments,
+// compared without case; -1 when it does not.
+int runAt(const QStringList &parts, const QStringList &want)
+{
+    for (int i = 0; i + want.size() <= parts.size(); ++i) {
+        bool same = true;
+        for (int k = 0; same && k < want.size(); ++k)
+            same = parts[i + k].compare(want[k], Qt::CaseInsensitive) == 0;
+        if (same) return i;
+    }
+    return -1;
+}
+
+// Files of one kind that have no place in the game's tree, sent to `dest`.
+// By the folder a file sits in:
+//
+//   - under `dest` from the mod's top, at any depth: left alone. The overlay
+//     places it at its own path, and a script in r6/scripts/<Mod>/ has to stay
+//     in that folder - gathered by name, two mods' Main.reds were one file.
+//   - under `dest` inside a wrapper folder: sent to `dest`, keeping the path
+//     below it. The overlay would put it at <install>/<wrapper>/..., which
+//     the game never reads.
+//   - under another of the game's own folders: left alone. A plugin's bundled
+//     scripts and a REDmod's archives are where their loader looks for them.
+//   - anywhere else: sent to `dest`. With `keepFolders` its folders below the
+//     mod's top come along, for an engine that reads `dest` recursively;
+//     without, it goes into `dest` itself, for one that does not.
+void looseRoute(const QString &label, const QString &modPath, const QStringList &exts,
+                const QString &dest, const QStringList &gameFolders, bool keepFolders,
+                QList<bethesda_deploy::DeploySource> &out, QStringList *claimedRels)
 {
     if (dest.isEmpty()) return;
     const QDir base(modPath);
+    const QStringList destParts = dest.split(QLatin1Char('/'), Qt::SkipEmptyParts);
     QHash<QString, QStringList> byDir;
+    QHash<QString, QString>     targetOf; // source folder -> where its files go
     QStringList dirs;   // first-seen order, sorted below for a stable result
     QDirIterator it(modPath, QDir::Files, QDirIterator::Subdirectories);
     while (it.hasNext()) {
         const QFileInfo fi(it.next());
         if (!hasAnyExt(fi.fileName(), exts)) continue;
-        const QString relDir = base.relativeFilePath(fi.absolutePath());
-        if (relDir.compare(dest, Qt::CaseInsensitive) == 0) continue;
         const QString dir = fi.absolutePath();
-        if (!byDir.contains(dir)) dirs << dir;
+        if (!byDir.contains(dir)) {
+            QString relDir = base.relativeFilePath(dir);
+            if (relDir == QLatin1String(".")) relDir.clear();
+            const QStringList parts = relDir.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+            const int         at    = runAt(parts, destParts);
+            QString           target;
+            if (at == 0) {
+                target = QString(); // already there
+            } else if (at > 0) {
+                target =
+                    (destParts + parts.mid(at + destParts.size())).join(QLatin1Char('/'));
+            } else {
+                bool inGameTree = false;
+                for (const QString &part : parts)
+                    if (gameFolders.contains(part, Qt::CaseInsensitive))
+                        inGameTree = true;
+                if (!inGameTree)
+                    target = (keepFolders && !relDir.isEmpty())
+                                 ? dest + QLatin1Char('/') + relDir
+                                 : dest;
+            }
+            targetOf.insert(dir, target);
+            byDir.insert(dir, {});
+            if (!target.isEmpty()) dirs << dir;
+        }
+        if (targetOf.value(dir).isEmpty()) continue;
         byDir[dir] << fi.fileName();
         if (claimedRels) *claimedRels << base.relativeFilePath(fi.absoluteFilePath());
     }
@@ -71,7 +117,7 @@ void looseRoute(const QString &label, const QString &modPath,
     for (const QString &dir : dirs) {
         QStringList names = byDir.value(dir);
         names.sort();
-        out.append({label, dir, names, {}, dest});
+        out.append({label, dir, names, {}, targetOf.value(dir)});
     }
 }
 
@@ -124,9 +170,11 @@ QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
     }
 
     looseRoute(label, modPath, {QStringLiteral(".archive"), QStringLiteral(".xl")},
-               routes.looseArchiveSubdir, out, claimedRels);
-    looseRoute(label, modPath, {QStringLiteral(".reds")},
-               routes.looseScriptSubdir, out, claimedRels);
+               routes.looseArchiveSubdir, routes.gameFolders, /*keepFolders=*/false, out,
+               claimedRels);
+    // redscript compiles everything under r6/scripts, folders and all.
+    looseRoute(label, modPath, {QStringLiteral(".reds")}, routes.looseScriptSubdir,
+               routes.gameFolders, /*keepFolders=*/true, out, claimedRels);
     return out;
 }
 

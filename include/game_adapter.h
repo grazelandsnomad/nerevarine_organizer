@@ -196,6 +196,10 @@ public:
     // root and nothing ever looks at it. Empty = this game has no such rule.
     virtual QString looseArchiveSubdir() const { return {}; }   // .archive, .xl
     virtual QString looseScriptSubdir()  const { return {}; }   // .reds
+    // The game's own top-level folders, for a game with the two rules above:
+    // a file a mod keeps under one of them is already where it belongs and is
+    // never moved (see root_routes.h).
+    virtual QStringList gameFolders() const { return {}; }
 
     // Loose files that belong wherever the game keeps its own file of the
     // same name, which no fixed folder can say. Mafia III reads its .sds

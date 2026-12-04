@@ -496,6 +496,10 @@ public:
     // redscript only reads from r6/scripts.
     QString          looseArchiveSubdir() const override { return QStringLiteral("archive/pc/mod"); }
     QString          looseScriptSubdir()  const override { return QStringLiteral("r6/scripts"); }
+    QStringList      gameFolders() const override
+    {
+        return {"archive", "r6", "red4ext", "mods", "bin", "engine"};
+    }
     bool             pinned() const override { return true; }
 };
 

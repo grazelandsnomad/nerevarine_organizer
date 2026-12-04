@@ -787,7 +787,11 @@ static void testOtherGamesRouteNothing()
 // it sits, that lands at the install root, which is not a load path - the
 // Blade Runner overhaul that reported a clean deploy and changed nothing.
 static const root_routes::Routes kCyberpunk{
-    {}, {}, QStringLiteral("archive/pc/mod"), QStringLiteral("r6/scripts")};
+    {},
+    {},
+    QStringLiteral("archive/pc/mod"),
+    QStringLiteral("r6/scripts"),
+    {"archive", "r6", "red4ext", "mods", "bin", "engine"}};
 
 static void testLooseArchiveIsRoutedToTheModFolder()
 {
@@ -848,6 +852,74 @@ static void testLooseRedscriptAndMixedMods()
     claimed.sort();
     check("only those two files are claimed",
           claimed == QStringList({"Mine.archive", "tweak.reds"}), claimed.join(','));
+}
+
+// What 0.76 got wrong: every .reds, .archive and .xl not sitting exactly in its
+// target folder was gathered into it by name. Script mods keep a folder each
+// under r6/scripts, and most have a Main.reds; plugins bundle scripts beside
+// their dll; a REDmod keeps its archives in its own folder. All of those were
+// pulled out, and same-named files replaced one another with no word of it.
+static void testFilesInTheGamesTreeStayWhereTheyAre()
+{
+    std::cout << "\n[root_routes: a file under the game's own folders is never moved]\n";
+    QTemporaryDir t;
+    const QString mod = t.filePath("mod");
+    touch(mod + "/r6/scripts/ModA/Main.reds");
+    touch(mod + "/r6/scripts/ModA/Sub/Config.reds");
+    touch(mod + "/R6/Scripts/ModB/Main.reds");                    // another spelling
+    touch(mod + "/red4ext/plugins/ArchiveXL/Bundle/Player.reds"); // a plugin's own
+    touch(mod + "/red4ext/plugins/ArchiveXL/Bundle/Base.xl");
+    touch(mod + "/mods/MyRedmod/archives/redmod.archive");
+    touch(mod + "/archive/pc/patch/patch.archive");
+    touch(mod + "/archive/pc/mod/Sub/deeper.archive");
+    touch(mod + "/bin/x64/plugins/cyber_engine_tweaks/mods/Foo/data.archive");
+    QStringList claimed;
+    const auto  src = root_routes::sourcesFor("Tree", mod, kCyberpunk, &claimed);
+    check("nothing is routed and nothing claimed", src.isEmpty() && claimed.isEmpty(),
+          claimed.join(','));
+}
+
+static void testLooseScriptsKeepTheirFolders()
+{
+    std::cout << "\n[root_routes: loose scripts keep their folders under r6/scripts]\n";
+    QTemporaryDir t;
+    const QString mod = t.filePath("mod");
+    touch(mod + "/MyMod/Main.reds");
+    touch(mod + "/MyMod/Sub/Config.reds");
+    touch(mod + "/Other/Main.reds");
+    touch(mod + "/Other/thing.archive");
+    QStringList claimed;
+    const auto  src = root_routes::sourcesFor("Loose", mod, kCyberpunk, &claimed);
+    QStringList got;
+    for (const auto &d : src)
+        got << QDir(mod).relativeFilePath(d.dir) + " -> " + d.destSubdir + " [" +
+                   d.onlyFiles.join(',') + "]";
+    check("each script folder goes under r6/scripts as it is, so the two Main.reds "
+          "stay two files; the archive goes into archive/pc/mod itself",
+          got == QStringList({"Other -> archive/pc/mod [thing.archive]",
+                              "MyMod -> r6/scripts/MyMod [Main.reds]",
+                              "MyMod/Sub -> r6/scripts/MyMod/Sub [Config.reds]",
+                              "Other -> r6/scripts/Other [Main.reds]"}),
+          got.join(" | "));
+    check("all four are claimed", claimed.size() == 4, claimed.join(','));
+
+    // The right path inside a wrapper: sent to it, with what is below kept.
+    QTemporaryDir t2;
+    const QString wrapped = t2.filePath("mod");
+    touch(wrapped + "/Extra/r6/scripts/ModA/Sub/x.reds");
+    const auto src2 = root_routes::sourcesFor("Wrapped", wrapped, kCyberpunk);
+    check("a wrapped r6/scripts tree keeps its shape below r6/scripts",
+          src2.size() == 1 &&
+              src2[0].destSubdir == QStringLiteral("r6/scripts/ModA/Sub") &&
+              src2[0].onlyFiles == QStringList({"x.reds"}),
+          src2.isEmpty() ? QString() : src2[0].destSubdir);
+
+    // A wrapped plugin is not ours to guess at: its script is not gathered.
+    QTemporaryDir t3;
+    const QString plugin = t3.filePath("mod");
+    touch(plugin + "/Extra/red4ext/plugins/X/Scripts/x.reds");
+    check("a script under a wrapped game folder is left where it is",
+          root_routes::sourcesFor("Plugin", plugin, kCyberpunk).isEmpty());
 }
 
 // Mafia III keeps each .sds in a folder of its own under sds_retail/, and many
@@ -1039,6 +1111,8 @@ static void run_root_routes()
     routes_section::testLooseArchiveIsRoutedToTheModFolder();
     routes_section::testAWellPackedArchiveIsLeftAlone();
     routes_section::testLooseRedscriptAndMixedMods();
+    routes_section::testFilesInTheGamesTreeStayWhereTheyAre();
+    routes_section::testLooseScriptsKeepTheirFolders();
     routes_section::testGameHomesByName();
     routes_section::testLooseSdsGoesHome();
     routes_section::testShapedSdsTreesAreLeftAlone();

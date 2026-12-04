@@ -1149,6 +1149,70 @@ void testDeployFlowOverlaysCyberpunkIntoItsInstallFolder()
     QSettings().clear();
 }
 
+// Reported on NexusMods against 0.77: REDscript mods stopped loading once a
+// list had a few of them. Script mods each keep a folder under r6/scripts and
+// most have a Main.reds; the deploy gathered every .reds into r6/scripts by
+// name, so each mod's Main.reds replaced the last one's, and a plugin's
+// bundled scripts left the plugin's folder. Every file has to come out at the
+// path its mod gave it.
+void testDeployFlowKeepsCyberpunkScriptsInTheirFolders()
+{
+    std::cout << "testDeployFlowKeepsCyberpunkScriptsInTheirFolders\n";
+    QSettings().clear();
+    QTemporaryDir tmp;
+    const QString game = tmp.path() + "/steamapps/common/Cyberpunk 2077";
+    const QString mods = tmp.path() + "/mods";
+    writeFile(game + "/bin/x64/Cyberpunk2077.exe", "MZ");
+    writeFile(mods + "/ModA/r6/scripts/ModA/Main.reds", "// A");
+    writeFile(mods + "/ModB/r6/scripts/ModB/Main.reds", "// B");
+    writeFile(mods + "/Plugin/red4ext/plugins/Plugin/Plugin.dll", "MZ");
+    writeFile(mods + "/Plugin/red4ext/plugins/Plugin/Scripts/Main.reds", "// P");
+    writeFile(mods + "/Redmod/mods/Redmod/info.json", "{}");
+    writeFile(mods + "/Redmod/mods/Redmod/archives/redmod.archive", "RDAR");
+
+    FakeShell shell;
+    shell.gameId       = QStringLiteral("cyberpunk2077");
+    shell.modsDirValue = mods;
+    for (const QString &name : {QStringLiteral("ModA"), QStringLiteral("ModB"),
+                                QStringLiteral("Plugin"), QStringLiteral("Redmod")}) {
+        ModEntry e      = ModEntry::named(name);
+        e.modPath       = mods + "/" + name;
+        e.installStatus = 1;
+        e.checked       = true;
+        shell.modelStore.append(e);
+    }
+    Settings::setDataDir(shell.gameId, game);
+
+    const QString manifest = resolveUserStatePath("deploy_manifest_modlist.json");
+    const QString backup   = resolveUserStatePath("deploy_backup_modlist");
+    writeFile(manifest, "{}");
+    const auto read = [](const QString &p) {
+        QFile f(p);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+
+    DeployFlow flow(shell);
+    bool       ran = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; });
+    check("the re-sync ran through to its continuation", ran);
+    check("each mod's Main.reds is in its own folder, with its own text",
+          read(game + "/r6/scripts/ModA/Main.reds") == "// A" &&
+              read(game + "/r6/scripts/ModB/Main.reds") == "// B");
+    check("the plugin's script stays beside the plugin",
+          read(game + "/red4ext/plugins/Plugin/Scripts/Main.reds") == "// P");
+    check("nothing was gathered into r6/scripts itself",
+          QDir(game + "/r6/scripts").entryList(QDir::Files).isEmpty(),
+          QDir(game + "/r6/scripts").entryList(QDir::Files).join(','));
+    check("a REDmod keeps its archive in its own folder",
+          QFileInfo::exists(game + "/mods/Redmod/archives/redmod.archive") &&
+              !QFileInfo::exists(game + "/archive/pc/mod/redmod.archive"));
+
+    QFile::remove(manifest);
+    QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
+    QDir(backup).removeRecursively();
+    QSettings().clear();
+}
+
 // Mafia III: an overlay of the install folder, as Cyberpunk is, with the exe
 // at its root and one rule of its own. The game keeps each .sds in a folder of
 // its own under sds_retail/, and many mods ship just the file; overlaid where
@@ -1837,6 +1901,7 @@ int main(int argc, char **argv)
     testPreLaunchDeployStandsDownUntilInstallStatusIsMeasured();
     testDeployFlowRoutesABareCyberpunkArchive();
     testDeployFlowFindsTheHeroicPrefixForAGogCopy();
+    testDeployFlowKeepsCyberpunkScriptsInTheirFolders();
     testDeployFlowSendsALooseSdsWhereTheGameKeepsIt();
     testDeployFlowOverlaysMafia2FromItsInstallRoot();
     testDeployFlowSendsOldCountryPaksToMods();

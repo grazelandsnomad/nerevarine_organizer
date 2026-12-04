@@ -20,6 +20,9 @@
 // game, so a mod that ships the full archive/pc/mod/ path lands right by
 // itself, but the bare .archive most single-file mods ship would land at the
 // install root, which is not a load path. Those get routed too.
+// Only those: a file already under one of the game's folders stays at its own
+// path. Gathering every .reds into r6/scripts by name alone put two mods'
+// Main.reds on top of each other and emptied plugins' own script folders.
 //
 // Each becomes a DeploySource for the game-root pass (its own manifest, so
 // undeploy takes it back out). Qt Core only; tested off a QTemporaryDir.
@@ -35,10 +38,15 @@ namespace root_routes {
 struct Routes {
     QString pakModsSubdir;          // "" = no pak mods for this game
     QString extenderPluginsSubdir;  // "" = the extender folder stays in Data/
-    // Cyberpunk: a .archive/.xl belongs in archive/pc/mod and a .reds in
-    // r6/scripts, wherever the mod left them. "" = no such rule.
+    // Cyberpunk: a .archive/.xl that has no place in the game's tree belongs
+    // in archive/pc/mod, and such a .reds in r6/scripts. "" = no such rule.
     QString looseArchiveSubdir;
     QString looseScriptSubdir;
+    // The game's own top-level folders. A file a mod keeps under one of them
+    // is where its author meant it: a RED4ext plugin's bundled scripts, a
+    // REDmod's archives, a script in its mod's folder under r6/scripts. Those
+    // are never routed.
+    QStringList gameFolders = {};
 };
 
 // What of `modPath` goes where, relative to the game root.
