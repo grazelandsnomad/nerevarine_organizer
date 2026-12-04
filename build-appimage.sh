@@ -150,12 +150,55 @@ WRAPPER
 chmod +x "$FAKE_BIN/linuxdeploy-plugin-qt-x86_64.AppImage"
 export PATH="$FAKE_BIN:$PATH"
 
+# Qt loads OpenSSL by name when the first HTTPS request is made, so nothing
+# links libssl and linuxdeploy never sees it. libcrypto does get bundled, as a
+# dependency of libproxy's curl, and is in the process from the start. Left
+# like that, Qt picked up the HOST's libssl against OUR libcrypto, and on any
+# distro with a newer OpenSSL than the build machine's that load fails
+# ("version OPENSSL_3.3.0 not found"): every HTTPS request in the AppImage
+# failed, and 0.77 reported each one as "Nexus Premium required". Bundle the
+# pair, so the two always match.
+SSL_LIBS=()
+for so in libssl.so.3 libcrypto.so.3; do
+    so_path="$( (/sbin/ldconfig -p 2>/dev/null || ldconfig -p 2>/dev/null || true) \
+        | awk -v so="$so" '$1 == so && /x86-64/ { print $NF; exit }')"
+    if [[ -n "$so_path" && -f "$so_path" ]]; then
+        SSL_LIBS+=(--library "$so_path")
+        echo "  openssl: $so_path"
+    fi
+done
+
 # Run linuxdeploy without --output so it only populates AppDir
 "$LD_EXTRACTED/AppRun" \
     --appdir "$APPDIR" \
     --plugin qt \
+    "${SSL_LIBS[@]}" \
     --desktop-file "$APPDIR/nerevarine_organizer.desktop" \
     --icon-file    "$APPDIR/nerevarine_organizer.png"
+
+# A release must not ship half of OpenSSL again: every libcrypto in the AppDir
+# needs the libssl of the same version beside it, and the TLS plugin that
+# loads them has to be there.
+step "Checking the bundled TLS stack"
+# Should linuxdeploy have declined one of the pair, put it in by hand.
+for ((i = 1; i < ${#SSL_LIBS[@]}; i += 2)); do
+    so_path="${SSL_LIBS[$i]}"
+    [[ -f "$APPDIR/usr/lib/$(basename "$so_path")" ]] \
+        || cp -L "$so_path" "$APPDIR/usr/lib/"
+done
+[[ -f "$APPDIR/usr/plugins/tls/libqopensslbackend.so" ]] \
+    || { echo "ERROR: Qt's OpenSSL TLS plugin is not in the AppDir."; exit 1; }
+shopt -s nullglob
+for crypto in "$APPDIR"/usr/lib/libcrypto.so.*; do
+    ssl="$APPDIR/usr/lib/libssl.so.${crypto##*libcrypto.so.}"
+    [[ -f "$ssl" ]] || {
+        echo "ERROR: $(basename "$crypto") is bundled without $(basename "$ssl");"
+        echo "       HTTPS would fail on hosts with a different OpenSSL."
+        exit 1
+    }
+    echo "  $(basename "$crypto") + $(basename "$ssl")"
+done
+shopt -u nullglob
 
 # Bundle Noto Color Emoji so the AppImage renders coloured glyphs even on
 # hosts without it installed (Steam Deck, minimal Debian, etc.). main.cpp
