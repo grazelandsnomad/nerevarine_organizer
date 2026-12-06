@@ -1945,16 +1945,26 @@ static void testGameDetectDefaults()
     check("an install of the other edition is not this game",
           !wrongEdition.detected() && wrongEdition.installed());
 
+    // A game played through a separate engine (nv-rs) on a machine without
+    // it: the files found are the vanilla game's, which has its own entry.
+    Result noEngine;
+    noEngine.presence       = Presence::Installed;
+    noEngine.runtimePresent = false;
+    check("an install whose engine is missing is installed but not found",
+          noEngine.installed() && !noEngine.detected());
+    check("the engine is presumed present by default", Result{}.runtimePresent);
+
     // Unknown is the zero value, which is what an absent QSettings key and
     // any older cache entry both deserialise to.
     check("Unknown is the zero value", int(Presence::Unknown) == 0);
 }
 
-// exception today; a second one added without the override would silently
+// nexusDomain() is the id unless Nexus spells the section otherwise - three
+// exceptions today; another added without the override would silently
 // build dead URLs, so assert the rule holds for everyone else.
 static void testNexusDomainDefaultsToId()
 {
-    std::cout << "\n[nexusDomain: id by default, overridden only for Skyrim AE]\n";
+    std::cout << "\n[nexusDomain: id by default, overridden only where Nexus spells it otherwise]\n";
     QStringList overridden, blank;
     for (const GameAdapter *a : GameAdapterRegistry::all()) {
         if (a->nexusDomain().isEmpty()) blank << a->id();
@@ -1962,9 +1972,18 @@ static void testNexusDomainDefaultsToId()
     }
     check("no adapter reports an empty Nexus domain", blank.isEmpty(),
           blank.join(", "));
-    check("exactly one adapter overrides its Nexus domain",
-          overridden == QStringList{QStringLiteral("skyrimanniversaryedition")},
+    // Skyrim AE shares SE's section. Fallout: New Vegas is filed under
+    // `newvegas` while its id was spelled out in full and stays so (settings,
+    // modlist file names and MO2 imports are keyed by it); the nv-rs profile
+    // is the same game under another engine and inherits the section.
+    check("only the known exceptions override their Nexus domain",
+          overridden == QStringList{QStringLiteral("falloutnewvegas"),
+                                    QStringLiteral("falloutnewvegasnvrs"),
+                                    QStringLiteral("skyrimanniversaryedition")},
           overridden.join(", "));
+    const GameAdapter *fnv = GameAdapterRegistry::find(QStringLiteral("falloutnewvegas"));
+    check("Fallout: New Vegas answers to newvegas, the section every link names",
+          fnv && fnv->nexusDomain() == QStringLiteral("newvegas"));
 }
 
 // Dark Souls II: an engine with no plugins at all. It deploys by overlaying

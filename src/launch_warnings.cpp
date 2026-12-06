@@ -22,8 +22,10 @@
 #include <Qt>
 
 #include "forbidden_mods.h"
+#include "game_adapter.h"
 #include "mod_row.h"
 #include "modroles.h"
+#include "nvrs.h"
 #include "pluginparser.h"
 #include "reboot_check.h"
 #include "translator.h"
@@ -61,13 +63,21 @@ bool dirContainsAnyFile(const QString &path)
 
 Result scan(const QList<ModEntry> &rows,
             const ForbiddenModsRegistry *forbidden,
-            const QString &gameId)
+            const QString &gameId,
+            const QStringList &acknowledgedDlls)
 {
     static const QStringList contentExts{
         ".esp", ".esm", ".omwaddon", ".omwscripts"
     };
 
     Result r;
+
+    // nv-rs (nvrs.h) never loads an x86 DLL: a plugin that is not built in
+    // does nothing, and the mod that shipped it is in the game minus the part
+    // that needed it. Said here, before the start, rather than left to the
+    // engine's log.
+    const GameAdapter *adapter = GameAdapterRegistry::find(gameId);
+    const bool nativeEngine = adapter && adapter->isNvRs();
 
     for (const ModEntry &row : rows) {
         if (!row.isMod() || !row.checked) continue;
@@ -110,6 +120,17 @@ Result scan(const QList<ModEntry> &rows,
                                   .arg(name, reason));
                     }
                 }
+            }
+        }
+
+        // DLLs under a native engine (see nativeEngine above).
+        if (nativeEngine && row.installStatus == int(InstallStatus::Installed)
+            && !row.modPath.isEmpty()) {
+            const QStringList dlls = nvrs::dllPayload(row.modPath);
+            if (!dlls.isEmpty() && !nvrs::isAcknowledged(acknowledgedDlls, row.modPath, dlls)) {
+                r.nativeRuntimeDlls
+                    << QString("%1: %2").arg(name, dlls.join(QStringLiteral(", ")));
+                r.nativeRuntimeDllMods.append({row.modPath, dlls});
             }
         }
     }
@@ -183,6 +204,7 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     body += formatSection(T("launch_warn_section_deps"),      warnings.missingDeps);
     body += formatSection(T("launch_warn_section_empty"),     warnings.emptyInstalls);
     body += formatSection(T("launch_warn_section_forbidden"), warnings.forbiddenEnabled);
+    body += formatSection(T("launch_warn_section_nvrs"),      warnings.nativeRuntimeDlls);
     // Last, and closest to the buttons: it is the one that actually stops the
     // game rather than degrading it.
     body += formatSection(T("launch_warn_section_skse"),
@@ -198,6 +220,7 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     const bool onlySkse = warnings.missingDeps.isEmpty()
                        && warnings.emptyInstalls.isEmpty()
                        && warnings.forbiddenEnabled.isEmpty()
+                       && warnings.nativeRuntimeDlls.isEmpty()
                        && !warnings.scriptExtenderStale.isEmpty();
     auto *header = new QLabel(onlySkse
                                   ? T("launch_warn_header_skse")
@@ -242,13 +265,22 @@ Choice showDialog(QWidget *parent, const Result &warnings)
             T("launch_warn_skse_check_updates").arg(warnings.scriptExtenderStale.size()),
             QDialogButtonBox::ActionRole);
     }
+    // The nv-rs rows are facts about the engine, not faults to fix, so the
+    // user can file them as known: this launches and records every DLL row
+    // shown, and they stay quiet until that mod's DLLs change.
+    QPushButton *ackBtn = nullptr;
+    if (!warnings.nativeRuntimeDlls.isEmpty())
+        ackBtn = btns->addButton(T("launch_warn_nvrs_ack"), QDialogButtonBox::ActionRole);
     auto *launchBtn = btns->addButton(T("launch_warn_launch_anyway"),
                                        QDialogButtonBox::DestructiveRole);
     btns->addButton(QDialogButtonBox::Cancel);
-    bool wantsCheck = false;
+    bool wantsCheck = false, wantsAck = false;
     if (checkBtn)
         QObject::connect(checkBtn, &QPushButton::clicked, &dlg,
                          [&wantsCheck, &dlg]() { wantsCheck = true; dlg.reject(); });
+    if (ackBtn)
+        QObject::connect(ackBtn, &QPushButton::clicked, &dlg,
+                         [&wantsAck, &dlg]() { wantsAck = true; dlg.accept(); });
     QObject::connect(launchBtn, &QPushButton::clicked, &dlg, &QDialog::accept);
     QObject::connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     v->addWidget(btns);
@@ -256,7 +288,7 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     const bool proceed = (dlg.exec() == QDialog::Accepted);
     // Suppressing only counts when the user chose to go ahead: ticking the box
     // and then cancelling is not a request to be told nothing next time.
-    return Choice{proceed, proceed && suppress->isChecked(), wantsCheck};
+    return Choice{proceed, proceed && suppress->isChecked(), wantsCheck, proceed && wantsAck};
 }
 
 bool refuseIfRebootPending(QWidget *parent)

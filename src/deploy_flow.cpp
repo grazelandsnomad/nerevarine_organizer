@@ -25,6 +25,7 @@
 #include "bethesda_custom_ini.h"
 #include "kcd_mods.h"
 #include "opengothic.h"
+#include "nvrs.h"
 #include "heroic_launch.h"
 #include "store_scan.h"
 #include <functional>
@@ -640,6 +641,15 @@ static QString resolveBethesdaIniDir(const QString &id,
                                      const GameAdapter *adapter,
                                      const QString &dataDir)
 {
+    // A native engine with Documents of its own (nv-rs's manager profile): the
+    // ini it reads is there, not in any prefix, and the prefix-ownership check
+    // below would only ever throw a remembered path there away. A choice of
+    // the user's own still wins while it exists.
+    if (adapter && !adapter->nativeIniDir().isEmpty()) {
+        const QString own = Settings::iniDir(id);
+        return (!own.isEmpty() && QDir(own).exists()) ? own : adapter->nativeIniDir();
+    }
+
     const QString override = Settings::iniDir(id);
     if (!override.isEmpty() && !prefixPathStillBelongs(override, dataDir)) {
         qCInfo(logging::lcLaunch).noquote()
@@ -2484,6 +2494,62 @@ bool DeployFlow::launchProgram(QString &storedPath,
     return true;
 }
 
+// Start for the nv-rs profile (nvrs.h). The program is remembered, found in
+// the usual places or asked for; what runs is `play.sh --mod-manager`, which
+// plays the install this profile deployed into and reads the Plugins.txt it
+// wrote into the prefix. Watched, not detached: play.sh stays in the
+// foreground until the game quits, so this is the second launch in the app
+// (after OpenMW's) that really sees the game end and can release the button
+// itself.
+bool DeployFlow::launchNvRs(const QString &id)
+{
+    QString chosen = nvrs::findProgram(Settings::nvrsPath(id));
+    if (chosen.isEmpty()) {
+        chosen = QFileDialog::getOpenFileName(m_shell.dialogParent(), T("nvrs_locate"),
+                                              QDir::homePath());
+        if (chosen.isEmpty()) return false;
+    }
+    const nvrs::Command cmd = nvrs::commandFor(chosen);
+    if (!cmd.valid()) {
+        ui::warn(m_shell.dialogParent(), T("launch_error_title"),
+                 T("nvrs_not_runnable").arg(chosen));
+        Settings::setNvrsPath(id, QString());   // ask again next time, not for this
+        return false;
+    }
+    Settings::setNvrsPath(id, chosen);
+    qCInfo(logging::lcLaunch).nospace()
+        << "launch game: nv-rs " << cmd.program << " " << cmd.args.join(QLatin1Char(' '))
+        << " in " << cmd.workingDir;
+
+    auto *proc = new QProcess(this);
+    // The same scrub applyEnv does, with the engine's variables on top.
+    QProcessEnvironment env = subprocess::childEnvironment();
+    for (const auto &kv : cmd.env) env.insert(kv.first, kv.second);
+    proc->setProcessEnvironment(env);
+    proc->setWorkingDirectory(cmd.workingDir);
+    // play.sh talks on stdout: where it found the game, which plugin list it
+    // read, each DLL it cannot load. Let it through rather than buffer it.
+    proc->setProcessChannelMode(QProcess::ForwardedChannels);
+    connect(proc, &QProcess::finished, this,
+            [this, proc](int code, QProcess::ExitStatus) {
+        proc->deleteLater();
+        qCInfo(logging::lcLaunch) << "launch game: nv-rs quit with" << code;
+        emit launchFinished();
+        if (code != 0)
+            ui::warn(m_shell.dialogParent(), T("launch_error_title"),
+                     T("nvrs_exit_error").arg(code).arg(nvrs::ownDir() + QStringLiteral("/logs")));
+    });
+    proc->start(cmd.program, cmd.args);
+    if (!proc->waitForStarted(3000)) {
+        proc->deleteLater();
+        ui::warn(m_shell.dialogParent(), T("launch_error_title"),
+                 T("launch_error_body").arg(cmd.program));
+        return false;
+    }
+    emit launchMonitored();
+    return true;
+}
+
 const game_runtime::Probe &DeployFlow::gameRuntimeProbe()
 {
     const QString id = m_shell.currentGameId();
@@ -2661,9 +2727,10 @@ bool DeployFlow::confirmLaunchIfWarnings()
 {
     if (m_suppressLaunchSanityCheck) return true;
 
-    const QString gameId = m_shell.currentGameId();
+    const QString     gameId       = m_shell.currentGameId();
+    const QStringList acknowledged = Settings::acknowledgedDlls(gameId);
     auto warnings = launch_warnings::scan(m_shell.model().all(),
-                                          m_shell.forbidden(), gameId);
+                                          m_shell.forbidden(), gameId, acknowledged);
 
     // Script-extender plugins against the installed game.
     launch_warnings::addScriptExtender(
@@ -2673,6 +2740,14 @@ bool DeployFlow::confirmLaunchIfWarnings()
 
     const auto choice = launch_warnings::showDialog(m_shell.dialogParent(), warnings);
     if (choice.suppress) m_suppressLaunchSanityCheck = true;
+    // "Don't warn about these DLLs again": each listed mod, with its DLLs as
+    // they are now - a DLL added later is news again (nvrs.h).
+    if (choice.ackDlls) {
+        QStringList entries = acknowledged;
+        for (const auto &[path, dlls] : std::as_const(warnings.nativeRuntimeDllMods))
+            entries = nvrs::acknowledge(entries, path, dlls);
+        Settings::setAcknowledgedDlls(gameId, nvrs::pruneAcknowledged(entries));
+    }
     // Not a launch, and not a plain cancel either: the user asked whether the
     // mods holding the game back have newer builds. Answering that is the
     // point of the button, so it runs and the launch does not.
@@ -3546,6 +3621,17 @@ void DeployFlow::launchGameNow(const QString &id)
             ui::warn(m_shell.dialogParent(), T("launch_error_title"), T("launch_error_body").arg(engine));
         else
             handedOff = true;
+        return;
+    }
+
+    // -- 0b. nv-rs - the engine again, not a storefront launch -----------
+    //
+    // play.sh --mod-manager plays the install this profile deployed into and
+    // reads the Plugins.txt it wrote into the prefix. Steam would run the
+    // 2010 Windows binary under Proton instead, which is the vanilla
+    // profile's job, not this one's.
+    if (adapter && adapter->isNvRs()) {
+        if (launchNvRs(id)) handedOff = true;
         return;
     }
 

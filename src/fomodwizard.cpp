@@ -6,6 +6,7 @@
 #include "mod_aliases.h"
 #include "mod_match.h"
 #include "fomod_path.h"
+#include "install_layout.h"
 #include "translator.h"
 
 #include <QAbstractButton>
@@ -35,6 +36,51 @@
 #include <QXmlStreamReader>
 
 #include <functional>
+
+QString FomodWizard::findScriptedFomodRoot(const QString &archiveRoot)
+{
+    // A drivable installer is not this: ask that question first, and once.
+    if (hasFomod(archiveRoot)) return {};
+
+    static const QStringList kScriptNames{QStringLiteral("script.cs"),
+                                          QStringLiteral("script.vb")};
+    constexpr int kMaxDirs = 8192;   // the runaway guard findFomodRoot uses
+    QStringList queue{archiveRoot};
+    int visited = 0;
+    while (!queue.isEmpty() && visited < kMaxDirs) {
+        ++visited;
+        const QString dir = queue.takeFirst();
+        QDir d(dir);
+        for (const QString &sub : d.entryList(QDir::Dirs | QDir::NoDotAndDotDot
+                                              | QDir::NoSymLinks)) {
+            const QString path = d.filePath(sub);
+            if (sub.compare(QStringLiteral("fomod"), Qt::CaseInsensitive) == 0) {
+                const QStringList files = QDir(path).entryList(QDir::Files);
+                for (const QString &f : files) {
+                    if (kScriptNames.contains(f, Qt::CaseInsensitive)
+                        || f.endsWith(QStringLiteral(".csproj"), Qt::CaseInsensitive))
+                        return dir;
+                }
+            }
+            queue.append(path);
+        }
+    }
+    return {};
+}
+
+QStringList FomodWizard::scriptedFomodOptions(const QString &root)
+{
+    QStringList out;
+    QDir d(root);
+    for (const QString &sub : d.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        if (sub.compare(QStringLiteral("fomod"), Qt::CaseInsensitive) == 0) continue;
+        // The installer's own artwork, not an option (FCO 3.0 ships one).
+        if (sub.compare(QStringLiteral("images"), Qt::CaseInsensitive) == 0) continue;
+        if (install_layout::isDataRootName(sub)) continue;
+        out << sub;
+    }
+    return out;
+}
 
 QString FomodWizard::findModuleConfig(const QString &archiveRoot)
 {

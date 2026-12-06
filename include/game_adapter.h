@@ -127,6 +127,14 @@ public:
     // opengothic.h - none of which any other engine has an equivalent of.
     virtual bool isOpenGothic() const { return false; }
 
+    // True iff this game is played through nv-rs (Fallout: New Vegas today):
+    // the game's own program translated into Rust and run natively. Same
+    // sense as isOpenGothic(). The deploy is the vanilla game's; the engine
+    // launch, the seeded forbidden list and the DLL warnings in nvrs.h are
+    // not - nv-rs never loads an x86 DLL, so the script extender and its
+    // plugins are either built in or cannot run.
+    virtual bool isNvRs() const { return false; }
+
     // True iff this is one of Warhorse's Kingdom Come: Deliverance games.
     // Their engine reads mods from Mods/ in the install folder, one folder
     // per mod (Mods/<id>/mod.manifest, Mods/<id>/Data/*.pak), and loads them
@@ -233,6 +241,14 @@ public:
     virtual QString localAppDataName() const { return {}; }
     virtual QString myGamesName()      const { return {}; }
 
+    // A native engine's own Documents/My Games folder, when the engine that
+    // plays this profile keeps one outside any prefix (nv-rs's --mod-manager
+    // profile). Non-empty replaces the prefix probe for the engine ini: the
+    // archive list has to be written where the engine reads it, and the
+    // prefix-ownership check that guards a remembered ini dir would only
+    // ever throw such a path away. Empty: the ini is in the prefix, as usual.
+    virtual QString nativeIniDir() const { return {}; }
+
     // How this engine has to be told to load the content we deployed, and in
     // which ini. Getting this wrong is invisible: the mods land in Data/, the
     // plugin list is right, and nothing happens in game.
@@ -304,6 +320,13 @@ public:
     // invalid version means the exe could not be read, and that must answer
     // true: a game is never hidden because a file would not open.
     virtual bool editionMatchesRuntime(const pe_info::Version &) const { return true; }
+
+    // Is the program this profile plays through installed? True for a game
+    // that is its own program. False only for a separate engine (nv-rs) on a
+    // machine without it - then the install the sweep found is the vanilla
+    // game's, which has an entry of its own, and this one is not "found here".
+    // Never hides a game the user has added.
+    virtual bool runtimePresent() const { return true; }
 
     // Eligible for the first-run chooser. True for OpenMW + a small
     // curated list; grows as install/launch paths get tested.

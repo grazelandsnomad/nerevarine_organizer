@@ -110,6 +110,10 @@ public:
     void triageOpenMWLog() override;
     void reportResult(const QString &title, const QString &body, bool warning) override;
 
+signals:
+    // The installed-games sweep landed: m_gameDetect holds the new answer.
+    void gameDetectUpdated();
+
 public slots:
     void handleNxmUrl(const QString &url);
     // Drag-drop entry point for archives. Public so the nested QListWidget
@@ -887,13 +891,13 @@ private:
 
     // Game profile management
     void updateGameButton();
-    // Kick off the installed-game sweep on a worker and repaint the game
-    // menu when it lands. Never blocks: the menu paints from m_gameDetect
-    // (last run's answer, loaded from QSettings) until then.
-    void startGameDetectSweep();
-    // Menu action behind "Rescan for installed games".
-    void onRescanGames();
-    // Both of the above; `announce` adds the status messages.
+    // The Manage games dialog: the dropdown's games (reorder, remove) and the
+    // supported games still to add, marked with what the sweep found. The one
+    // place a game profile is made or forgotten. mainwindow_games.cpp.
+    void onManageGames();
+    // The installed-games sweep, on a worker; the dialog runs it when it opens
+    // (once a session) and on Rescan, and repaints from m_gameDetect when it
+    // lands (gameDetectUpdated). `announce` adds the status messages.
     void runGameDetectSweep(bool announce);
     // Repaint m_profileBtn text + menu from the registry after a
     // switch/add/rename/delete.
@@ -1096,12 +1100,16 @@ private:
     // Game profiles - owned by GameProfileRegistry.
     GameProfileRegistry   *m_profiles = nullptr;
     QToolButton           *m_gameBtn                = nullptr;
+    // A game-menu rebuild asked for while the popup was open, to run once it
+    // closes (updateGameButton).
+    bool                   m_gameMenuRebuildPending = false;
     // What the last sweep found, keyed by game id. Seeded from QSettings at
     // startup so the first menu is not empty, then replaced when the worker
     // finishes. A game with no entry reads as Presence::Unknown, which the
     // menu shows rather than hides.
     QHash<QString, game_detect::Result> m_gameDetect;
     bool                   m_gameDetectRunning      = false;
+    bool                   m_gameDetectSwept        = false;   // once a session
     // Modlist profile picker, next to the game button; menu of "Switch to
     // <name>", "New profile...", "Manage profiles...".
     QToolButton           *m_profileBtn             = nullptr;

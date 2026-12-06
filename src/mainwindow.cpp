@@ -297,9 +297,9 @@ MainWindow::MainWindow(QWidget *parent)
 
     m_profiles = new GameProfileRegistry(this);
     m_profiles->load();
-    // Last sweep's answer, so the very first game menu is already sorted into
-    // detected and not. Reading it is QSettings only - the sweep that refreshes
-    // it runs on a worker once the window is up (startGameDetectSweep).
+    // The last sweep's answer: the Manage games dialog opens with it and the
+    // dropdown labels the Skyrim editions from it. Reading it is QSettings only;
+    // the sweep that refreshes it runs on a worker when that dialog opens.
     m_gameDetect = game_detect::loadCache();
     applyCurrentProfileToMirrors();
 
@@ -670,9 +670,6 @@ MainWindow::MainWindow(QWidget *parent)
     // First-run welcome, then the desktop-shortcut and missing-tools prompts
     // in sequence. Deferred so the window paints before the modal grabs focus.
     QTimer::singleShot(300, this, &MainWindow::maybeShowFirstRunWizard);
-    // Refresh which games are installed. Deferred, and then off-thread, so it
-    // competes with neither the first paint nor the startup reads.
-    QTimer::singleShot(1200, this, &MainWindow::startGameDetectSweep);
 
     // Animation timer for "installing" spinner (120 ms ≈ 8 fps)
     m_animTimer = new QTimer(this);

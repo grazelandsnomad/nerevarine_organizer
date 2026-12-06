@@ -18,6 +18,7 @@
 #include <QSet>
 #include <QStandardPaths>
 
+#include <algorithm>
 #include <utility>   // std::as_const
 #include <QString>
 #include <QStringList>
@@ -248,6 +249,52 @@ void GameProfileRegistry::setCurrentIndex(int idx)
     if (idx < 0 || idx >= m_games.size() || idx == m_currentIdx) return;
     m_currentIdx = idx;
     Settings::setCurrentGameId(m_games[idx].id);
+}
+
+// The user's order for the dropdown. `ids` has to be the games as they are,
+// every one once, in the new order - anything else (a stale list, a drop
+// caught half way through its remove-and-insert) changes nothing and says so.
+// The current game stays current whatever its new index.
+bool GameProfileRegistry::reorder(const QStringList &ids)
+{
+    if (ids.size() != m_games.size()) return false;
+    QList<GameProfile> next;
+    next.reserve(ids.size());
+    QSet<QString> seen;
+    for (const QString &id : ids) {
+        if (seen.contains(id)) return false;
+        seen.insert(id);
+        const auto it = std::find_if(m_games.cbegin(), m_games.cend(),
+                                     [&id](const GameProfile &g) { return g.id == id; });
+        if (it == m_games.cend()) return false;
+        next.append(*it);
+    }
+    bool changed = false;
+    for (int i = 0; i < next.size() && !changed; ++i)
+        changed = next[i].id != m_games[i].id;
+    if (!changed) return false;
+
+    const QString currentId = m_games[m_currentIdx].id;
+    m_games = next;
+    for (int i = 0; i < m_games.size(); ++i)
+        if (m_games[i].id == currentId) { m_currentIdx = i; break; }
+    save();
+    return true;
+}
+
+// Forget a game: its entry in the dropdown, nothing on disk. The modlist,
+// load-order and forbidden files stay where they are and the per-game settings
+// keep their values, so adding it back finds everything as it was. Refuses the
+// current game (the list on screen is that game's: the caller switches away
+// first) and the last one (the registry is never empty).
+bool GameProfileRegistry::removeGame(int idx)
+{
+    if (idx < 0 || idx >= m_games.size()) return false;
+    if (idx == m_currentIdx || m_games.size() <= 1) return false;
+    m_games.removeAt(idx);
+    if (idx < m_currentIdx) --m_currentIdx;
+    save();
+    return true;
 }
 
 void GameProfileRegistry::setActiveModlistIndex(int idx)

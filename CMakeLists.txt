@@ -104,6 +104,7 @@ set(CORE_SOURCES
     src/mainwindow_config.cpp
     src/mainwindow_list.cpp
     src/mainwindow_setup.cpp
+    src/mainwindow_games.cpp
     src/separatordialog.cpp
     src/modlistdelegate.cpp
     src/row_caption.cpp
@@ -158,6 +159,9 @@ set(CORE_SOURCES
     src/openmwconfigwriter.cpp
     src/openmw_paths.cpp
     src/opengothic.cpp
+    src/nvrs.cpp
+    src/fomod_fomm.cpp
+    src/fommwizard.cpp
     src/kcd_mods.cpp
     src/store_scan.cpp
     src/download_watch.cpp
@@ -311,6 +315,7 @@ set(CORE_SOURCES
     include/modlistdelegate.h
     include/row_caption.h
     include/fomodwizard.h
+    include/fommwizard.h
     include/fomod_install.h
     include/fomod_plan.h
     include/fomod_conditions.h

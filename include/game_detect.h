@@ -72,10 +72,18 @@ struct Result {
     // The profile already has mods in it. Keeps a game the user has modded
     // visible even when the install has moved or gone.
     bool             hasMods        = false;
+    // The engine this profile plays through is installed
+    // (GameAdapter::runtimePresent). False only for a game that runs through a
+    // separate program - nv-rs - on a machine without it: the install found is
+    // the vanilla game's, which has an entry of its own.
+    bool             runtimePresent = true;
 
     bool installed() const { return presence == Presence::Installed; }
-    // What the menu asks: may this game sit in the detected section?
-    bool detected()  const { return presence != Presence::Missing && editionMatches; }
+    // What the Manage games dialog asks: may this game be marked as found here?
+    bool detected()  const
+    {
+        return presence != Presence::Missing && editionMatches && runtimePresent;
+    }
 };
 
 // Everything the store layer knows, read once and shared by every game.

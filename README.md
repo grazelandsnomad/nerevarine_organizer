@@ -90,6 +90,9 @@ requires a glibc newer than 2.41, but the container is the real fix.
 
 - [LOOT](https://loot.github.io/) for plugin load-order sorting. Invoked
   on-demand from the toolbar; if missing, the sort step is skipped.
+- [nv-rs](https://github.com/slaterain/nv-rs) to play Fallout: New Vegas
+  natively. The **Fallout: New Vegas (nv-rs)** profile deploys like the
+  vanilla one and starts `play.sh --mod-manager`; point Start at play.sh once.
 - `unrar` for `.rar` extraction (preferred over 7z). `unzip` for `.zip`.
 - A **LibreTranslate-compatible server** if you would rather not use Google's
   free endpoint for machine translation (Settings -> Machine translation

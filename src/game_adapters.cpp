@@ -4,6 +4,7 @@
 // so each class only overrides what differs.
 
 #include "game_adapter.h"
+#include "nvrs.h"
 
 #include <algorithm>
 #include <memory>
@@ -400,6 +401,11 @@ public:
     }; }
     QStringList lutrisTokens() const override { return {"fallout", "new", "vegas"}; }
     QString lootSlug()         const override { return QStringLiteral("FalloutNV"); }
+    // Nexus files the game under newvegas - every mod page and nxm:// link
+    // says so - not under this id. The id stays as it is: settings, modlist
+    // file names and MO2 imports are keyed by it, and findByNexusDomain still
+    // answers to it first.
+    QString nexusDomain()      const override { return QStringLiteral("newvegas"); }
     bool    pinned()           const override { return true; }
     LoadOrderStyle loadOrderStyle() const override { return LoadOrderStyle::TimestampPluginsTxt; }
     QString dataSubdir()       const override { return QStringLiteral("Data"); }
@@ -411,6 +417,29 @@ public:
                  kFalloutNVVanillaBsas, /*createIfMissing=*/false };
     }
     QStringList scriptExtenderLoaders() const override { return {QStringLiteral("nvse_loader.exe")}; }
+};
+
+// Fallout: New Vegas played through nv-rs (github.com/slaterain/nv-rs): the
+// game's own program translated into Rust, a native Linux binary pointed at
+// the same install. One adapter over the same Steam app, folder and
+// FalloutNV.exe as FalloutNVAdapter, so everything about where the game is,
+// and the whole deploy - links into Data/, Plugins.txt in the Proton prefix,
+// the archive list - comes from the parent: nv-rs's --mod-manager reads a mod
+// manager's game from exactly those places (nvrs.h). What differs is what runs
+// the result: Start runs play.sh --mod-manager, there is no Windows launcher
+// to offer, no nvse_loader.exe to prefer (the script extender is built in),
+// and the engine's Fallout.ini is in nv-rs's own folder rather than the prefix.
+class FalloutNVRsAdapter : public FalloutNVAdapter {
+public:
+    QString id()          const override { return nvrs::gameId(); }
+    QString displayName() const override { return QStringLiteral("Fallout: New Vegas (nv-rs)"); }
+    bool    isNvRs()      const override { return true; }
+    bool    hasLauncher() const override { return false; }
+    QStringList scriptExtenderLoaders() const override { return {}; }
+    QString nativeIniDir() const override { return nvrs::managerIniDir(); }
+    // "Found on this machine" only where the engine is: the game files alone
+    // are vanilla Fallout: New Vegas's, which has an entry of its own.
+    bool    runtimePresent() const override { return nvrs::installed(); }
 };
 
 // GOG-only Fallout 4 release with the London mod pre-applied. Empty
@@ -1075,6 +1104,7 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         // menu in this order.
         out->push_back(std::make_unique<MorrowindAdapter>());
         out->push_back(std::make_unique<FalloutNVAdapter>());
+        out->push_back(std::make_unique<FalloutNVRsAdapter>());
         out->push_back(std::make_unique<SkyrimSpecialEditionAdapter>());
         out->push_back(std::make_unique<SkyrimAnniversaryEditionAdapter>());
         out->push_back(std::make_unique<SkyrimAdapter>());

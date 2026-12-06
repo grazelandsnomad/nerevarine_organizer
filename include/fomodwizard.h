@@ -85,6 +85,25 @@ public:
     // True when archiveRoot has fomod/ModuleConfig.xml (case-insensitive).
     static bool hasFomod(const QString &archiveRoot);
 
+    // A `fomod/` folder with no ModuleConfig.xml, holding a compiled C#
+    // installer instead (`script.cs`, `script.vb`, a `.csproj`): Nexus Mod
+    // Manager's old SCRIPTED installer. Nothing here can run one, and no mod
+    // manager on Linux can. The mod then installs exactly as it came, with
+    // its options still in their own folders - which looks like a working
+    // install and loads almost nothing (Fallout Character Overhaul 3.0 is the
+    // case this was written for: `Main/` holds the whole overhaul, so the game
+    // reads `Data/Main/textures` and finds nothing).
+    //
+    // Returns the mod root that `fomod/` sits in, empty when there is none.
+    // Never both with hasFomod(): a ModuleConfig.xml anywhere means the wizard
+    // drives it and this answers empty.
+    static QString findScriptedFomodRoot(const QString &archiveRoot);
+
+    // What such an installer would have offered: the subfolders at `root` that
+    // are not content folders (install_layout::isDataRootName) - the options
+    // the user now has to lay out by hand. Names only, sorted.
+    static QStringList scriptedFomodOptions(const QString &root);
+
     // How big to show an option's image in the full-size window: fit it into
     // `available`, but never enlarge it past `maxUpscale`.
     //

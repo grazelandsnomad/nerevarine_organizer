@@ -76,6 +76,15 @@ public:
     // No-op for out-of-range or unchanged index.
     void setCurrentIndex(int idx);
 
+    // The dropdown's order. `ids` must be every game once, in the new order;
+    // otherwise nothing changes. The current game stays current. Persists.
+    // True when the order changed.
+    bool reorder(const QStringList &ids);
+
+    // Forget a game: out of the list, nothing on disk. Refuses the current
+    // game (switch away first) and the last one. Persists. True on success.
+    bool removeGame(int idx);
+
     QList<GameProfile>&       games()       { return m_games; }
     const QList<GameProfile>& games() const { return m_games; }
 

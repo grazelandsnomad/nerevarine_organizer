@@ -54,7 +54,6 @@ constexpr auto kWizardCompleted     = "wizard/completed";
 constexpr auto kSkipDesktopCheck    = "shortcuts/skipDesktopCheck";
 constexpr auto kRegisterNxmHandler  = "nxm/register_handler";
 constexpr auto kExtractorCheckSkip  = "tools/skip_extractor_check";
-constexpr auto kShowAllGames        = "ui/showAllGames";
 constexpr auto kNexusApiKey         = "nexus/apikey";
 
 // Old keys, migrated out of QSettings on first launch.
@@ -163,6 +162,27 @@ QString Settings::openmwLauncherPath(const QString &gameId)
 void Settings::setOpenmwLauncherPath(const QString &gameId, const QString &path)
 {
     QSettings().setValue(gameKey(gameId, "openmw_launcher_path"), path);
+}
+
+QString Settings::nvrsPath(const QString &gameId)
+{
+    return QSettings().value(gameKey(gameId, "nvrs_path")).toString();
+}
+
+void Settings::setNvrsPath(const QString &gameId, const QString &path)
+{
+    QSettings().setValue(gameKey(gameId, "nvrs_path"), path);
+}
+
+QStringList Settings::acknowledgedDlls(const QString &gameId)
+{
+    return QSettings().value(gameKey(gameId, "nvrs_dlls_acknowledged")).toStringList();
+}
+
+void Settings::setAcknowledgedDlls(const QString &gameId, const QStringList &entries)
+{
+    if (entries.isEmpty()) QSettings().remove(gameKey(gameId, "nvrs_dlls_acknowledged"));
+    else QSettings().setValue(gameKey(gameId, "nvrs_dlls_acknowledged"), entries);
 }
 
 QString Settings::gameExePath(const QString &gameId)
@@ -695,16 +715,6 @@ bool Settings::registerNxmHandler()
 void Settings::setRegisterNxmHandler(bool on)
 {
     QSettings().setValue(kRegisterNxmHandler, on);
-}
-
-bool Settings::showAllGames()
-{
-    return QSettings().value(kShowAllGames, false).toBool();
-}
-
-void Settings::setShowAllGames(bool show)
-{
-    QSettings().setValue(kShowAllGames, show);
 }
 
 void Settings::setSkipDesktopCheck(bool skip)

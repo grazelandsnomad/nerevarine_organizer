@@ -901,6 +901,88 @@ static void mp_testGameDetectCacheRoundTrip()
     check("a game with no entry at all is Unknown",
           out.value("morrowind").presence == game_detect::Presence::Unknown);
     check("and Unknown is shown, not hidden", out.value("morrowind").detected());
+
+    // A game played through a separate engine that is not here (nv-rs): the
+    // install is the vanilla game's, so it is installed but not "found".
+    game_detect::Result noEngine;
+    noEngine.presence       = game_detect::Presence::Installed;
+    noEngine.runtimePresent = false;
+    QHash<QString, game_detect::Result> in2;
+    in2.insert("falloutnewvegasnvrs", noEngine);
+    game_detect::saveCache(in2);
+    const auto out2 = game_detect::loadCache();
+    check("a missing engine survives the cache",
+          !out2.value("falloutnewvegasnvrs").runtimePresent);
+    check("and is installed but not found",
+          out2.value("falloutnewvegasnvrs").installed()
+              && !out2.value("falloutnewvegasnvrs").detected());
+    check("an older entry without the key reads as present",
+          out2.value("starfield").runtimePresent);
+}
+
+// The dropdown's order and membership are the registry's: reorder() and
+// removeGame() are what the Manage games dialog calls.
+static void mp_testReorderAndRemoveGames()
+{
+    std::cout << "\n[reorder / removeGame: the dropdown's list, persisted]\n";
+    mp_clearHarness();
+
+    GameProfileRegistry reg;
+    reg.load();   // morrowind alone
+    for (const char *id : {"oblivion", "starfield"}) {
+        GameProfile gp;
+        gp.id          = QString::fromLatin1(id);
+        gp.displayName = QString::fromLatin1(id);
+        gp.modsDir     = mp_stateRoot() + "/" + gp.id;
+        ModlistProfile def;
+        def.name            = "Default";
+        def.modsDir         = gp.modsDir;
+        def.modlistFilename = "modlist_" + gp.id + "__Default.txt";
+        def.loadOrderFilename = "loadorder_" + gp.id + "__Default.txt";
+        gp.modlistProfiles.append(def);
+        reg.games().append(gp);
+    }
+    reg.save();
+    reg.setCurrentIndex(2);   // starfield
+    check("three games, starfield current",
+          reg.size() == 3 && reg.current().id == "starfield");
+
+    check("a list that is not the same games changes nothing",
+          !reg.reorder({"starfield", "morrowind"})
+              && !reg.reorder({"starfield", "morrowind", "morrowind"})
+              && !reg.reorder({"starfield", "morrowind", "skyrim"})
+              && reg.games()[0].id == "morrowind");
+    check("the same order is not a change",
+          !reg.reorder({"morrowind", "oblivion", "starfield"}));
+    check("a new order is taken", reg.reorder({"starfield", "morrowind", "oblivion"}));
+    check("and the current game is still current, at its new index",
+          reg.current().id == "starfield" && reg.currentIndex() == 0,
+          reg.current().id);
+
+    GameProfileRegistry again;
+    again.load();
+    QStringList ids;
+    for (const GameProfile &gp : again.games()) ids << gp.id;
+    check("the order survives a reload",
+          ids == QStringList{"starfield", "morrowind", "oblivion"}, ids.join(", "));
+    check("so does the current game", again.current().id == "starfield");
+
+    check("the current game cannot be removed", !again.removeGame(0));
+    check("nor an index off the end", !again.removeGame(3) && !again.removeGame(-1));
+    check("another game can", again.removeGame(1) && again.size() == 2);
+    check("and the current one is still current", again.current().id == "starfield");
+    // Removing the game BEFORE the current one shifts its index down.
+    check("reorder for the next case", again.reorder({"oblivion", "starfield"}));
+    check("removing a game ahead of the current one keeps it current",
+          again.removeGame(0) && again.current().id == "starfield"
+              && again.currentIndex() == 0);
+    check("the last game cannot be removed", !again.removeGame(0) && again.size() == 1);
+
+    GameProfileRegistry third;
+    third.load();
+    check("the removals persisted", third.size() == 1 && third.current().id == "starfield");
+    check("the forgotten game's settings keep their values, for an add-back",
+          Settings::modsDirFor("oblivion") == mp_stateRoot() + "/oblivion");
 }
 
 static void mp_testRenameCarriesTranslationLanguage()
@@ -950,6 +1032,7 @@ static void run_modlist_profiles()
     mp_testGameDetectPrefersRecordedPath();
     mp_testGameDetectSplitsSkyrimEditions();
     mp_testGameDetectCacheRoundTrip();
+    mp_testReorderAndRemoveGames();
 }
 
 int main(int argc, char **argv)

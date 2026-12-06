@@ -21,6 +21,7 @@
 #include <QCheckBox>
 #include <QScrollArea>
 #include "fomodwizard.h"
+#include "fomod_fomm.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -3098,6 +3099,424 @@ static void wizardui_testFrameworkGroup()
 
 // The arithmetic behind the full-size window, pinned against fixed numbers -
 // it cannot be pinned against whatever monitor runs the tests.
+static void run_fomod_scripted_installer()
+{
+    std::cout << "\n[a scripted (C#) FOMOD: not drivable, and its options named]\n";
+    QTemporaryDir dir;
+
+    // Fallout Character Overhaul 3.0's shape: a fomod/ with a C# installer and
+    // no ModuleConfig.xml, the whole overhaul in Main/, options beside it.
+    const QString root = dir.filePath("Fallout Character Overhaul");
+    writeFile(root + "/fomod/script.cs", "class Script {}");
+    writeFile(root + "/fomod/Test.csproj", "<Project/>");
+    writeFile(root + "/FCOMaster.esm", "x");
+    writeFile(root + "/Main/textures/a.dds", "x");
+    writeFile(root + "/Hair Textures/textures/b.dds", "x");
+    writeFile(root + "/TeethClean/textures/c.dds", "x");
+    writeFile(root + "/textures/d.dds", "x");           // a real content folder
+    writeFile(root + "/images/background.jpg", "x");    // the installer's artwork
+
+    check("the wizard cannot drive it", !FomodWizard::hasFomod(root));
+    check("but it is recognised as a scripted installer",
+          FomodWizard::findScriptedFomodRoot(root) == root,
+          FomodWizard::findScriptedFomodRoot(root));
+    const QStringList opts = FomodWizard::scriptedFomodOptions(root);
+    check("its options are named; content folders and artwork are not",
+          opts == QStringList({"Hair Textures", "Main", "TeethClean"}),
+          opts.join(", "));
+
+    // A ModuleConfig.xml means the wizard drives it, whatever else fomod/ holds:
+    // the two answers are never both yes.
+    const QString drivable = dir.filePath("Normal Mod");
+    writeFile(drivable + "/fomod/ModuleConfig.xml", "<config/>");
+    writeFile(drivable + "/fomod/script.cs", "class Script {}");
+    check("a drivable FOMOD is not reported as scripted",
+          FomodWizard::hasFomod(drivable)
+              && FomodWizard::findScriptedFomodRoot(drivable).isEmpty());
+
+    // And a plain mod is neither.
+    const QString plain = dir.filePath("Plain Mod");
+    writeFile(plain + "/textures/x.dds", "x");
+    check("a mod with no fomod at all is neither",
+          !FomodWizard::hasFomod(plain)
+              && FomodWizard::findScriptedFomodRoot(plain).isEmpty());
+    check("nor is a folder that does not exist",
+          FomodWizard::findScriptedFomodRoot(dir.filePath("Nowhere")).isEmpty());
+}
+
+// The script is read, not run: its Install*FromFomod calls and the comments
+// above them are the installer's whole behaviour (fomod_fomm.h). The source
+// below is written here in the shape the generator emits - no mod's file is
+// shipped in this repository.
+static void run_fomod_fomm_parse()
+{
+    std::cout << "\n[reading a FOMM scripted installer instead of running it]\n";
+
+    const QString script = QStringLiteral(
+        "using System;\n"
+        "using fomm.Scripting;\n"
+        "class Script : FalloutNewVegasBaseScript {\n"
+        "    public static bool OnActivate() {\n"
+        "        //Must Be Installed\n"
+        "        InstallFolderFromFomod(\"Main/meshes\",\"meshes\");\n"
+        "\n"
+        "        InstallFolderFromFomod(\"Main\\\\textures\",\"textures\");\n"
+        "        InstallFileFromFomod(\"FCOMaster.esm\");\n"
+        "        //Teeth Textures - Clean - Page 2\n"
+        "        InstallFolderFromFomod(\"TeethClean/textures\",\"textures\");\n"
+        "        //Teeth Textures - Dirty - Page 2\n"
+        "        InstallFolderFromFomod(\"TeethDirty/textures\",\"textures\");\n"
+        "        //Other Options - No NPC Edits - Page 2\n"
+        "        InstallFolderFromFomod(\"NoNPCEdits/FCOMaster.esm\",\"FCOMaster.esm\");\n"
+        "        //Addons - Cut Option - Page 3\n"
+        "        InstallFolderFromFomod(\"NotShipped/textures\",\"textures\");\n"
+        "        //Populate Strings\n"
+        "        return true;\n"
+        "    }\n"
+        "    private static void InstallFolderFromFomod(string srcPath, string destPath) { }\n"
+        "    private static void InstallFileFromFomod(string srcPath) { }\n"
+        "}\n");
+
+    const QList<fomod_fomm::Option> opts = fomod_fomm::parse(script);
+    check("one option per comment block, and the function definitions are not calls",
+          opts.size() == 5, QString::number(opts.size()));
+    if (opts.size() != 5) return;
+
+    check("the block the installer always performs is marked so, with its three copies",
+          opts[0].mandatory && opts[0].name.isEmpty() && opts[0].steps.size() == 3,
+          opts[0].page + " / " + QString::number(opts[0].steps.size()));
+    check("a Windows path is read as a path",
+          opts[0].steps[1].src == QStringLiteral("Main/textures"), opts[0].steps[1].src);
+    check("the page and the option are told apart, and 'Page N' is not part of the name",
+          opts[1].page == QStringLiteral("Teeth Textures")
+              && opts[1].name == QStringLiteral("Clean"),
+          opts[1].page + " / " + opts[1].name);
+    check("an option is not mandatory just because it follows one that is",
+          !opts[1].mandatory && !opts[4].mandatory);
+    check("its key survives a reinstall",
+          opts[1].key() == QStringLiteral("Teeth Textures|Clean"), opts[1].key());
+    check("a script with no such calls is not one of these installers",
+          fomod_fomm::parse(QStringLiteral("class Script { }")).isEmpty()
+              && fomod_fomm::parse(QString()).isEmpty());
+
+    // What the plan holds is decided against the archive, not the script: a
+    // source the archive lacks is dropped, and a FILE handed to the folder call
+    // is copied as a file.
+    QTemporaryDir dir;
+    const QString root = dir.path();
+    writeFile(root + "/Main/meshes/a.nif", "x");
+    writeFile(root + "/Main/textures/b.dds", "x");
+    writeFile(root + "/FCOMaster.esm", "x");
+    writeFile(root + "/TeethClean/textures/c.dds", "x");
+    writeFile(root + "/TeethDirty/textures/d.dds", "x");
+    writeFile(root + "/NoNPCEdits/FCOMaster.esm", "x");   // the cut option is absent
+
+    const auto bare = fomod_fomm::copiesFor(opts, {}, root);
+    check("with nothing picked only the mandatory copies are planned, and the cut one is dropped",
+          bare.size() == 3, QString::number(bare.size()));
+    check("a folder is planned as a folder, at the destination the script names",
+          bare.size() == 3 && bare[0].isFolder
+              && bare[0].source == QStringLiteral("Main/meshes")
+              && bare[0].destination == QStringLiteral("meshes"));
+    check("a file is planned as a file, keeping its own name",
+          bare.size() == 3 && !bare[2].isFolder
+              && bare[2].source == QStringLiteral("FCOMaster.esm")
+              && bare[2].destination.isEmpty());
+
+    const auto picked = fomod_fomm::copiesFor(
+        opts, {QStringLiteral("Teeth Textures|Clean"),
+               QStringLiteral("Other Options|No NPC Edits")}, root);
+    check("a picked option is added after the mandatory ones, so it overwrites them",
+          picked.size() == 5
+              && picked[3].source == QStringLiteral("TeethClean/textures")
+              && picked[4].source == QStringLiteral("NoNPCEdits/FCOMaster.esm"),
+          QString::number(picked.size()));
+    check("a file given to the folder call is still copied as a file",
+          picked.size() == 5 && !picked[4].isFolder && picked[4].destination.isEmpty());
+    check("an option the user did not pick is not planned",
+          !std::any_of(picked.cbegin(), picked.cend(),
+                       [](const fomod_install::PlannedCopy &c) {
+                           return c.source.startsWith(QStringLiteral("TeethDirty"));
+                       }));
+}
+
+// The rest of what the script says: the call that installs a plugin, the
+// variable each option is guarded by, and which options it treats as
+// alternatives. Written here in the shape the generator emits.
+static void run_fomod_fomm_exclusive()
+{
+    std::cout << "\n[the plugin call, the guards, and the options that exclude each other]\n";
+
+    const QString script = QStringLiteral(
+        "    public static void Main() {\n"
+        "        //Must Be Installed\n"
+        "        InstallFolderFromFomod(\"Main/meshes\",\"meshes\");\n"
+        "        InstallFileFromFomod(\"FCOMaster.esm\");\n"
+        "        //Addons - Animated Sweat Effect - Page 2\n"
+        "        if (checkASE == true)\n"
+        "        {\n"
+        "            CopyDataFile(\"AnimatedSweatEffect/FCO - Sweat.esp\",\"FCO - Sweat\");\n"
+        "            InstallFolderFromFomod(\"AnimatedSweatEffect/meshes\",\"meshes\");\n"
+        "        }\n"
+        "        //Addons - Glowing Ghouls - Page 2\n"
+        "        if (checkGG == true)\n"
+        "            CopyDataFile(\"GlowingGhouls/FCO - GlowingOne.esp\",\"FCO - GlowingOne.esp\");\n"
+        "        //Teeth Textures - Clean - Page 2\n"
+        "        if (checkCT == true)\n"
+        "            InstallFolderFromFomod(\"TeethClean/textures\",\"textures\");\n"
+        "        //Teeth Textures - Dirty - Page 2\n"
+        "        if (checkDT == true)\n"
+        "            InstallFolderFromFomod(\"TeethDirty/textures\",\"textures\");\n"
+        "    }\n"
+        "    //Teeth Textures - Clean Textures - Page 2\n"
+        "    checkboxCT.Click += delegate(object sender, EventArgs args)\n"
+        "    {\n"
+        "        checkCT = buttonCheck(ref checkboxCT, checkCT);\n"
+        "        if (checkDT == true)\n"
+        "            checkDT = buttonCheck(ref checkboxDT, checkDT);\n"
+        "    };\n"
+        "    //Teeth Textures - Dirty Textures - Page 2\n"
+        "    checkboxDT.Click += delegate(object sender, EventArgs args)\n"
+        "    {\n"
+        "        checkDT = buttonCheck(ref checkboxDT, checkDT);\n"
+        "        if (checkCT == true)\n"
+        "            checkCT = buttonCheck(ref checkboxCT, checkCT);\n"
+        "    };\n"
+        "    //Addons - Glowing Ghouls - Page 2\n"
+        "    checkboxGG.Click += delegate(object sender, EventArgs args)\n"
+        "    {\n"
+        "        checkGG = buttonCheck(ref checkboxGG, checkGG);\n"
+        "    };\n");
+
+    const QList<fomod_fomm::Option> opts = fomod_fomm::parse(script);
+    check("the handler section adds no options of its own", opts.size() == 5,
+          QString::number(opts.size()));
+    if (opts.size() != 5) return;
+
+    // CopyDataFile is how an addon's PLUGIN is installed. Missing it made a
+    // whole option install nothing: Glowing Ghouls is one such call and no more.
+    check("an option that is only a plugin copy still has its step",
+          opts[2].name == QStringLiteral("Glowing Ghouls") && opts[2].steps.size() == 1
+              && !opts[2].steps[0].isFolder
+              && opts[2].steps[0].src.endsWith(QStringLiteral("FCO - GlowingOne.esp")),
+          opts[2].name + " / " + QString::number(opts[2].steps.size()));
+    check("a braced block keeps every call in it, plugin and folder alike",
+          opts[1].steps.size() == 2 && !opts[1].steps[0].isFolder && opts[1].steps[1].isFolder);
+
+    check("each option carries the variable its block is guarded by",
+          opts[1].var == QStringLiteral("checkASE")
+              && opts[3].var == QStringLiteral("checkCT")
+              && opts[4].var == QStringLiteral("checkDT"),
+          opts[1].var + ", " + opts[3].var + ", " + opts[4].var);
+    check("the block with no guard - the mandatory one - carries none",
+          opts[0].var.isEmpty() && opts[0].mandatory);
+
+    const QList<QSet<QString>> groups = fomod_fomm::exclusiveGroups(script, opts);
+    check("the two options whose handlers untick each other are one group",
+          groups.size() == 1 && groups[0].size() == 2
+              && groups[0].contains(QStringLiteral("Teeth Textures|Clean"))
+              && groups[0].contains(QStringLiteral("Teeth Textures|Dirty")),
+          QString::number(groups.size()));
+    check("a handler that touches only its own variable is not a group",
+          groups.size() == 1
+              && !groups[0].contains(QStringLiteral("Addons|Glowing Ghouls")));
+    check("a script with no handlers at all has no groups",
+          fomod_fomm::exclusiveGroups(QStringLiteral("//x\nInstallFileFromFomod(\"a.esp\");"),
+                                      opts).isEmpty());
+
+    // The one place the installer is knowingly not reproduced: a destination
+    // that lost its suffix would land a plugin the game cannot see.
+    QTemporaryDir dir;
+    const QString root = dir.path();
+    writeFile(root + "/AnimatedSweatEffect/FCO - Sweat.esp", "x");
+    writeFile(root + "/AnimatedSweatEffect/meshes/a.nif", "x");
+    const auto copies = fomod_fomm::copiesFor(opts, {QStringLiteral("Addons|Animated Sweat Effect")}, root);
+    check("a plugin whose destination lost its extension keeps its own name",
+          copies.size() == 2 && !copies[0].isFolder
+              && copies[0].source == QStringLiteral("AnimatedSweatEffect/FCO - Sweat.esp")
+              && copies[0].destination.isEmpty(),
+          QString::number(copies.size()) + " / " + copies.value(0).destination);
+}
+
+// The strongest evidence an option carries: the masters its plugin declares.
+// A patch for a mod you do not have says so in the file, whatever it is called.
+static void run_fomod_fomm_masters()
+{
+    std::cout << "\n[the masters an option's plugin declares]\n";
+    using State  = bain::PackageVerdict::State;
+    using Source = bain::PackageVerdict::Source;
+
+    // A TES4 header as plugins::readMasters reads it: "TES4", the field block's
+    // size, the rest of the 24-byte header, then MAST/DATA pairs.
+    const auto writePlugin = [](const QString &path, const QStringList &masters) {
+        QByteArray fields;
+        for (const QString &m : masters) {
+            const QByteArray name = m.toLatin1() + '\0';
+            fields += "MAST";
+            fields += char(name.size() & 0xff);
+            fields += char((name.size() >> 8) & 0xff);
+            fields += name;
+            fields += "DATA";
+            fields += char(8);
+            fields += char(0);
+            fields += QByteArray(8, '\0');
+        }
+        const quint32 n = quint32(fields.size());
+        QByteArray out = "TES4";
+        out += char(n & 0xff);
+        out += char((n >> 8) & 0xff);
+        out += char((n >> 16) & 0xff);
+        out += char((n >> 24) & 0xff);
+        out += QByteArray(16, '\0');
+        out += fields;
+        writeFile(path, out);
+    };
+
+    const QString script = QStringLiteral(
+        "        //Must Be Installed\n"
+        "        InstallFileFromFomod(\"FCOMaster.esm\");\n"
+        "        //Patches - Project Brazil - Page 3\n"
+        "        if (checkPB == true)\n"
+        "            CopyDataFile(\"Project Brazil/FCO - Project Brazil.esp\",\"FCO - Project Brazil.esp\");\n"
+        "        //Addons - Animated Sweat Effect - Page 2\n"
+        "        if (checkASE == true)\n"
+        "            CopyDataFile(\"AnimatedSweatEffect/FCO - Sweat.esp\",\"FCO - Sweat.esp\");\n");
+
+    const QList<fomod_fomm::Option> opts = fomod_fomm::parse(script);
+    check("three options", opts.size() == 3, QString::number(opts.size()));
+    if (opts.size() != 3) return;
+
+    QTemporaryDir dir;
+    const QString root = dir.path();
+    writePlugin(root + "/FCOMaster.esm", {"FalloutNV.esm"});
+    // The patch names the game, the mod it belongs to, and the mod it patches.
+    writePlugin(root + "/Project Brazil/FCO - Project Brazil.esp",
+                {"FalloutNV.esm", "ProjectBrazil.esm", "FCOMaster.esm"});
+    writePlugin(root + "/AnimatedSweatEffect/FCO - Sweat.esp", {"FalloutNV.esm"});
+
+    const QSet<QString> game{QStringLiteral("falloutnv.esm")};
+    const QStringList foreign = fomod_fomm::foreignMasters(opts[1], opts, root, game);
+    check("only the third-party master is foreign: the game's and the mod's own are not",
+          foreign == QStringList{QStringLiteral("ProjectBrazil.esm")},
+          foreign.join(", "));
+    check("an option whose plugin needs nothing outside has no foreign masters",
+          fomod_fomm::foreignMasters(opts[2], opts, root, game).isEmpty());
+    check("and neither has one with no plugin at all",
+          fomod_fomm::foreignMasters(opts[0], opts, root, game).isEmpty());
+
+    const auto at = [](const QList<fomod_fomm::Verdict> &v, int i) { return v.value(i).mod; };
+
+    // The modlist has neither mod: the patch's parent file is unsatisfiable.
+    const QSet<QString> without{QStringLiteral("falloutnv.esm"), QStringLiteral("fcomaster.esm")};
+    const auto lacking = fomod_fomm::judge(opts, root, {QStringLiteral("Ojo Bueno")},
+                                           QStringLiteral("Fallout Character Overhaul"),
+                                           without, game);
+    check("a patch whose master nothing provides is Missing, by the FILE not the name",
+          at(lacking, 1).state == State::Missing && at(lacking, 1).source == Source::Master
+              && at(lacking, 1).master == QStringLiteral("ProjectBrazil.esm"),
+          at(lacking, 1).master);
+    check("the self-contained addon beside it stays quiet",
+          at(lacking, 2).state == State::Unknown);
+
+    // With the mod present the master resolves. That is NOT approval - satisfied
+    // masters are evidence of nothing (bain_hint.h) - so it is quiet, not ticked.
+    QSet<QString> with = without;
+    with.insert(QStringLiteral("projectbrazil.esm"));
+    const auto have = fomod_fomm::judge(opts, root, {QStringLiteral("Ojo Bueno")},
+                                        QStringLiteral("Fallout Character Overhaul"), with, game);
+    check("once the modlist provides that master, the warning goes",
+          at(have, 1).state == State::Unknown, QString::number(int(at(have, 1).state)));
+
+    // No plugin set at all is no evidence: the master pass must not run on it.
+    const auto blind = fomod_fomm::judge(opts, root, {QStringLiteral("Ojo Bueno")},
+                                         QStringLiteral("Fallout Character Overhaul"), {}, game);
+    check("with no plugin set the master pass is off entirely",
+          at(blind, 1).state == State::Unknown);
+}
+
+// What the picker says about each option before the user decides: whether its
+// name names a mod the modlist has, and whether the download holds its files.
+static void run_fomod_fomm_judge()
+{
+    std::cout << "\n[what the modlist and the download say about each option]\n";
+    using State = bain::PackageVerdict::State;
+
+    const QString script = QStringLiteral(
+        "        //Must Be Installed\n"
+        "        InstallFolderFromFomod(\"Main/textures\",\"textures\");\n"
+        "        //Teeth Textures - Clean - Page 2\n"
+        "        InstallFolderFromFomod(\"TeethClean/textures\",\"textures\");\n"
+        "        //NPC Addons - Delilah - Page 3\n"
+        "        InstallFolderFromFomod(\"Delilah/textures\",\"textures\");\n"
+        "        //NPC Addons - On Holy Service Bound - Page 3\n"
+        "        InstallFolderFromFomod(\"OnHolyServiceBound/textures\",\"textures\");\n"
+        "        //Other Options - Patch for Project Nevada - Page 2\n"
+        "        InstallFolderFromFomod(\"PNPatch/textures\",\"textures\");\n"
+        "        //Other Options - Breeze Patch - Page 2\n"
+        "        InstallFolderFromFomod(\"BrrezePatch/textures\",\"textures\");\n");
+
+    const QList<fomod_fomm::Option> opts = fomod_fomm::parse(script);
+    check("six options to judge", opts.size() == 6, QString::number(opts.size()));
+    if (opts.size() != 6) return;
+
+    QTemporaryDir dir;
+    const QString root = dir.path();
+    writeFile(root + "/Main/textures/a.dds", "x");
+    writeFile(root + "/TeethClean/textures/b.dds", "x");
+    writeFile(root + "/Delilah/textures/c.dds", "x");
+    writeFile(root + "/OnHolyServiceBound/textures/d.dds", "x");
+    // "BrrezePatch" is the installer's own typo: the download has BreezePatch.
+    writeFile(root + "/BreezePatch/textures/e.dds", "x");
+    writeFile(root + "/PNPatch/textures/f.dds", "x");
+
+    const QStringList installed{QStringLiteral("Delilah"),
+                                QStringLiteral("Ojo Bueno Texture Pack")};
+    const auto v = fomod_fomm::judge(opts, root, installed, QStringLiteral("Fallout Character Overhaul"));
+    check("a verdict per option", v.size() == 6, QString::number(v.size()));
+    if (v.size() != 6) return;
+
+    check("the mandatory block is not judged - it is not the user's to choose",
+          v[0].mod.state == State::Unknown && v[0].available);
+
+    // The rule that matters most: a generic word must not be read as a mod the
+    // user lacks, or the picker would untick a teeth texture.
+    check("a one-word option that names no mod stays Unknown, not Missing",
+          v[1].mod.state == State::Unknown, QString::number(int(v[1].mod.state)));
+
+    check("an option named after a mod the modlist HAS is Installed, one word or not",
+          v[2].mod.state == State::Installed
+              && v[2].mod.matched == QStringLiteral("Delilah"),
+          v[2].mod.matched);
+    // The other direction is deliberately timid. Most option names are
+    // variants, not mods - "Hair Textures", "No NPC Edits" - so a name that
+    // merely IS a name says nothing when the modlist does not have it. Only a
+    // marker ("Patch for X") earns a warning.
+    check("a bare name the modlist lacks stays quiet rather than claiming it is missing",
+          v[3].mod.state == State::Unknown, QString::number(int(v[3].mod.state)));
+    check("but an option that says it is a patch FOR something names what it wanted",
+          v[4].mod.state == State::Missing
+              && v[4].mod.target == QStringLiteral("Project Nevada"),
+          v[4].mod.target + " / " + QString::number(int(v[4].mod.state)));
+    // "Breeze Patch" yields "Breeze", one word and so not a target the reader
+    // is sure of: quiet, which is the right answer for an option named after
+    // a body mod nobody can infer from two words.
+    check("a marker whose target is a single word is still not enough to warn",
+          v[5].mod.state == State::Unknown, v[5].mod.target);
+
+    check("an option whose files are not in the download is marked unavailable",
+          !v[5].available);
+    check("while every option whose files ARE there stays available",
+          v[0].available && v[1].available && v[2].available && v[3].available
+              && v[4].available);
+
+    // No modlist is no evidence: nothing may be unticked on the strength of it.
+    const auto blind = fomod_fomm::judge(opts, root, {}, QString());
+    check("with no modlist to ask, nothing is Missing",
+          std::none_of(blind.cbegin(), blind.cend(), [](const fomod_fomm::Verdict &b) {
+              return b.mod.state == State::Missing;
+          }));
+}
+
 static void run_fomod_preview_fit()
 {
     std::cout << "=== fomod preview sizing ===\n";
@@ -5084,6 +5503,11 @@ int main(int argc, char **argv)
     run_game_runtime_probe();
     run_fomod_image_preview();
     run_fomod_preview_fit();
+    run_fomod_scripted_installer();
+    run_fomod_fomm_parse();
+    run_fomod_fomm_exclusive();
+    run_fomod_fomm_judge();
+    run_fomod_fomm_masters();
     run_fomod_engine_option();
     run_fomod_choices();
     run_fomod_wizard_ui();

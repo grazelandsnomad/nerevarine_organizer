@@ -31,6 +31,14 @@ struct Settings {
     static void    setOpenmwPath(const QString &gameId, const QString &path);
     static QString openmwLauncherPath(const QString &gameId);
     static void    setOpenmwLauncherPath(const QString &gameId, const QString &path);
+    // What Start runs for the nv-rs profile: play.sh, a script of the user's
+    // or the nv-viewer binary (nvrs.h decides what to make of it).
+    static QString nvrsPath(const QString &gameId);
+    static void    setNvrsPath(const QString &gameId, const QString &path);
+    // Mods whose DLLs the user has said they know do nothing under nv-rs, as
+    // nvrs::ackEntry writes them (folder, tab, the DLLs). Empty list = none.
+    static QStringList acknowledgedDlls(const QString &gameId);
+    static void        setAcknowledgedDlls(const QString &gameId, const QStringList &entries);
     static QString gameExePath(const QString &gameId);
     static void    setGameExePath(const QString &gameId, const QString &path);
     static QString launcherExePath(const QString &gameId);
@@ -281,8 +289,6 @@ struct Settings {
     // Enderal pair). This unhides the rest of the classified game list
     // (Skyrim, Fallout 3, the Witcher / Gothic / Dark Souls families, etc.).
     // Default false; a toolbar checkbox sets it.
-    static bool    showAllGames();
-    static void    setShowAllGames(bool show);
 
     // -- Nexus API key (plain-text fallback only) ---
     // Keychain preferred when HAVE_QTKEYCHAIN; this is both the fallback

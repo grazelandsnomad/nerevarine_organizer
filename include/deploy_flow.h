@@ -165,6 +165,11 @@ private:
                        std::function<void(const QString &)> savePath,
                        const QString &execName, const QString &locateTitle,
                        bool monitored = false);
+    // Start for the nv-rs profile (nvrs.h): the program remembered, found or
+    // asked for, then `play.sh --mod-manager` run watched - it stays in the
+    // foreground until the game quits, which no storefront launch does. True
+    // when it started; launchMonitored then, launchFinished when it ends.
+    bool launchNvRs(const QString &id);
     // Run a script-extender loader through Proton once Steam is up - starting
     // Steam and waiting for it, behind a small dialog, when it is not
     // (steam_client.h says why it has to be).

@@ -7,6 +7,10 @@
 #include "separatordialog.h"
 #include "mod_row.h"
 #include "modroles.h"
+#include "nvrs.h"
+#include "prompts.h"
+#include <QCheckBox>
+#include <QMessageBox>
 #include "translator.h"
 #include "async_guarded.h"
 #include "fs_progress.h"
@@ -14,6 +18,8 @@
 #include "placeholder_state.h"
 #include "fomodwizard.h"
 #include "fomod_facts.h"
+#include "fomod_fomm.h"
+#include "fommwizard.h"
 #include "install_layout.h"
 #include "bain.h"
 #include "bainwizard.h"
@@ -434,6 +440,129 @@ void MainWindow::onExtractionSucceeded(const QString &archivePath,
         // when prp.esp is".
         fomodFileFacts());
         return; // wizard is now shown; callback drives the rest
+    }
+
+    // A scripted (C#) FOMOD: its installer is a program nothing here can run,
+    // so it is READ and the copies it would perform are offered as a chooser
+    // (fomod_fomm.h). Without this the mod installs with its options still in
+    // their own folders - which looks finished and loads almost none of itself.
+    // The picks become the same plan the XML wizard produces, so the worker and
+    // the promote below are shared.
+    if (const QString scriptedRoot = FomodWizard::findScriptedFomodRoot(modPath);
+        !scriptedRoot.isEmpty()) {
+        const QList<fomod_fomm::Option> options =
+            fomod_fomm::parse(fomod_fomm::readScript(scriptedRoot));
+        if (!options.isEmpty()) {
+            const QString archiveFileName = fi.fileName();
+            const QString title = placeholder->data(ModRole::NexusTitle).toString().trimmed();
+            const QString sanitizedTitle = sanitizeFolderName(title);
+            // Recorded under the same role as the XML wizard's picks: a mod is
+            // one kind of installer or the other, never both, and the decoder
+            // that could misread this never runs for a scripted one.
+            const QString priorChoices =
+                placeholder->data(ModRole::FomodChoices).toString();
+
+            // The plugins the GAME itself provides, which no modlist lists, and
+            // the ones the MODLIST does - so an option whose plugin names a
+            // parent file nothing supplies is caught by the file rather than by
+            // its name (fomod_fomm::foreignMasters).
+            //
+            // EMPTY or COMPLETE, never partial, exactly as the BAIN branch below
+            // spells out: a half-filled set makes a satisfied master look
+            // unsatisfiable, and that is the one direction that unticks
+            // something the user needs. An empty set turns the pass off.
+            QSet<QString> gamePlugins, availablePlugins;
+            {
+                const QString dataDir = Settings::dataDir(currentGameId());
+                if (!dataDir.isEmpty() && QFileInfo::exists(dataDir))
+                    for (const QString &f : QDir(dataDir).entryList(
+                             {QStringLiteral("*.esm"), QStringLiteral("*.esp"),
+                              QStringLiteral("*.esl")}, QDir::Files))
+                        gamePlugins.insert(f.toLower());
+
+                // Gated like BAIN's: only walk the modlist when an option really
+                // does name a master nothing here supplies. The check is a
+                // handful of small header reads in the archive just extracted,
+                // against a walk that can hit the mods drive once per mod.
+                bool anyForeign = false;
+                for (const fomod_fomm::Option &o : options) {
+                    if (anyForeign) break;
+                    anyForeign = !fomod_fomm::foreignMasters(o, options, scriptedRoot,
+                                                             gamePlugins).isEmpty();
+                }
+                if (anyForeign && !gamePlugins.isEmpty()) {
+                    bool complete = true;
+                    const QStringList exts = plugins::contentExtensions();
+                    const QList<ModEntry> modRows = m_model.all();
+                    for (const ModEntry &row : modRows) {
+                        if (!row.isMod() || !row.isInstalled()) continue;
+                        // A row that says installed but has no readable folder is
+                        // a HOLE in the evidence, not an absence of plugins.
+                        if (row.modPath.isEmpty() || !QFileInfo::exists(row.modPath)) {
+                            complete = false;
+                            break;
+                        }
+                        for (const auto &dir : plugins::collectDataFolders(row.modPath, exts))
+                            for (const QString &f : dir.second)
+                                availablePlugins.insert(f.toLower());
+                    }
+                    if (!complete) availablePlugins.clear();
+                    else           availablePlugins.unite(gamePlugins);
+                }
+            }
+
+            // What the user HAS, so an option named after a mod can say whether
+            // they have it, and the mod being installed, so an option naming its
+            // own mod is not read as naming another (fomod_fomm::judge).
+            FommWizard::showAsync(scriptedRoot, options, priorChoices, this,
+                m_model.installedModDisplayNames(), placeholder->text().trimmed(),
+                availablePlugins, gamePlugins,
+                [this, archivePath, extractDir, modPath, scriptedRoot, options,
+                 installToken, archiveFileName, sanitizedTitle]
+                (const FommWizard::Decision &d) {
+
+                if (!d.install) {
+                    removeModFoldersAsync({extractDir});
+                    QString fkey;
+                    ModRow fph = findPlaceholderByToken(installToken, &fkey);
+                    settleArchive(archivePath, archive_policy::Outcome::Cancelled, fph);
+                    if (fph) {
+                        if (fkey.isEmpty()) {
+                            resetPlaceholderAfterInstallCancel(fph, archivePath);
+                        } else {
+                            if (!placeholder_state::restoreInstalled(fph))
+                                placeholder_state::resetToNotInstalled(
+                                    fph, QFileInfo(archivePath).completeBaseName());
+                            saveModListFor(fkey, fph);
+                        }
+                    }
+                    statusBar()->showMessage(T("fomod_cancelled"), 3000);
+                    return;
+                }
+
+                install_job::Work work;
+                work.stage                 = install_job::Work::Stage::Fomod;
+                work.fomodPlan.archiveRoot = scriptedRoot;
+                work.fomodPlan.installDir  = scriptedRoot + QStringLiteral("/fomod_install");
+                work.fomodPlan.copies =
+                    fomod_fomm::copiesFor(options, d.picked, scriptedRoot);
+                work.extractDir = extractDir;
+                work.modPath    = modPath;
+                work.modsDir    = m_modsDir;
+                work.title      = sanitizedTitle;
+
+                InstallFollowUp follow;
+                follow.token           = installToken;
+                follow.archivePath     = archivePath;
+                follow.archiveFileName = archiveFileName;
+                follow.choicesRole     = ModRole::FomodChoices;
+                follow.choices         = d.choices;
+                startInstallJob(std::move(work), std::move(follow));
+            });
+            return;   // the picker is up; its callback drives the rest
+        }
+        // Not one of the generated kind - no calls to read. Falls through to
+        // the plain install, which warns and names the option folders.
     }
 
     // BAIN installer: reached only after FOMOD declined. A BAIN archive groups
@@ -1129,6 +1258,49 @@ void MainWindow::addModFromPath(const QString &dirPath, ModRow placeholder,
     runGroundcoverHelper(item, fi.absoluteFilePath());
     runSplashScreenHelper(fi.absoluteFilePath());
     offerBundledPatchReenable(item);
+
+    // Under nv-rs a DLL has nothing to load it (nvrs.h). The mod stays - the
+    // rest of it is data the engine reads as it always did - but the part of
+    // it that was the DLL is not there, and that is worth one sentence now
+    // rather than a hunt through the game later. The forbidden list is what
+    // refuses the known ones outright; this names the rest.
+    // A scripted (C#) FOMOD: installed as it came, because nothing can run the
+    // installer - say so, and name the options it would have offered. Without
+    // this the install looks finished and the game loads almost none of it
+    // (fomodwizard.h). The reinstall path lands here too, so a re-download
+    // cannot quietly undo a layout the user built by hand.
+    if (const QString scripted = FomodWizard::findScriptedFomodRoot(fi.absoluteFilePath());
+        !scripted.isEmpty()) {
+        const QStringList options = FomodWizard::scriptedFomodOptions(scripted);
+        ui::warn(this, T("fomod_scripted_title"),
+                 T("fomod_scripted_body")
+                     .arg(item->text(),
+                          options.isEmpty() ? T("fomod_scripted_no_options")
+                                            : options.join(QStringLiteral("\n  \u2022 "))
+                                                  .prepend(QStringLiteral("  \u2022 "))));
+    }
+
+    if (const GameAdapter *a = GameAdapterRegistry::find(currentGameId()); a && a->isNvRs()) {
+        const QString     gameId = currentGameId();
+        const QString     modDir = fi.absoluteFilePath();
+        const QStringList dlls   = nvrs::dllPayload(modDir);
+        const QStringList known  = Settings::acknowledgedDlls(gameId);
+        if (!dlls.isEmpty() && !nvrs::isAcknowledged(known, modDir, dlls)) {
+            // A checkbox on the box, so this stays a raw QMessageBox rather
+            // than a ui:: helper (see prompts.h scope): "I know" is per mod,
+            // and holds until that mod's DLLs change.
+            QMessageBox box(this);
+            box.setIcon(QMessageBox::Warning);
+            box.setWindowTitle(T("nvrs_dll_warn_title"));
+            box.setText(T("nvrs_dll_warn_body").arg(item->text(), dlls.join(QLatin1Char('\n'))));
+            auto *ack = new QCheckBox(T("nvrs_dll_ack_checkbox"), &box);
+            box.setCheckBox(ack);
+            box.exec();
+            if (ack->isChecked())
+                Settings::setAcknowledgedDlls(
+                    gameId, nvrs::pruneAcknowledged(nvrs::acknowledge(known, modDir, dlls)));
+        }
+    }
 
     // User-perceived "grey freeze" on Add/Update lands here - the modal prompts
     // above (groundcover/splash/patches) are excluded only because

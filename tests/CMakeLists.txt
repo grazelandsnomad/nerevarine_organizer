@@ -56,6 +56,8 @@ endfunction()
 #   test_toolbar_customization  a toolbar button's two gates, the saved choice
 #   test_crash_report           the crash handler's block, the binary's identity
 #   test_separator_theme        a separator's colours in dark mode, the shared contrast maths
+#   test_nvrs                   Fallout: New Vegas under nv-rs: the adapter, the seeded
+#                               forbidden list, the DLL check, what Start runs
 set(UNIT_TESTS
     test_openmw_config
     test_fomod
@@ -91,6 +93,7 @@ set(UNIT_TESTS
     test_toolbar_customization
     test_crash_report
     test_separator_theme
+    test_nvrs
 )
 foreach(t IN LISTS UNIT_TESTS)
     nrv_test(${t})

@@ -17,6 +17,13 @@ struct Result {
     QStringList missingDeps;        // "Mod: Interface Reimagined - disabled"
     QStringList emptyInstalls;      // "Mod: no plugin files found on disk"
     QStringList forbiddenEnabled;   // "Mod: on the forbidden list (reason)"
+    // Files the engine cannot load, per mod: nv-rs runs the game natively and
+    // never loads an x86 DLL, so an NVSE plugin that is not built in does
+    // nothing (nvrs.h). "Mod: nvse/plugins/x.dll, nvse_loader.exe".
+    QStringList nativeRuntimeDlls;
+    // The mod folder and the DLLs behind each of those rows, in the same
+    // order, so "don't warn about these again" can record exactly what it saw.
+    QList<QPair<QString, QStringList>> nativeRuntimeDllMods;
     // Script extender, filled in by addScriptExtender(). Notes are whole
     // sentences about the setup (the extender is for another game version, no
     // address library at all); stale rows are one per plugin that predates
@@ -33,6 +40,7 @@ struct Result {
 
     int total() const {
         return missingDeps.size() + emptyInstalls.size() + forbiddenEnabled.size()
+             + nativeRuntimeDlls.size()
              + scriptExtenderNotes.size() + scriptExtenderStale.size();
     }
 };
@@ -46,9 +54,12 @@ struct Result {
 // longer does: the scan behind it now asks what the load order carries rather
 // than what a mod folder contains, so the two halves of the app finally agree
 // about which plugins are in the game. See openmw::carriedBy.
+// `acknowledgedDlls`: the nv-rs profile's "I know" list (Settings, as
+// nvrs::ackEntry writes it); a mod whose DLLs are on it is not a row.
 Result scan(const QList<ModEntry> &rows,
             const ForbiddenModsRegistry *forbidden,
-            const QString &gameId);
+            const QString &gameId,
+            const QStringList &acknowledgedDlls = {});
 
 // Turn a skse_check verdict into rows for the dialog. The wording lives here
 // rather than in skse_check so the module stays pure and so every key stays a
@@ -63,6 +74,8 @@ struct Choice {
     // proceed == false: the answer to "are there newer builds" is worth
     // having before starting the game, not after.
     bool checkUpdates = false;
+    // true → launch, and remember every DLL row shown as known (nv-rs).
+    bool ackDlls = false;
 };
 
 // Modal "Launch with warnings" dialog. Each list caps at 15 entries with a

@@ -17,6 +17,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include "nvrs.h"
 #include "settings.h"
 #include "translator.h"
 
@@ -67,8 +68,8 @@ void ForbiddenModsRegistry::load()
         return;
     }
 
-    // No file yet. Only Morrowind has the legacy QSettings entries and the
-    // built-in seed; other games begin empty.
+    // No file yet. Morrowind has the legacy QSettings entries and a built-in
+    // seed, nv-rs a seed of its own; other games begin empty.
     if (m_gameId == QLatin1String("morrowind")) {
         const int n = Settings::forbiddenCount();
         for (int i = 0; i < n; ++i) {
@@ -88,6 +89,11 @@ void ForbiddenModsRegistry::load()
             });
             Settings::setForbiddenSeededV1(true);
         }
+    } else if (m_gameId == nvrs::gameId()) {
+        // nv-rs never loads an x86 DLL (nvrs.h): the script extender and the
+        // plugins a New Vegas list is built around are either built in or
+        // cannot run. Seeded once, here; from then on the file is the user's.
+        m_list = nvrs::forbiddenSeed();
     }
 
     save();

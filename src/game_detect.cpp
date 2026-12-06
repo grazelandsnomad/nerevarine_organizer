@@ -240,6 +240,8 @@ QHash<QString, Result> sweep(const QList<const GameAdapter *> &games,
     for (const GameAdapter *a : games) {
         if (!a) continue;
         Result r = probe(a, roots);
+        // A separate engine (nv-rs) there or not: cheap, a folder stat.
+        r.runtimePresent = a->runtimePresent();
 
         if (a->editionNeedsRuntime() && r.presence == Presence::Installed
             && !r.exePath.isEmpty()) {
@@ -281,6 +283,7 @@ QHash<QString, Result> loadCache()
         r.exePath        = s.value(key(id, "exe_path")).toString();
         r.hasMods        = s.value(key(id, "has_mods"), false).toBool();
         r.editionMatches = s.value(key(id, "edition_matches"), true).toBool();
+        r.runtimePresent = s.value(key(id, "runtime_present"), true).toBool();
 
         // The version is only trustworthy while the file it was read from is
         // the same one. A reinstall or a patch moves either, and then we drop
@@ -311,6 +314,7 @@ void saveCache(const QHash<QString, Result> &results)
         s.setValue(key(id, "exe_path"),        r.exePath);
         s.setValue(key(id, "has_mods"),        r.hasMods);
         s.setValue(key(id, "edition_matches"), r.editionMatches);
+        s.setValue(key(id, "runtime_present"), r.runtimePresent);
         if (r.runtime.valid && !r.exePath.isEmpty()) {
             const QFileInfo fi(r.exePath);
             s.setValue(key(id, "runtime"),   r.runtime.toString());
