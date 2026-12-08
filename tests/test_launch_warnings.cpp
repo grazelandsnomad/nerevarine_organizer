@@ -112,6 +112,69 @@ void testAnEmptyInstallIsFlaggedAndAnyContentClearsIt()
 // shipping half of one installs cleanly and then stops the game at boot, the
 // commonest complaint for that game, so the half is named before the start.
 // Only for a game whose adapter says its archives are paired.
+// Off Nexus, most of Far Cry 4's scene ships packages for the Far Cry Mod
+// Installer - .a2/.a3/.a4/.a5/.bin files fed to a separate Windows tool that
+// rewrites the game's archives in place. They are not game files: deploying
+// one puts it where nothing reads it and reports success. Say so instead.
+void testAPackageForAnExternalInstallerIsNamed()
+{
+    std::cout << "\n[a mod that is a package for a separate installer]\n";
+    QTemporaryDir dir;
+    const auto    put = [&](const QString &rel) {
+        const QString p = dir.filePath(rel);
+        QDir().mkpath(QFileInfo(p).path());
+        QFile f(p);
+        check("fixture file opens", f.open(QIODevice::WriteOnly));
+        f.write("x");
+    };
+    put(QStringLiteral("GoldenPath/_FC4_GoldenPath.bin"));
+    put(QStringLiteral("GoldenPath/readme.txt"));
+    put(QStringLiteral("Packs/one.a3"));
+    put(QStringLiteral("Packs/two.a4"));
+    put(QStringLiteral("Real/data_win32/patch.fat"));
+    put(QStringLiteral("Real/data_win32/patch.dat"));
+
+    // The detector on its own: pure, and the same answer both surfaces use.
+    const QStringList exts{".a2", ".a3", ".a4", ".a5", ".bin"};
+    check("it names the package, not the readme",
+          launch_warnings::externalInstallerPackages(
+              dir.filePath(QStringLiteral("GoldenPath")), exts) ==
+              QStringList({QStringLiteral("_FC4_GoldenPath.bin")}));
+    check("several come back sorted",
+          launch_warnings::externalInstallerPackages(
+              dir.filePath(QStringLiteral("Packs")), exts) ==
+              QStringList({QStringLiteral("one.a3"), QStringLiteral("two.a4")}));
+    check("a real archive pair is not one",
+          launch_warnings::externalInstallerPackages(dir.filePath(QStringLiteral("Real")),
+                                                     exts)
+              .isEmpty());
+    check("and no suffixes means no answer",
+          launch_warnings::externalInstallerPackages(
+              dir.filePath(QStringLiteral("GoldenPath")), {})
+              .isEmpty());
+
+    const QList<ModEntry> rows = {
+        mod(QStringLiteral("GoldenPath"), true, 1,
+            dir.filePath(QStringLiteral("GoldenPath"))),
+        mod(QStringLiteral("Real"), true, 1, dir.filePath(QStringLiteral("Real"))),
+    };
+    const auto r = launch_warnings::scan(rows, nullptr, QStringLiteral("farcry4"));
+    check("one row, for the package and not the archive pair",
+          r.externalInstaller.size() == 1, r.externalInstaller.join("; "));
+    check("and it names the mod and the file",
+          !r.externalInstaller.isEmpty() &&
+              r.externalInstaller.first() ==
+                  QStringLiteral("GoldenPath: _FC4_GoldenPath.bin"),
+          r.externalInstaller.join("; "));
+    check("it counts toward the dialog's total", r.total() >= 1,
+          QString::number(r.total()));
+
+    // A game with no such tool says nothing, whatever the mod holds.
+    check("no external installer declared, no rows",
+          launch_warnings::scan(rows, nullptr, QStringLiteral("cyberpunk2077"))
+              .externalInstaller.isEmpty());
+}
+
 void testHalfAnArchivePairIsNamed()
 {
     std::cout << "\n[a mod shipping one half of an archive pair]\n";
@@ -308,6 +371,7 @@ int main(int argc, char **argv)
     testAnEmptyInstallIsFlaggedAndAnyContentClearsIt();
     testForbiddenModsAreCaughtByModPage();
     testHalfAnArchivePairIsNamed();
+    testAPackageForAnExternalInstallerIsNamed();
     testScriptExtenderRowsOnlyExistWithFindings();
     testTheStartButtonStandsDownWhileRunning();
     testTheRunningStateAlwaysEnds();

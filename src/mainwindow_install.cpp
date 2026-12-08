@@ -1302,6 +1302,25 @@ void MainWindow::addModFromPath(const QString &dirPath, ModRow placeholder,
         }
     }
 
+    // A package for a third-party installer. Deploying it would place a file
+    // the engine never reads and report success, so say what it is - and, the
+    // half that matters, that the tool which CAN apply it and this app's
+    // deploy will undo each other.
+    if (const GameAdapter *a = GameAdapterRegistry::find(currentGameId()); a) {
+        const GameAdapter::ExternalInstaller inst = a->externalInstaller();
+        const QStringList                    pkgs = inst.isEmpty()
+                                                        ? QStringList{}
+                                                        : launch_warnings::externalInstallerPackages(
+                                           fi.absoluteFilePath(), inst.exts);
+        if (!pkgs.isEmpty())
+            ui::warn(this, T("external_installer_title"),
+                     T("external_installer_body")
+                         .arg(item->text(),
+                              pkgs.join(QStringLiteral("\n  \u2022 "))
+                                  .prepend(QStringLiteral("  \u2022 ")),
+                              inst.name, inst.url));
+    }
+
     // User-perceived "grey freeze" on Add/Update lands here - the modal prompts
     // above (groundcover/splash/patches) are excluded only because
     // QMessageBox::exec() blocks; everything else is wall-clock UI-thread time.

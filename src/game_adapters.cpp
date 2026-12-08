@@ -771,6 +771,16 @@ public:
     bool    overlayDeploy() const override { return true; }
     QString gameRootFromData() const override { return QStringLiteral("."); }
 
+    // Off Nexus, most of this game's scene ships packages for the Far Cry Mod
+    // Installer instead of game files. Nothing here can apply one, and that
+    // tool rewrites the game's archives in place, which a deploy would revert.
+    ExternalInstaller externalInstaller() const override
+    {
+        return {{".a2", ".a3", ".a4", ".a5", ".bin"},
+                QStringLiteral("Far Cry Mod Installer"),
+                QStringLiteral("https://downloads.fcmodding.com/faq/install/")};
+    }
+
     // An archive is a pair: patch.fat indexes patch.dat. Half of one installs
     // cleanly and then black-screens at boot, the commonest complaint there is.
     QStringList archivePairExts() const override

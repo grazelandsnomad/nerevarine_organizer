@@ -2191,6 +2191,21 @@ static void testFarCry4Classification()
               a->vanillaNameRoute().suffix.isEmpty());
     check("no ScriptHook launcher to run by hand", a->scriptHookLauncher().isEmpty());
 
+    // Off Nexus most of this game's scene ships packages for a separate tool
+    // rather than game files, and nothing here can apply one.
+    const GameAdapter::ExternalInstaller inst = a->externalInstaller();
+    check("it names the packages that need a separate installer",
+          inst.exts == QStringList({".a2", ".a3", ".a4", ".a5", ".bin"}),
+          inst.exts.join(','));
+    check("and names the tool and where it comes from",
+          inst.name == QStringLiteral("Far Cry Mod Installer") &&
+              inst.url.startsWith(QStringLiteral("https://")),
+          inst.name + " " + inst.url);
+    QStringList others;
+    for (const GameAdapter *g : GameAdapterRegistry::all())
+        if (g != a && !g->externalInstaller().isEmpty()) others << g->id();
+    check("and no other game is modded by one", others.isEmpty(), others.join(','));
+
     check("its own Nexus section is its id",
           a->nexusDomain() == QStringLiteral("farcry4"), a->nexusDomain());
     check("and that domain resolves back to it",

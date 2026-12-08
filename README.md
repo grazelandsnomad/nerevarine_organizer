@@ -36,7 +36,7 @@ It brings, among the rest:
 - **Switching game and back no longer claims your mod list changed** and asks
   you to deploy again.
 
-Guides: [mod conflicts and how to fix each kind](docs/conflicts.md).
+Guides: [mod conflicts and how to fix each kind](docs/conflicts.md), [Far Cry 4](docs/far-cry-4.md).
 
 Full notes: [`docs/release-notes/0.77.md`](docs/release-notes/0.77.md)
 (prior: [0.76](docs/release-notes/0.76.md), [0.75](docs/release-notes/0.75.md),

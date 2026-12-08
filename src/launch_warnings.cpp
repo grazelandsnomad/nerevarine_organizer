@@ -61,6 +61,25 @@ bool dirContainsAnyFile(const QString &path)
 
 } // namespace
 
+QStringList externalInstallerPackages(const QString &modPath, const QStringList &exts)
+{
+    QStringList out;
+    if (modPath.isEmpty() || exts.isEmpty() || !QFileInfo(modPath).isDir()) return out;
+    QDirIterator it(modPath, QDir::Files | QDir::NoDotAndDotDot,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString name = QFileInfo(it.next()).fileName();
+        for (const QString &ext : exts) {
+            if (name.endsWith(ext, Qt::CaseInsensitive)) {
+                out << name;
+                break;
+            }
+        }
+    }
+    out.sort();
+    return out;
+}
+
 Result scan(const QList<ModEntry> &rows,
             const ForbiddenModsRegistry *forbidden,
             const QString &gameId,
@@ -71,6 +90,13 @@ Result scan(const QList<ModEntry> &rows,
     };
 
     Result r;
+
+    // Packages for a third-party installer: input to that tool, not game
+    // files, so deploying one does nothing at all.
+    const GameAdapter::ExternalInstaller installer = [&] {
+        const GameAdapter *a = GameAdapterRegistry::find(gameId);
+        return a ? a->externalInstaller() : GameAdapter::ExternalInstaller{};
+    }();
 
     // Archive halves, for a game whose archives come in pairs. Each file with
     // one of the suffixes needs its sibling - same name, other suffix, same
@@ -130,6 +156,16 @@ Result scan(const QList<ModEntry> &rows,
                     }
                 }
             }
+        }
+
+        // A package for a third-party installer, which nothing here applies.
+        if (!installer.isEmpty() && row.installStatus == int(InstallStatus::Installed) &&
+            !row.modPath.isEmpty()) {
+            const QStringList pkgs =
+                externalInstallerPackages(row.modPath, installer.exts);
+            if (!pkgs.isEmpty())
+                r.externalInstaller << QStringLiteral("%1: %2").arg(
+                    name, pkgs.join(QStringLiteral(", ")));
         }
 
         // Half an archive, for a game whose archives come in pairs.
@@ -239,6 +275,7 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     body += formatSection(T("launch_warn_section_forbidden"), warnings.forbiddenEnabled);
     body += formatSection(T("launch_warn_section_nvrs"),      warnings.nativeRuntimeDlls);
     body += formatSection(T("launch_warn_section_unpaired"), warnings.unpairedArchives);
+    body += formatSection(T("launch_warn_section_external"), warnings.externalInstaller);
     // Last, and closest to the buttons: it is the one that actually stops the
     // game rather than degrading it.
     body += formatSection(T("launch_warn_section_skse"),
@@ -254,7 +291,8 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     const bool onlySkse =
         warnings.missingDeps.isEmpty() && warnings.emptyInstalls.isEmpty() &&
         warnings.forbiddenEnabled.isEmpty() && warnings.nativeRuntimeDlls.isEmpty() &&
-        warnings.unpairedArchives.isEmpty() && !warnings.scriptExtenderStale.isEmpty();
+        warnings.unpairedArchives.isEmpty() && warnings.externalInstaller.isEmpty() &&
+        !warnings.scriptExtenderStale.isEmpty();
     auto *header = new QLabel(onlySkse
                                   ? T("launch_warn_header_skse")
                                   : T("launch_warn_header").arg(warnings.total()),

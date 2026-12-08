@@ -289,6 +289,24 @@ public:
     };
     virtual ArchiveConfig archiveConfig() const { return {}; }
 
+    // Some games are modded by a third-party installer rather than by placing
+    // files: its packages are input to that tool, not game files, so deploying
+    // one does nothing and the row looks installed anyway. Far Cry 4's scene
+    // works this way off Nexus - .a2/.a3/.a4/.a5/.bin packages fed to the Far
+    // Cry Mod Installer, which rewrites the game's archives in place.
+    //
+    // Naming the suffixes lets the app say so at install and before launch,
+    // and - the part that matters - warn that the two cannot both be used: a
+    // deploy restores what it backed up without looking at what is there now,
+    // so it reverts the tool's work silently. Empty = no such tool.
+    struct ExternalInstaller {
+        QStringList exts; // package suffixes, with the dot
+        QString     name; // the tool, for the message
+        QString     url;  // where it comes from
+        bool        isEmpty() const { return exts.isEmpty(); }
+    };
+    virtual ExternalInstaller externalInstaller() const { return {}; }
+
     // Name of the *Prefs.ini the "Tune INI" dialog edits (resolution,
     // display mode, VSync, shadow preset). It sits in the same
     // Documents/My Games/<myGamesName> dir as the engine ini. Empty = no

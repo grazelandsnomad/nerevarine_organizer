@@ -29,6 +29,11 @@ struct Result {
     // patch.dat; one without the other installs cleanly and then stops the
     // game at boot. "Mod: patch.fat without patch.dat".
     QStringList unpairedArchives;
+    // Packages for a third-party installer rather than game files
+    // (GameAdapter::ExternalInstaller). Deploying one does nothing, and the
+    // tool that can apply it rewrites the game's archives in place, which a
+    // deploy here would revert without saying so. "Mod: _X.bin".
+    QStringList externalInstaller;
     // Script extender, filled in by addScriptExtender(). Notes are whole
     // sentences about the setup (the extender is for another game version, no
     // address library at all); stale rows are one per plugin that predates
@@ -46,7 +51,8 @@ struct Result {
     int total() const {
         return missingDeps.size() + emptyInstalls.size() + forbiddenEnabled.size() +
                nativeRuntimeDlls.size() + unpairedArchives.size() +
-               scriptExtenderNotes.size() + scriptExtenderStale.size();
+               externalInstaller.size() + scriptExtenderNotes.size() +
+               scriptExtenderStale.size();
     }
 };
 
@@ -61,6 +67,12 @@ struct Result {
 // about which plugins are in the game. See openmw::carriedBy.
 // `acknowledgedDlls`: the nv-rs profile's "I know" list (Settings, as
 // nvrs::ackEntry writes it); a mod whose DLLs are on it is not a row.
+// The files in `modPath` that are packages for a third-party installer, by
+// suffix (GameAdapter::ExternalInstaller::exts), sorted and named without
+// their folder. Pure: a path in, a list out, so the install-time warning and
+// the launch scan ask the same question of the same mod.
+QStringList externalInstallerPackages(const QString &modPath, const QStringList &exts);
+
 Result scan(const QList<ModEntry> &rows,
             const ForbiddenModsRegistry *forbidden,
             const QString &gameId,
