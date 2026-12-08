@@ -47,6 +47,8 @@ struct Routes {
     // REDmod's archives, a script in its mod's folder under r6/scripts. Those
     // are never routed.
     QStringList gameFolders = {};
+    // The suffixes looseArchiveSubdir collects (GameAdapter::looseArchiveExts).
+    QStringList looseArchiveExts = {QStringLiteral(".archive"), QStringLiteral(".xl")};
 };
 
 // What of `modPath` goes where, relative to the game root.

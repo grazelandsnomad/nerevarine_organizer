@@ -109,6 +109,11 @@ bool isDataRootName(const QString &folderName)
         // Mafia: The Old Country (Unreal): a mod that ships only its
         // MafiaTheOldCountry/Binaries/... tree keeps that path.
         "mafiatheoldcountry",
+        // Far Cry 4 (Dunia): the engine reads its .fat/.dat archive pairs from
+        // data_win32/, and a mod that is nothing but that folder has to keep
+        // it as its top level, or the overlay lands patch.fat at the install
+        // root, where nothing reads it.
+        "data_win32",
     };
     return kDataRootNames.contains(folderName.toLower());
 }

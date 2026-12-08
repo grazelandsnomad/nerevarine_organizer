@@ -793,6 +793,63 @@ static const root_routes::Routes kCyberpunk{
     QStringLiteral("r6/scripts"),
     {"archive", "r6", "red4ext", "mods", "bin", "engine"}};
 
+// Far Cry 4: the Dunia engine reads .fat/.dat archive pairs from data_win32
+// only, and a bare patch.fat + patch.dat is the commonest shape a replacement
+// mod comes in.
+static const root_routes::Routes kFarCry4{
+    {},
+    {},
+    QStringLiteral("data_win32"),
+    {},
+    {"data_win32", "bin", "support"},
+    {QStringLiteral(".fat"), QStringLiteral(".dat")}};
+
+static void testLooseFatDatPairGoesToDataWin32()
+{
+    std::cout << "\n[root_routes: a bare patch.fat/.dat pair goes to data_win32]\n";
+    QTemporaryDir t;
+    const QString mod = t.filePath("mod");
+    touch(mod + "/patch.fat");
+    touch(mod + "/patch.dat");
+    touch(mod + "/readme.txt");
+    QStringList claimed;
+    const auto  src = root_routes::sourcesFor("Patch", mod, kFarCry4, &claimed);
+    check("one source, since both halves sit in the one folder", src.size() == 1,
+          QString::number(src.size()));
+    check("both named, and aimed at data_win32",
+          !src.isEmpty() && src[0].onlyFiles == QStringList({"patch.dat", "patch.fat"}) &&
+              src[0].destSubdir == QStringLiteral("data_win32"),
+          src.isEmpty() ? QString() : src[0].destSubdir);
+    claimed.sort();
+    check("both claimed, so the overlay pass skips them",
+          claimed == QStringList({"patch.dat", "patch.fat"}), claimed.join(','));
+    // The readme is not routed: the overlay leaves it at the install root,
+    // where Mafia III's lands too, and nothing reads it either way.
+}
+
+static void testAModShippingDataWin32IsLeftAlone()
+{
+    std::cout << "\n[root_routes: a mod that already ships data_win32/ is untouched]\n";
+    QTemporaryDir t;
+    const QString mod = t.filePath("mod");
+    touch(mod + "/data_win32/patch.fat");
+    touch(mod + "/data_win32/patch.dat");
+    QStringList claimed;
+    const auto  src = root_routes::sourcesFor("Good", mod, kFarCry4, &claimed);
+    check("nothing is routed - the overlay already places it right",
+          src.isEmpty() && claimed.isEmpty(), QString::number(src.size()));
+
+    // Wrapped one folder too deep, which the overlay alone would place at
+    // <install>/Extra/data_win32 - not a load path.
+    QTemporaryDir t2;
+    const QString wrapped = t2.filePath("mod");
+    touch(wrapped + "/Extra/data_win32/patch.fat");
+    const auto deep = root_routes::sourcesFor("Deep", wrapped, kFarCry4);
+    check("but a wrapped copy is pulled up to data_win32",
+          deep.size() == 1 && deep[0].destSubdir == QStringLiteral("data_win32"),
+          deep.isEmpty() ? QString() : deep[0].destSubdir);
+}
+
 static void testLooseArchiveIsRoutedToTheModFolder()
 {
     std::cout << "\n[root_routes: a bare .archive goes to archive/pc/mod]\n";
@@ -1108,6 +1165,8 @@ static void run_root_routes()
     routes_section::testLogicModsKeepTheirFolder();
     routes_section::testObsePluginsLeaveData();
     routes_section::testOtherGamesRouteNothing();
+    routes_section::testLooseFatDatPairGoesToDataWin32();
+    routes_section::testAModShippingDataWin32IsLeftAlone();
     routes_section::testLooseArchiveIsRoutedToTheModFolder();
     routes_section::testAWellPackedArchiveIsLeftAlone();
     routes_section::testLooseRedscriptAndMixedMods();
@@ -2068,6 +2127,82 @@ static void testCyberpunkClassification()
 // Mafia III: the install folder overlaid whole, like Cyberpunk, but with the
 // exe at its root - so the deploy folder, the game root and the exe's folder
 // are all one folder.
+// Far Cry 4 (Ubisoft Dunia): the install folder overlaid whole, the exe one
+// level down in bin/. The engine reads packed .fat/.dat archive pairs from the
+// one data_win32/ folder, and a mod ships either that folder or a bare
+// patch.fat + patch.dat pair - which, overlaid where it sits, would land at
+// the install root, where nothing reads it, and the deploy would report
+// success. Only one patch pair can exist and the engine has no loose-file
+// override, so two mods that both ship one replace each other outright; the
+// load order settles which is live.
+static void testFarCry4Classification()
+{
+    std::cout << "\n[Far Cry 4: install folder overlaid, .fat/.dat into data_win32]\n";
+    const GameAdapter *a = GameAdapterRegistry::find("farcry4");
+    check("adapter exists", a != nullptr);
+    if (!a) return;
+    check("Steam app 298110", a->steamAppId() == QStringLiteral("298110"),
+          a->steamAppId());
+    // Read off a real install: bin/ also holds an FC64.dll that is not the exe.
+    check("Steam keeps it in \"Far Cry 4\" with the exe one level down in bin/",
+          a->steamLayout().folder == QStringLiteral("Far Cry 4") &&
+              a->steamLayout().exe == QStringLiteral("bin/FarCry4.exe"),
+          a->steamLayout().folder + "/" + a->steamLayout().exe);
+    check("not sold on GOG, so no GOG layout to try", a->gogLayouts().isEmpty());
+    check("no launcher, so no Launcher button", !a->hasLauncher());
+
+    check("deploys into the folder above the exe (dataSubdir \"..\")",
+          a->dataSubdir() == QStringLiteral(".."), a->dataSubdir());
+    check("overlays as-is rather than hunting for a data root", a->overlayDeploy());
+    // The default ".." would put the game root in steamapps/common, where the
+    // exe check finds no game and the moved-game logic goes looking for one.
+    check("the game root is the deploy folder itself",
+          a->gameRootFromData() == QStringLiteral("."), a->gameRootFromData());
+    const QString install = QStringLiteral("/lib/steamapps/common/Far Cry 4");
+    const QString exeDir  = QFileInfo(install + "/" + a->steamLayout().exe).path();
+    const QString dataDir = QDir::cleanPath(exeDir + "/" + a->dataSubdir());
+    check("so the deploy folder resolves to the install folder", dataDir == install,
+          a->dataSubdir() + " -> " + dataDir);
+    check("and the game root does too",
+          QDir::cleanPath(dataDir + "/" + a->gameRootFromData()) == install);
+
+    // The one rule of its own: archives belong in data_win32 and nowhere else.
+    check("a loose .fat/.dat goes to data_win32",
+          a->looseArchiveSubdir() == QStringLiteral("data_win32"),
+          a->looseArchiveSubdir());
+    check("and it collects .fat/.dat, not Cyberpunk's .archive/.xl",
+          a->looseArchiveExts() == QStringList({".fat", ".dat"}),
+          a->looseArchiveExts().join(','));
+    check("its own top-level folders are named, so a file already in one stays",
+          a->gameFolders().contains(QStringLiteral("data_win32")) &&
+              a->gameFolders().contains(QStringLiteral("bin")) &&
+              a->gameFolders().contains(QStringLiteral("support")),
+          a->gameFolders().join(','));
+    check("no .reds route - that is Cyberpunk's redscript",
+          a->looseScriptSubdir().isEmpty());
+
+    // An overlay game with none of the Bethesda machinery, as Mafia III is.
+    check("no plugin list to write", a->loadOrderStyle() == LoadOrderStyle::Unknown);
+    check("no archive ini to configure",
+          a->archiveConfig().style == GameAdapter::ArchiveConfig::Style::None);
+    check("LOOT does not know this game", a->lootSlug().isEmpty(), a->lootSlug());
+    check("no script extender, no pak route, no .sds-style name routing",
+          a->scriptExtenderLoaders().isEmpty() && a->pakModsSubdir().isEmpty() &&
+              a->vanillaNameRoute().suffix.isEmpty());
+    check("no ScriptHook launcher to run by hand", a->scriptHookLauncher().isEmpty());
+
+    check("its own Nexus section is its id",
+          a->nexusDomain() == QStringLiteral("farcry4"), a->nexusDomain());
+    check("and that domain resolves back to it",
+          GameAdapterRegistry::findByNexusDomain("farcry4") == a);
+    // Nexus has manager integration for it, so files arrive over nxm://.
+    check("not every file is a manual download", !a->manualDownloadsOnly());
+
+    // Built against a real install, but no deploy has been through it yet.
+    check("not pinned until a real install has been through a deploy", !a->pinned());
+    check("stays out of the first-run chooser", !a->builtin());
+}
+
 static void testMafia3Classification()
 {
     std::cout << "\n[Mafia III: install folder overlaid, exe at its root]\n";
@@ -2469,6 +2604,7 @@ static void run_game_adapters()
     adapters_section::testDarkSouls2Classification();
     adapters_section::testCyberpunkClassification();
     adapters_section::testMafia3Classification();
+    adapters_section::testFarCry4Classification();
     adapters_section::testMafia3ScriptHook();
     adapters_section::testMafiaSeriesClassification();
     adapters_section::testKingdomComeClassification();

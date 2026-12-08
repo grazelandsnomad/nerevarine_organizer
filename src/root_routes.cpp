@@ -169,9 +169,8 @@ QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
             out.append({label, obse, {}, {}, routes.extenderPluginsSubdir});
     }
 
-    looseRoute(label, modPath, {QStringLiteral(".archive"), QStringLiteral(".xl")},
-               routes.looseArchiveSubdir, routes.gameFolders, /*keepFolders=*/false, out,
-               claimedRels);
+    looseRoute(label, modPath, routes.looseArchiveExts, routes.looseArchiveSubdir,
+               routes.gameFolders, /*keepFolders=*/false, out, claimedRels);
     // redscript compiles everything under r6/scripts, folders and all.
     looseRoute(label, modPath, {QStringLiteral(".reds")}, routes.looseScriptSubdir,
                routes.gameFolders, /*keepFolders=*/true, out, claimedRels);

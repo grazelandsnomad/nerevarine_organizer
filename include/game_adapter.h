@@ -204,6 +204,12 @@ public:
     // root and nothing ever looks at it. Empty = this game has no such rule.
     virtual QString looseArchiveSubdir() const { return {}; }   // .archive, .xl
     virtual QString looseScriptSubdir()  const { return {}; }   // .reds
+    // What looseArchiveSubdir collects. Cyberpunk's REDengine archives by
+    // default; Far Cry 4's Dunia reads .fat/.dat archive pairs instead.
+    virtual QStringList looseArchiveExts() const
+    {
+        return {QStringLiteral(".archive"), QStringLiteral(".xl")};
+    }
     // The game's own top-level folders, for a game with the two rules above:
     // a file a mod keeps under one of them is already where it belongs and is
     // never moved (see root_routes.h).

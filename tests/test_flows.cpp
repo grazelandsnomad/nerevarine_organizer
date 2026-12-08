@@ -1383,6 +1383,99 @@ void testDeployFlowOverlaysMafia2FromItsInstallRoot()
     QSettings().clear();
 }
 
+// Far Cry 4 (Dunia): the install folder is overlaid, and a .fat/.dat pair goes
+// to data_win32/ whichever of the three shapes the mod shipped it in - bare at
+// the root, already in data_win32/, or wrapped one folder too deep. Placed
+// where a bare pair sits, it would land at the install root, where the engine
+// never looks, and the deploy would say it worked. The game ships its own
+// patch pair, so this also proves the displaced originals come back.
+void testDeployFlowSendsFarCry4ArchivesToDataWin32()
+{
+    std::cout << "testDeployFlowSendsFarCry4ArchivesToDataWin32\n";
+    QSettings().clear();
+    QTemporaryDir tmp;
+    const QString lib  = tmp.path() + "/steamapps";
+    const QString game = lib + "/common/Far Cry 4";
+    const QString mods = tmp.path() + "/mods";
+    writeFile(game + "/bin/FarCry4.exe", "MZ");
+    writeFile(game + "/data_win32/patch.fat", "STOCK FAT");
+    writeFile(game + "/data_win32/patch.dat", "STOCK DAT");
+    writeFile(game + "/data_win32/patch_hd.fat", "STOCK HD FAT");
+    // The three shapes a mod arrives in.
+    writeFile(mods + "/Bare/patch.fat", "MOD FAT");
+    writeFile(mods + "/Bare/patch.dat", "MOD DAT");
+    writeFile(mods + "/Bare/readme.txt", "notes");
+    writeFile(mods + "/Packed/data_win32/patch_hd.fat", "MOD HD FAT");
+    writeFile(mods + "/Deep/Extra/data_win32/patch_chn.fat", "MOD CHN FAT");
+
+    FakeShell shell;
+    shell.gameId       = QStringLiteral("farcry4");
+    shell.modsDirValue = mods;
+    for (const QString &name :
+         {QStringLiteral("Bare"), QStringLiteral("Packed"), QStringLiteral("Deep")}) {
+        ModEntry e      = ModEntry::named(name);
+        e.modPath       = mods + "/" + name;
+        e.installStatus = 1;
+        e.checked       = true;
+        shell.modelStore.append(e);
+    }
+    Settings::setDataDir(shell.gameId, game);
+
+    const QString manifest = resolveUserStatePath("deploy_manifest_modlist.json");
+    const QString backup   = resolveUserStatePath("deploy_backup_modlist");
+    writeFile(manifest, "{}");
+    const auto read = [](const QString &p) {
+        QFile f(p);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+
+    DeployFlow flow(shell);
+    bool       ran = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; });
+    check("the re-sync ran through to its continuation", ran);
+    check("a bare pair went to data_win32, both halves",
+          read(game + "/data_win32/patch.fat") == "MOD FAT" &&
+              read(game + "/data_win32/patch.dat") == "MOD DAT",
+          read(game + "/data_win32/patch.fat"));
+    check("and not to the install root, where nothing reads it",
+          !QFileInfo::exists(game + "/patch.fat") &&
+              !QFileInfo::exists(game + "/patch.dat"));
+    check("a mod that already ships data_win32/ lands there once",
+          read(game + "/data_win32/patch_hd.fat") == "MOD HD FAT",
+          read(game + "/data_win32/patch_hd.fat"));
+    check("and is not nested a second time",
+          !QFileInfo::exists(game + "/data_win32/data_win32/patch_hd.fat"));
+    check("a pair wrapped one folder too deep is pulled up to data_win32",
+          read(game + "/data_win32/patch_chn.fat") == "MOD CHN FAT",
+          read(game + "/data_win32/patch_chn.fat"));
+    check("and its wrapper is not left in the game folder",
+          !QFileInfo::exists(game + "/Extra/data_win32/patch_chn.fat"));
+
+    // Turning the two patch mods off restores what they displaced. The third
+    // stays on, since a re-sync with nothing enabled has no sources and returns
+    // before undeploying - the Undeploy action is what clears the last mod.
+    shell.modelStore.setRole(0, Qt::CheckStateRole, int(Qt::Unchecked));
+    shell.modelStore.setRole(1, Qt::CheckStateRole, int(Qt::Unchecked));
+    bool again = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { again = true; });
+    check("the second re-sync ran through too", again);
+    check("the game's own patch pair is back, byte for byte",
+          read(game + "/data_win32/patch.fat") == "STOCK FAT" &&
+              read(game + "/data_win32/patch.dat") == "STOCK DAT",
+          read(game + "/data_win32/patch.fat"));
+    check("and so is its patch_hd.fat",
+          read(game + "/data_win32/patch_hd.fat") == "STOCK HD FAT",
+          read(game + "/data_win32/patch_hd.fat"));
+    check("the mod still enabled keeps its archive in data_win32",
+          read(game + "/data_win32/patch_chn.fat") == "MOD CHN FAT",
+          read(game + "/data_win32/patch_chn.fat"));
+
+    QFile::remove(manifest);
+    QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
+    QDir(backup).removeRecursively();
+    QSettings().clear();
+}
+
 // Mafia: The Old Country (Unreal): paks go to Content/Paks/~mods from wherever
 // the mod keeps them, each exactly once, and anything else overlays the
 // install folder. Built against this mock, not a real install.
@@ -1905,6 +1998,7 @@ int main(int argc, char **argv)
     testDeployFlowSendsALooseSdsWhereTheGameKeepsIt();
     testDeployFlowOverlaysMafia2FromItsInstallRoot();
     testDeployFlowSendsOldCountryPaksToMods();
+    testDeployFlowSendsFarCry4ArchivesToDataWin32();
     testDeployFlowGivesEachKingdomComeModItsOwnFolder();
     testDeployFlowWritesKingdomComesLoadOrder();
     testStartScriptHookRunsBesideTheRunningGame();

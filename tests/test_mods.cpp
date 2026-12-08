@@ -720,6 +720,11 @@ static void run_install_layout()
     expectDive("does not dive into bare edit/", {"edit"}, {}, QString());
     expectDive("does not dive into bare MafiaTheOldCountry/", {"MafiaTheOldCountry"}, {},
                QString());
+    // Far Cry 4: the Dunia engine reads its .fat/.dat pairs from data_win32/,
+    // and a mod that is only that folder needs it kept as the top folder, or
+    // the overlay lands patch.fat at the install root where nothing reads it.
+    expectDive("does not dive into bare data_win32/", {"data_win32"}, {}, QString());
+    expectDive("data_win32 check is case-insensitive", {"Data_Win32"}, {}, QString());
     expectDive("still dives into a wrapper around pc/", {"Better Cars v2"}, {},
                "Better Cars v2");
     // A wrapper that merely CONTAINS one still dives - the rule is about the
