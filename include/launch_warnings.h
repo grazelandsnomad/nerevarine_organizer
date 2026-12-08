@@ -24,6 +24,11 @@ struct Result {
     // The mod folder and the DLLs behind each of those rows, in the same
     // order, so "don't warn about these again" can record exactly what it saw.
     QList<QPair<QString, QStringList>> nativeRuntimeDllMods;
+    // Half an archive, for a game whose archives come in pairs
+    // (GameAdapter::archivePairExts). Far Cry 4's patch.fat indexes
+    // patch.dat; one without the other installs cleanly and then stops the
+    // game at boot. "Mod: patch.fat without patch.dat".
+    QStringList unpairedArchives;
     // Script extender, filled in by addScriptExtender(). Notes are whole
     // sentences about the setup (the extender is for another game version, no
     // address library at all); stale rows are one per plugin that predates
@@ -39,9 +44,9 @@ struct Result {
     QString     scriptExtenderExplain;
 
     int total() const {
-        return missingDeps.size() + emptyInstalls.size() + forbiddenEnabled.size()
-             + nativeRuntimeDlls.size()
-             + scriptExtenderNotes.size() + scriptExtenderStale.size();
+        return missingDeps.size() + emptyInstalls.size() + forbiddenEnabled.size() +
+               nativeRuntimeDlls.size() + unpairedArchives.size() +
+               scriptExtenderNotes.size() + scriptExtenderStale.size();
     }
 };
 

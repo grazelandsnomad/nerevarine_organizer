@@ -108,6 +108,52 @@ void testAnEmptyInstallIsFlaggedAndAnyContentClearsIt()
           r.emptyInstalls.first().startsWith(QStringLiteral("Empty:")));
 }
 
+// Far Cry 4's archives come in pairs: patch.fat indexes patch.dat. A mod
+// shipping half of one installs cleanly and then stops the game at boot, the
+// commonest complaint for that game, so the half is named before the start.
+// Only for a game whose adapter says its archives are paired.
+void testHalfAnArchivePairIsNamed()
+{
+    std::cout << "\n[a mod shipping one half of an archive pair]\n";
+    QTemporaryDir dir;
+    const auto    put = [&](const QString &rel) {
+        const QString p = dir.filePath(rel);
+        QDir().mkpath(QFileInfo(p).path());
+        QFile f(p);
+        check("fixture file opens", f.open(QIODevice::WriteOnly));
+        f.write("x");
+    };
+    put(QStringLiteral("Half/data_win32/patch.fat"));
+    put(QStringLiteral("Whole/data_win32/patch.fat"));
+    put(QStringLiteral("Whole/data_win32/patch.dat"));
+    put(QStringLiteral("Bare/patch.dat"));
+
+    const QList<ModEntry> rows = {
+        mod(QStringLiteral("Half"), true, 1, dir.filePath(QStringLiteral("Half"))),
+        mod(QStringLiteral("Whole"), true, 1, dir.filePath(QStringLiteral("Whole"))),
+        mod(QStringLiteral("Bare"), true, 1, dir.filePath(QStringLiteral("Bare"))),
+    };
+
+    const auto r = launch_warnings::scan(rows, nullptr, QStringLiteral("farcry4"));
+    check("the two halves are named, the complete pair is not",
+          r.unpairedArchives.size() == 2, r.unpairedArchives.join("; "));
+    check("the .fat with no .dat says which is missing",
+          r.unpairedArchives.filter(QStringLiteral("Half: patch.fat without patch.dat"))
+                  .size() == 1,
+          r.unpairedArchives.join("; "));
+    check("and so does the .dat with no .fat",
+          r.unpairedArchives.filter(QStringLiteral("Bare: patch.dat without patch.fat"))
+                  .size() == 1,
+          r.unpairedArchives.join("; "));
+    check("they count toward the dialog's total", r.total() >= 2,
+          QString::number(r.total()));
+
+    // A game whose archives are not paired says nothing about any of this.
+    check("no pair rule, no rows",
+          launch_warnings::scan(rows, nullptr, QStringLiteral("cyberpunk2077"))
+              .unpairedArchives.isEmpty());
+}
+
 void testForbiddenModsAreCaughtByModPage()
 {
     std::cout << "\n[an enabled mod on the forbidden list]\n";
@@ -261,6 +307,7 @@ int main(int argc, char **argv)
     testMissingDependenciesAreNamedPerEntry();
     testAnEmptyInstallIsFlaggedAndAnyContentClearsIt();
     testForbiddenModsAreCaughtByModPage();
+    testHalfAnArchivePairIsNamed();
     testScriptExtenderRowsOnlyExistWithFindings();
     testTheStartButtonStandsDownWhileRunning();
     testTheRunningStateAlwaysEnds();

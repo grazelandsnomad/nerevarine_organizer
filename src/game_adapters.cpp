@@ -771,6 +771,13 @@ public:
     bool    overlayDeploy() const override { return true; }
     QString gameRootFromData() const override { return QStringLiteral("."); }
 
+    // An archive is a pair: patch.fat indexes patch.dat. Half of one installs
+    // cleanly and then black-screens at boot, the commonest complaint there is.
+    QStringList archivePairExts() const override
+    {
+        return {QStringLiteral(".fat"), QStringLiteral(".dat")};
+    }
+
     // The engine reads archives from data_win32 and nowhere else.
     QString looseArchiveSubdir() const override { return QStringLiteral("data_win32"); }
     QStringList looseArchiveExts() const override

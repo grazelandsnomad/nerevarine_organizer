@@ -72,6 +72,15 @@ Result scan(const QList<ModEntry> &rows,
 
     Result r;
 
+    // Archive halves, for a game whose archives come in pairs. Each file with
+    // one of the suffixes needs its sibling - same name, other suffix, same
+    // folder - and the mod shipping half of one is named here rather than left
+    // to a black screen at boot.
+    const QStringList pairExts = [&] {
+        const GameAdapter *a = GameAdapterRegistry::find(gameId);
+        return a ? a->archivePairExts() : QStringList{};
+    }();
+
     // nv-rs (nvrs.h) never loads an x86 DLL: a plugin that is not built in
     // does nothing, and the mod that shipped it is in the game minus the part
     // that needed it. Said here, before the start, rather than left to the
@@ -121,6 +130,30 @@ Result scan(const QList<ModEntry> &rows,
                     }
                 }
             }
+        }
+
+        // Half an archive, for a game whose archives come in pairs.
+        if (pairExts.size() == 2 && row.installStatus == int(InstallStatus::Installed) &&
+            !row.modPath.isEmpty()) {
+            QStringList  orphans;
+            QDirIterator it(row.modPath, QDir::Files | QDir::NoDotAndDotDot,
+                            QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                const QFileInfo fi(it.next());
+                const QString   lower = fi.fileName().toLower();
+                for (int half = 0; half < 2; ++half) {
+                    if (!lower.endsWith(pairExts[half], Qt::CaseInsensitive)) continue;
+                    const QString other = fi.absolutePath() + QLatin1Char('/') +
+                                          fi.completeBaseName() + pairExts[1 - half];
+                    if (!QFileInfo::exists(other))
+                        orphans << QStringLiteral("%1 without %2")
+                                       .arg(fi.fileName(),
+                                            fi.completeBaseName() + pairExts[1 - half]);
+                }
+            }
+            orphans.sort();
+            for (const QString &o : std::as_const(orphans))
+                r.unpairedArchives << QStringLiteral("%1: %2").arg(name, o);
         }
 
         // DLLs under a native engine (see nativeEngine above).
@@ -205,6 +238,7 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     body += formatSection(T("launch_warn_section_empty"),     warnings.emptyInstalls);
     body += formatSection(T("launch_warn_section_forbidden"), warnings.forbiddenEnabled);
     body += formatSection(T("launch_warn_section_nvrs"),      warnings.nativeRuntimeDlls);
+    body += formatSection(T("launch_warn_section_unpaired"), warnings.unpairedArchives);
     // Last, and closest to the buttons: it is the one that actually stops the
     // game rather than degrading it.
     body += formatSection(T("launch_warn_section_skse"),
@@ -217,11 +251,10 @@ Choice showDialog(QWidget *parent, const Result &warnings)
 
     // A stale script-extender plugin does not "may misbehave": the game shows
     // one message box and quits. When that is the whole of it, say so.
-    const bool onlySkse = warnings.missingDeps.isEmpty()
-                       && warnings.emptyInstalls.isEmpty()
-                       && warnings.forbiddenEnabled.isEmpty()
-                       && warnings.nativeRuntimeDlls.isEmpty()
-                       && !warnings.scriptExtenderStale.isEmpty();
+    const bool onlySkse =
+        warnings.missingDeps.isEmpty() && warnings.emptyInstalls.isEmpty() &&
+        warnings.forbiddenEnabled.isEmpty() && warnings.nativeRuntimeDlls.isEmpty() &&
+        warnings.unpairedArchives.isEmpty() && !warnings.scriptExtenderStale.isEmpty();
     auto *header = new QLabel(onlySkse
                                   ? T("launch_warn_header_skse")
                                   : T("launch_warn_header").arg(warnings.total()),

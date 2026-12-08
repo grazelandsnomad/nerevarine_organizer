@@ -204,6 +204,13 @@ public:
     // root and nothing ever looks at it. Empty = this game has no such rule.
     virtual QString looseArchiveSubdir() const { return {}; }   // .archive, .xl
     virtual QString looseScriptSubdir()  const { return {}; }   // .reds
+    // Suffixes that must travel together: an archive split across an index
+    // and a data file, where half of it is worse than none. Far Cry 4's Dunia
+    // reads <name>.fat beside <name>.dat, and a mod shipping one without the
+    // other installs cleanly and then black-screens at boot. Empty = this
+    // game has no such pair (launch_warnings reports the halves).
+    virtual QStringList archivePairExts() const { return {}; }
+
     // What looseArchiveSubdir collects. Cyberpunk's REDengine archives by
     // default; Far Cry 4's Dunia reads .fat/.dat archive pairs instead.
     virtual QStringList looseArchiveExts() const
