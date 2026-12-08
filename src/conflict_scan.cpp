@@ -8,14 +8,21 @@
 #include "bsareader.h"
 #include "pluginparser.h"
 
-ConflictMap scanConflicts(QList<ConflictScanInput> mods,
-                          std::shared_ptr<std::atomic<bool>> cancel)
+ConflictMap scanConflicts(QList<ConflictScanInput>           mods,
+                          std::shared_ptr<std::atomic<bool>> cancel,
+                          const root_routes::Routes         &routes)
 {
     static const QStringList contentExts{".esp", ".esm", ".omwaddon", ".omwscripts"};
     ConflictMap all;
 
     for (const auto &m : mods) {
         if (cancel->load()) return {};
+
+        // Where this mod's routed files land, so a bare patch.fat and a
+        // data_win32/patch.fat are listed under the one path they share,
+        // matching the arrows the mod list paints.
+        const QHash<QString, QString> dests =
+            root_routes::destinations(m.modPath, routes);
 
         // Same data= roots as syncOpenMWConfig: plugin dirs, then resource
         // roots as fallback for pure-asset mods.
@@ -39,7 +46,7 @@ ConflictMap scanConflicts(QList<ConflictScanInput> mods,
                 const QString rel  = full.mid(rootLen).toLower();
                 if (rel.isEmpty()) continue;
 
-                all[rel].append({m.modLabel, root, QString()});
+                all[dests.value(rel, rel)].append({m.modLabel, root, QString()});
 
                 // Peek inside .bsa so packed assets show up alongside loose
                 // files. listTes3BsaFiles returns empty for non-TES3 BSAs

@@ -11,6 +11,7 @@
 #include "modlistdelegate.h"
 #include "mod_row.h"
 #include "modroles.h"
+#include "root_routes.h"
 #include "translation_mod.h"
 #include "translation_progress.h"
 #include "translator.h"
@@ -3095,7 +3096,9 @@ void MainWindow::onInspectConflicts()
     // Phase 2+3 (scan off-thread behind a progress dialog, then render the
     // provider tree) live in conflict_inspector so this TU keeps only the
     // snapshot that has to happen on the UI thread.
-    conflict_inspector::show(this, snapshot);
+    conflict_inspector::show(
+        this, snapshot,
+        root_routes::forAdapter(GameAdapterRegistry::find(currentGameId())));
 }
 
 
@@ -3916,7 +3919,12 @@ void MainWindow::runConflictScan()
         if (path.isEmpty() || !QDir(path).exists()) continue;
         mods.append({path, it->text()});
     }
-    m_loadCtl->scanConflicts(mods);
+    // Keyed on where each file LANDS: an overlay game routes some of them
+    // (a bare .archive to archive/pc/mod, a bare patch.fat to data_win32),
+    // and two mods that ship the same file in different shapes replace each
+    // other without looking alike inside their own folders.
+    m_loadCtl->scanConflicts(
+        mods, root_routes::forAdapter(GameAdapterRegistry::find(currentGameId())));
 }
 
 void MainWindow::onConflictsScanned(

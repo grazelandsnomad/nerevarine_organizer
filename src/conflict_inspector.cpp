@@ -25,7 +25,8 @@
 
 namespace conflict_inspector {
 
-void show(QWidget *parent, const QList<ConflictScanInput> &snapshot)
+void show(QWidget *parent, const QList<ConflictScanInput> &snapshot,
+          const root_routes::Routes &routes)
 {
     // --- Run the scan off-thread behind a modal progress dialog with cancel ---
     auto cancel = std::make_shared<std::atomic<bool>>(false);
@@ -45,7 +46,7 @@ void show(QWidget *parent, const QList<ConflictScanInput> &snapshot)
     QObject::connect(&progress, &QProgressDialog::canceled, &progress,
                      [cancel] { cancel->store(true); });
 
-    watcher.setFuture(QtConcurrent::run(scanConflicts, snapshot, cancel));
+    watcher.setFuture(QtConcurrent::run(scanConflicts, snapshot, cancel, routes));
     progress.exec();
     watcher.waitForFinished();   // ensure the worker thread has actually stopped
 

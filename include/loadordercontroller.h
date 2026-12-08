@@ -10,6 +10,7 @@
 #include <QStringList>
 
 #include "conflict_direction.h"
+#include "root_routes.h"
 #include "plugin_records.h"
 #include "plugin_strings.h"
 
@@ -86,7 +87,13 @@ public:
     // that mod's file conflicts (see conflict_direction), plus modPath -> the
     // mods whose PLUGINS rewrite the same records (see plugin_records). The
     // second kind shares no file at all, so it is invisible to the first.
-    void scanConflicts(const QList<conflict_direction::Mod> &modsInLoadOrder);
+    //
+    // `routes` is where the active game sends a mod's routed files
+    // (root_routes::forAdapter). Two mods conflict when their files land on
+    // the same path, which is not the same as shipping the same path: a bare
+    // patch.fat and a data_win32/patch.fat replace each other.
+    void scanConflicts(const QList<conflict_direction::Mod> &modsInLoadOrder,
+                       const root_routes::Routes            &routes = {});
 
     // Fire a missing-master scan (Morrowind-only; caller guards the profile
     // check).  For every plugin in `enabledMods`, reads the TES3 header and
@@ -167,6 +174,7 @@ private:
     // Newest request that arrived while a scan was in flight, run once when
     // it lands, so the last edit is the one on screen.
     QList<conflict_direction::Mod> m_pendingConflictMods;
+    root_routes::Routes            m_pendingConflictRoutes;
     bool                           m_conflictScanPending = false;
 
     // Translation-scan QThread lifecycle, plus the extracted-string cache it

@@ -33,6 +33,8 @@
 #include <QList>
 #include <QString>
 
+class GameAdapter;
+
 namespace root_routes {
 
 struct Routes {
@@ -50,6 +52,20 @@ struct Routes {
     // The suffixes looseArchiveSubdir collects (GameAdapter::looseArchiveExts).
     QStringList looseArchiveExts = {QStringLiteral(".archive"), QStringLiteral(".xl")};
 };
+
+// The routes a game's adapter asks for. One place, so the deploy and the
+// conflict scan cannot disagree about where a mod's files land.
+Routes forAdapter(const ::GameAdapter *adapter);
+
+// Where each of `modPath`'s ROUTED files lands, relative to the game root:
+// mod-relative path -> destination-relative path, both lowercased. A file with
+// no route is absent, and a caller keys it on its own path.
+//
+// The conflict scan needs this because a mod that ships a bare patch.fat and
+// one that ships data_win32/patch.fat replace the same file, and keyed on the
+// path inside the mod folder they look like two unrelated files. Pure apart
+// from reading the mod folder, so it runs on the scan thread.
+QHash<QString, QString> destinations(const QString &modPath, const Routes &routes);
 
 // What of `modPath` goes where, relative to the game root.
 //

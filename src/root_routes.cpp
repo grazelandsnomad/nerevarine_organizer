@@ -1,5 +1,7 @@
 #include "root_routes.h"
 
+#include "game_adapter.h"
+
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
@@ -122,6 +124,41 @@ void looseRoute(const QString &label, const QString &modPath, const QStringList 
 }
 
 } // namespace
+
+Routes forAdapter(const ::GameAdapter *adapter)
+{
+    if (!adapter) return {};
+    return {adapter->pakModsSubdir(),      adapter->extenderPluginsSubdir(),
+            adapter->looseArchiveSubdir(), adapter->looseScriptSubdir(),
+            adapter->gameFolders(),        adapter->looseArchiveExts()};
+}
+
+QHash<QString, QString> destinations(const QString &modPath, const Routes &routes)
+{
+    QHash<QString, QString> out;
+    if (modPath.isEmpty() || !QDir(modPath).exists()) return out;
+    const QDir base(modPath);
+    // sourcesFor gives, per routed group, the source folder, the file names in
+    // it (empty = the whole folder) and the destination relative to the game
+    // root. That is every routed shape, not just the loose archives.
+    for (const auto &src : sourcesFor(QString(), modPath, routes)) {
+        if (src.destSubdir.isEmpty()) continue;
+        QStringList names = src.onlyFiles;
+        if (names.isEmpty()) {
+            // A whole-folder route (a script extender's plugins folder): every
+            // file under it goes, keeping the path below the folder.
+            QDirIterator it(src.dir, QDir::Files | QDir::NoDotAndDotDot,
+                            QDirIterator::Subdirectories);
+            while (it.hasNext()) names << QDir(src.dir).relativeFilePath(it.next());
+        }
+        for (const QString &name : std::as_const(names)) {
+            const QString rel = base.relativeFilePath(src.dir + QLatin1Char('/') + name);
+            out.insert(rel.toLower(),
+                       (src.destSubdir + QLatin1Char('/') + name).toLower());
+        }
+    }
+    return out;
+}
 
 QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
                                                 const QString &modPath,

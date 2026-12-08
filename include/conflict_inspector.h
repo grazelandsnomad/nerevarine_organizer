@@ -19,6 +19,7 @@ namespace conflict_inspector {
 
 // Modal. Scans `snapshot` off-thread with a cancel button; nothing is shown if
 // the user cancels.
-void show(QWidget *parent, const QList<ConflictScanInput> &snapshot);
+void show(QWidget *parent, const QList<ConflictScanInput> &snapshot,
+          const root_routes::Routes &routes = {});
 
 } // namespace conflict_inspector

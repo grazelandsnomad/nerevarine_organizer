@@ -29,9 +29,10 @@
 class ConflictScanWorker : public QThread {
     static constexpr int kMaxShownFiles = 8;
 public:
-    explicit ConflictScanWorker(const QList<conflict_direction::Mod> &mods,
-                                QObject *parent = nullptr)
-        : QThread(parent), m_mods(mods) {}
+    ConflictScanWorker(const QList<conflict_direction::Mod> &mods,
+                       const root_routes::Routes &routes, QObject *parent = nullptr)
+        : QThread(parent), m_mods(mods), m_routes(routes)
+    {}
 
     // Read only after finished() fires.
     const QHash<QString, conflict_direction::Directions> &results() const
@@ -58,6 +59,10 @@ protected:
             QDir dir(m_mods[i].path);
             if (!dir.exists()) continue;
             plugin_records::ModPlugins mp{m_mods[i].path, m_mods[i].name, {}, {}};
+            // Where this mod's routed files land, so two mods that ship the
+            // same file in different shapes key on the same destination.
+            const QHash<QString, QString> dests =
+                root_routes::destinations(m_mods[i].path, m_routes);
             QDirIterator dit(m_mods[i].path, QDir::Files | QDir::NoDotAndDotDot,
                              QDirIterator::Subdirectories);
             while (dit.hasNext()) {
@@ -65,7 +70,12 @@ protected:
                 dit.next();
                 QString rel = dir.relativeFilePath(dit.filePath()).toLower();
                 if (rel.endsWith(".txt")) continue;  // .txt never triggers conflicts
-                fileOwners[rel].append(i);
+                // Keyed on where the file LANDS, not where the mod keeps it.
+                // A mod shipping a bare patch.fat and one shipping
+                // data_win32/patch.fat replace the same file; keyed on the
+                // path inside the mod folder they look unrelated and neither
+                // row ever shows an arrow.
+                fileOwners[dests.value(rel, rel)].append(i);
 
                 // Record-level pass. scan() rejects anything that isn't a
                 // TES4-family plugin on the 4-byte magic, so a Morrowind list
@@ -90,6 +100,7 @@ protected:
 
 private:
     QList<conflict_direction::Mod>                        m_mods;
+    root_routes::Routes                                   m_routes;
     QHash<QString, conflict_direction::Directions>        m_results;
     QHash<QString, QList<plugin_records::RecordClash>>    m_recordClashes;
 };
@@ -429,7 +440,8 @@ void LoadOrderController::scanTranslations(
 }
 
 void LoadOrderController::scanConflicts(
-    const QList<conflict_direction::Mod> &modsInLoadOrder)
+    const QList<conflict_direction::Mod> &modsInLoadOrder,
+    const root_routes::Routes            &routes)
 {
     // One worker at a time, and "in flight" means it EXISTS - from creation
     // until its own finished handler has run - not that its run() has not
@@ -448,12 +460,13 @@ void LoadOrderController::scanConflicts(
     // A request that arrives in flight is kept, newest wins, and run when the
     // current one lands - dropping it left the last edit's arrows unpainted.
     if (m_activeScanner) {
-        m_pendingConflictMods = modsInLoadOrder;
-        m_conflictScanPending = true;
+        m_pendingConflictMods   = modsInLoadOrder;
+        m_pendingConflictRoutes = routes;
+        m_conflictScanPending   = true;
         return;
     }
 
-    auto *worker = new ConflictScanWorker(modsInLoadOrder, this);
+    auto *worker    = new ConflictScanWorker(modsInLoadOrder, routes, this);
     m_activeScanner = worker;
     connect(worker, &QThread::finished, this, [this, worker] {
         // Copy results before deleting the worker so a Direct signal still
@@ -470,7 +483,8 @@ void LoadOrderController::scanConflicts(
         emit conflictsScanned(results, clashes);
         if (m_conflictScanPending) {
             m_conflictScanPending = false;
-            scanConflicts(std::exchange(m_pendingConflictMods, {}));
+            scanConflicts(std::exchange(m_pendingConflictMods, {}),
+                          std::exchange(m_pendingConflictRoutes, {}));
         }
     });
     worker->start(QThread::LowPriority);

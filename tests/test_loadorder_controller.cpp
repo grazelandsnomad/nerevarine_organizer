@@ -15,6 +15,7 @@
 // Mod folders are built in a QTemporaryDir; no game, no plugins needed.
 
 #include "loadordercontroller.h"
+#include "root_routes.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -60,6 +61,55 @@ bool pumpUntil(const std::function<bool()> &done, int ms = 20000)
 }
 
 using Results = QHash<QString, conflict_direction::Directions>;
+
+// Two mods replace the same file while shipping it at different paths. An
+// overlay game routes a bare archive into the one folder its engine reads, so
+// a Far Cry 4 mod shipping patch.fat and one shipping data_win32/patch.fat
+// both end up as data_win32/patch.fat - and keyed on the path inside the mod
+// folder they look unrelated, so neither row ever showed an arrow while the
+// second silently won. Keyed on the destination they conflict, as they do on
+// disk.
+void testTwoShapesOfTheSameFileConflict()
+{
+    std::cout << "\n[two mods that ship the same file in different shapes]\n";
+    QTemporaryDir t;
+    const auto    bare   = makeMod(t, "Bare", {"patch.fat"});
+    const auto    packed = makeMod(t, "Packed", {"data_win32/patch.fat"});
+
+    const root_routes::Routes farCry4{{},
+                                      {},
+                                      QStringLiteral("data_win32"),
+                                      {},
+                                      {"data_win32", "bin", "support"},
+                                      {QStringLiteral(".fat"), QStringLiteral(".dat")}};
+
+    LoadOrderController c;
+    QList<Results>      got;
+    QObject::connect(&c, &LoadOrderController::conflictsScanned,
+                     [&](const Results &r, const auto &) { got << r; });
+
+    // Without the game's routes, nothing says the two land together.
+    c.scanConflicts({bare, packed});
+    check("unrouted, the two look like unrelated files",
+          pumpUntil([&] { return got.size() >= 1; }) && got[0].isEmpty(),
+          got.isEmpty() ? QString() : QString::number(got[0].size()));
+
+    // With them, they are the same file and the lower one wins.
+    got.clear();
+    c.scanConflicts({bare, packed}, farCry4);
+    check("routed, the scan delivers a verdict",
+          pumpUntil([&] { return got.size() >= 1; }));
+    if (got.isEmpty()) return;
+    check("both rows are in it",
+          got[0].contains(bare.path) && got[0].contains(packed.path),
+          QString::number(got[0].size()));
+    check("the one above is overwritten by the one below",
+          !got[0].value(bare.path).overwrittenBy.isEmpty() &&
+              got[0].value(bare.path).overwrites.isEmpty());
+    check("and the one below overwrites it",
+          !got[0].value(packed.path).overwrites.isEmpty() &&
+              got[0].value(packed.path).overwrittenBy.isEmpty());
+}
 
 void testRequestInTheGap()
 {
@@ -176,6 +226,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     std::cout << "=== LoadOrderController scan lifecycle ===\n";
+    testTwoShapesOfTheSameFileConflict();
     testRequestInTheGap();
     testRequestMidScanIsServed();
     testTranslationRequestInTheGap();
