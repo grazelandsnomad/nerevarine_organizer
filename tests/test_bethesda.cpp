@@ -2127,95 +2127,133 @@ static void testCyberpunkClassification()
 // Mafia III: the install folder overlaid whole, like Cyberpunk, but with the
 // exe at its root - so the deploy folder, the game root and the exe's folder
 // are all one folder.
-// Far Cry 4 (Ubisoft Dunia): the install folder overlaid whole, the exe one
-// level down in bin/. The engine reads packed .fat/.dat archive pairs from the
-// one data_win32/ folder, and a mod ships either that folder or a bare
-// patch.fat + patch.dat pair - which, overlaid where it sits, would land at
-// the install root, where nothing reads it, and the deploy would report
-// success. Only one patch pair can exist and the engine has no loose-file
-// override, so two mods that both ship one replace each other outright; the
-// load order settles which is live.
-static void testFarCry4Classification()
+// The Far Cry family (Ubisoft Dunia): the install folder overlaid whole, the
+// exe one level down in bin/. The engine reads packed .fat/.dat archive pairs
+// from ONE folder, and which folder is the thing the family does not agree
+// on - 4 and Primal use data_win32, New Dawn keeps its a level deeper under
+// data_final/pc and has no data_win32 at all. A mod ships either that folder
+// or a bare patch.fat + patch.dat pair, which overlaid where it sits would
+// land at the install root, where nothing reads it, and the deploy would
+// report success. Only one patch pair can exist and the engine has no
+// loose-file override, so two mods that both ship one replace each other and
+// the load order settles it.
+//
+// Every row here was read off a real install: the names resist guessing, as
+// Primal's FCPrimal.exe and Far Cry 4's FarCry4.exe-beside-an-FC64.dll show.
+static void testFarCrySeriesClassification()
 {
-    std::cout << "\n[Far Cry 4: install folder overlaid, .fat/.dat into data_win32]\n";
-    const GameAdapter *a = GameAdapterRegistry::find("farcry4");
-    check("adapter exists", a != nullptr);
-    if (!a) return;
-    check("Steam app 298110", a->steamAppId() == QStringLiteral("298110"),
-          a->steamAppId());
-    // Read off a real install: bin/ also holds an FC64.dll that is not the exe.
-    check("Steam keeps it in \"Far Cry 4\" with the exe one level down in bin/",
-          a->steamLayout().folder == QStringLiteral("Far Cry 4") &&
-              a->steamLayout().exe == QStringLiteral("bin/FarCry4.exe"),
-          a->steamLayout().folder + "/" + a->steamLayout().exe);
-    check("not sold on GOG, so no GOG layout to try", a->gogLayouts().isEmpty());
-    check("no launcher, so no Launcher button", !a->hasLauncher());
+    std::cout
+        << "\n[Far Cry 4, Primal, New Dawn: install overlaid, archives in one folder]\n";
+    struct Want {
+        const char *id, *app, *folder, *exe, *archives, *topFolder;
+    };
+    const Want wants[] = {
+        {"farcry4", "298110", "Far Cry 4", "bin/FarCry4.exe", "data_win32", "data_win32"},
+        {"farcryprimal", "371660", "Far Cry Primal", "bin/FCPrimal.exe", "data_win32",
+         "data_win32"},
+        {"farcrynewdawn", "939960", "Far Cry New Dawn", "bin/FarCryNewDawn.exe",
+         "data_final/pc", "data_final"},
+    };
+    for (const Want &w : wants) {
+        const QString      id = QString::fromLatin1(w.id);
+        const GameAdapter *a  = GameAdapterRegistry::find(id);
+        check(qPrintable(id + ": adapter exists"), a != nullptr);
+        if (!a) continue;
+        check(qPrintable(id + ": Steam app"), a->steamAppId() == QLatin1String(w.app),
+              a->steamAppId());
+        check(qPrintable(id + ": Steam folder and exe"),
+              a->steamLayout().folder == QLatin1String(w.folder) &&
+                  a->steamLayout().exe == QLatin1String(w.exe),
+              a->steamLayout().folder + "/" + a->steamLayout().exe);
+        check(qPrintable(id + ": not sold on GOG"), a->gogLayouts().isEmpty());
+        check(qPrintable(id + ": no launcher"), !a->hasLauncher());
 
-    check("deploys into the folder above the exe (dataSubdir \"..\")",
-          a->dataSubdir() == QStringLiteral(".."), a->dataSubdir());
-    check("overlays as-is rather than hunting for a data root", a->overlayDeploy());
-    // The default ".." would put the game root in steamapps/common, where the
-    // exe check finds no game and the moved-game logic goes looking for one.
-    check("the game root is the deploy folder itself",
-          a->gameRootFromData() == QStringLiteral("."), a->gameRootFromData());
-    const QString install = QStringLiteral("/lib/steamapps/common/Far Cry 4");
-    const QString exeDir  = QFileInfo(install + "/" + a->steamLayout().exe).path();
-    const QString dataDir = QDir::cleanPath(exeDir + "/" + a->dataSubdir());
-    check("so the deploy folder resolves to the install folder", dataDir == install,
-          a->dataSubdir() + " -> " + dataDir);
-    check("and the game root does too",
-          QDir::cleanPath(dataDir + "/" + a->gameRootFromData()) == install);
+        // The deploy folder, the game root and the install folder are one. The
+        // default gameRootFromData ".." would name steamapps/common, where the
+        // exe check finds no game. This is what catches a wrong exe depth.
+        const QString install = QStringLiteral("/lib/steamapps/common/") + w.folder;
+        const QString exeDir  = QFileInfo(install + "/" + a->steamLayout().exe).path();
+        const QString dataDir = QDir::cleanPath(exeDir + "/" + a->dataSubdir());
+        check(qPrintable(id + ": deploys into the install folder"), dataDir == install,
+              a->dataSubdir() + " -> " + dataDir);
+        check(qPrintable(id + ": which is the game root too"),
+              QDir::cleanPath(dataDir + "/" + a->gameRootFromData()) == install);
+        check(qPrintable(id + ": overlays as-is"), a->overlayDeploy());
 
-    // The one rule of its own: archives belong in data_win32 and nowhere else.
-    check("a loose .fat/.dat goes to data_win32",
-          a->looseArchiveSubdir() == QStringLiteral("data_win32"),
-          a->looseArchiveSubdir());
-    check("and it collects .fat/.dat, not Cyberpunk's .archive/.xl",
-          a->looseArchiveExts() == QStringList({".fat", ".dat"}),
-          a->looseArchiveExts().join(','));
-    check("its own top-level folders are named, so a file already in one stays",
-          a->gameFolders().contains(QStringLiteral("data_win32")) &&
-              a->gameFolders().contains(QStringLiteral("bin")) &&
-              a->gameFolders().contains(QStringLiteral("support")),
-          a->gameFolders().join(','));
-    check("no .reds route - that is Cyberpunk's redscript",
-          a->looseScriptSubdir().isEmpty());
+        // The one rule of its own, and the one the family disagrees about.
+        check(qPrintable(id + ": archives go to its own folder"),
+              a->looseArchiveSubdir() == QLatin1String(w.archives),
+              a->looseArchiveSubdir());
+        check(qPrintable(id + ": and it is .fat/.dat that are collected"),
+              a->looseArchiveExts() == QStringList({".fat", ".dat"}) &&
+                  a->archivePairExts() == QStringList({".fat", ".dat"}),
+              a->looseArchiveExts().join(','));
+        check(qPrintable(id + ": names its own top-level folders"),
+              a->gameFolders().contains(QLatin1String(w.topFolder)) &&
+                  a->gameFolders().contains(QStringLiteral("bin")) &&
+                  a->gameFolders().contains(QStringLiteral("support")),
+              a->gameFolders().join(','));
 
-    // An overlay game with none of the Bethesda machinery, as Mafia III is.
-    check("no plugin list to write", a->loadOrderStyle() == LoadOrderStyle::Unknown);
-    check("no archive ini to configure",
-          a->archiveConfig().style == GameAdapter::ArchiveConfig::Style::None);
-    check("LOOT does not know this game", a->lootSlug().isEmpty(), a->lootSlug());
-    check("no script extender, no pak route, no .sds-style name routing",
-          a->scriptExtenderLoaders().isEmpty() && a->pakModsSubdir().isEmpty() &&
-              a->vanillaNameRoute().suffix.isEmpty());
-    check("no ScriptHook launcher to run by hand", a->scriptHookLauncher().isEmpty());
+        // An overlay game with none of the Bethesda machinery, as Mafia III is.
+        check(qPrintable(id + ": no plugin list, archive ini, LOOT or extender"),
+              a->loadOrderStyle() == LoadOrderStyle::Unknown &&
+                  a->archiveConfig().style == GameAdapter::ArchiveConfig::Style::None &&
+                  a->lootSlug().isEmpty() && a->scriptExtenderLoaders().isEmpty() &&
+                  a->pakModsSubdir().isEmpty() && a->looseScriptSubdir().isEmpty() &&
+                  a->vanillaNameRoute().suffix.isEmpty() &&
+                  a->scriptHookLauncher().isEmpty());
 
-    // Off Nexus most of this game's scene ships packages for a separate tool
-    // rather than game files, and nothing here can apply one.
-    const GameAdapter::ExternalInstaller inst = a->externalInstaller();
-    check("it names the packages that need a separate installer",
-          inst.exts == QStringList({".a2", ".a3", ".a4", ".a5", ".bin"}),
-          inst.exts.join(','));
-    check("and names the tool and where it comes from",
-          inst.name == QStringLiteral("Far Cry Mod Installer") &&
-              inst.url.startsWith(QStringLiteral("https://")),
-          inst.name + " " + inst.url);
-    QStringList others;
+        // Its packages need a separate tool, and the message names the game.
+        const GameAdapter::ExternalInstaller inst = a->externalInstaller();
+        check(qPrintable(id + ": names the packages a separate installer takes"),
+              inst.exts == QStringList({".a2", ".a3", ".a4", ".a5", ".bin"}),
+              inst.exts.join(','));
+        check(qPrintable(id + ": names the tool, its page and this repo's guide"),
+              inst.name == QStringLiteral("Far Cry Mod Installer") &&
+                  inst.url.startsWith(QStringLiteral("https://")) &&
+                  inst.doc == QStringLiteral("docs/far-cry.md"),
+              inst.name + " " + inst.doc);
+
+        check(qPrintable(id + ": its Nexus section is its id, and resolves back"),
+              a->nexusDomains() == QStringList({id}) &&
+                  GameAdapterRegistry::findByNexusDomain(id) == a,
+              a->nexusDomains().join(','));
+        check(qPrintable(id + ": Nexus sends its files over nxm"),
+              !a->manualDownloadsOnly());
+        check(qPrintable(id + ": not pinned, not in the first-run chooser"),
+              !a->pinned() && !a->builtin());
+    }
+
+    // Only this family is modded by a separate installer. An exact set rather
+    // than "no other game", so a fourth Far Cry is expected here and a game
+    // outside the family still trips it.
+    QStringList modded;
     for (const GameAdapter *g : GameAdapterRegistry::all())
-        if (g != a && !g->externalInstaller().isEmpty()) others << g->id();
-    check("and no other game is modded by one", others.isEmpty(), others.join(','));
+        if (!g->externalInstaller().isEmpty()) modded << g->id();
+    modded.sort();
+    check("only the Dunia Far Crys are modded by a separate installer",
+          modded ==
+              QStringList({QStringLiteral("farcry4"), QStringLiteral("farcrynewdawn"),
+                           QStringLiteral("farcryprimal")}),
+          modded.join(", "));
 
-    check("its own Nexus section is its id",
-          a->nexusDomain() == QStringLiteral("farcry4"), a->nexusDomain());
-    check("and that domain resolves back to it",
-          GameAdapterRegistry::findByNexusDomain("farcry4") == a);
-    // Nexus has manager integration for it, so files arrive over nxm://.
-    check("not every file is a manual download", !a->manualDownloadsOnly());
-
-    // Built against a real install, but no deploy has been through it yet.
-    check("not pinned until a real install has been through a deploy", !a->pinned());
-    check("stays out of the first-run chooser", !a->builtin());
+    // One Lutris config cannot be mistaken for another game's in the family.
+    const QStringList configs{"far-cry-3", "far-cry-4", "far-cry-5", "far-cry-primal",
+                              "far-cry-new-dawn"};
+    for (const Want &w : wants) {
+        const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(w.id));
+        if (!a) continue;
+        QStringList matched;
+        for (const QString &cfg : configs) {
+            bool all = true;
+            for (const QString &tok : a->lutrisTokens())
+                if (!cfg.contains(tok, Qt::CaseInsensitive)) all = false;
+            if (all && !a->lutrisTokens().isEmpty()) matched << cfg;
+        }
+        check(qPrintable(QString::fromLatin1(w.id) +
+                         ": its Lutris tokens match only its own"),
+              matched.size() == 1, matched.join(','));
+    }
 }
 
 static void testMafia3Classification()
@@ -2619,7 +2657,7 @@ static void run_game_adapters()
     adapters_section::testDarkSouls2Classification();
     adapters_section::testCyberpunkClassification();
     adapters_section::testMafia3Classification();
-    adapters_section::testFarCry4Classification();
+    adapters_section::testFarCrySeriesClassification();
     adapters_section::testMafia3ScriptHook();
     adapters_section::testMafiaSeriesClassification();
     adapters_section::testKingdomComeClassification();

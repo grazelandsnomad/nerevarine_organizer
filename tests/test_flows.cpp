@@ -1476,6 +1476,78 @@ void testDeployFlowSendsFarCry4ArchivesToDataWin32()
     QSettings().clear();
 }
 
+// Far Cry New Dawn: the same Dunia shape as Far Cry 4, but its archives live a
+// folder deeper - data_final/pc, and there is no data_win32 at all. A bare
+// pair has to reach the deeper folder, and a mod that ships data_final/ must
+// not be nested a second time. This is the routing a sibling cloned from Far
+// Cry 4's adapter would get wrong while reporting success.
+void testDeployFlowSendsNewDawnArchivesDeeper()
+{
+    std::cout << "testDeployFlowSendsNewDawnArchivesDeeper\n";
+    QSettings().clear();
+    QTemporaryDir tmp;
+    const QString lib  = tmp.path() + "/steamapps";
+    const QString game = lib + "/common/Far Cry New Dawn";
+    const QString mods = tmp.path() + "/mods";
+    writeFile(game + "/bin/FarCryNewDawn.exe", "MZ");
+    writeFile(game + "/data_final/pc/patch.fat", "STOCK FAT");
+    writeFile(game + "/data_final/pc/patch.dat", "STOCK DAT");
+    writeFile(mods + "/Bare/patch.fat", "MOD FAT");
+    writeFile(mods + "/Bare/patch.dat", "MOD DAT");
+    writeFile(mods + "/Packed/data_final/pc/common.fat", "MOD COMMON");
+
+    FakeShell shell;
+    shell.gameId       = QStringLiteral("farcrynewdawn");
+    shell.modsDirValue = mods;
+    for (const QString &name : {QStringLiteral("Bare"), QStringLiteral("Packed")}) {
+        ModEntry e      = ModEntry::named(name);
+        e.modPath       = mods + "/" + name;
+        e.installStatus = 1;
+        e.checked       = true;
+        shell.modelStore.append(e);
+    }
+    Settings::setDataDir(shell.gameId, game);
+
+    const QString manifest = resolveUserStatePath("deploy_manifest_modlist.json");
+    const QString backup   = resolveUserStatePath("deploy_backup_modlist");
+    writeFile(manifest, "{}");
+    const auto read = [](const QString &p) {
+        QFile f(p);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+
+    DeployFlow flow(shell);
+    bool       ran = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; });
+    check("the re-sync ran through to its continuation", ran);
+    check("a bare pair reached data_final/pc, two folders down",
+          read(game + "/data_final/pc/patch.fat") == "MOD FAT" &&
+              read(game + "/data_final/pc/patch.dat") == "MOD DAT",
+          read(game + "/data_final/pc/patch.fat"));
+    check("and not to the install root, nor to a data_win32 this game lacks",
+          !QFileInfo::exists(game + "/patch.fat") &&
+              !QFileInfo::exists(game + "/data_win32/patch.fat"));
+    check("a mod that already ships data_final/ lands there once",
+          read(game + "/data_final/pc/common.fat") == "MOD COMMON",
+          read(game + "/data_final/pc/common.fat"));
+    check("and is not nested a second time",
+          !QFileInfo::exists(game + "/data_final/pc/data_final/pc/common.fat"));
+
+    shell.modelStore.setRole(0, Qt::CheckStateRole, int(Qt::Unchecked));
+    bool again = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { again = true; });
+    check("the second re-sync ran through too", again);
+    check("the game's own patch pair is back, byte for byte",
+          read(game + "/data_final/pc/patch.fat") == "STOCK FAT" &&
+              read(game + "/data_final/pc/patch.dat") == "STOCK DAT",
+          read(game + "/data_final/pc/patch.fat"));
+
+    QFile::remove(manifest);
+    QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
+    QDir(backup).removeRecursively();
+    QSettings().clear();
+}
+
 // Mafia: The Old Country (Unreal): paks go to Content/Paks/~mods from wherever
 // the mod keeps them, each exactly once, and anything else overlays the
 // install folder. Built against this mock, not a real install.
@@ -1999,6 +2071,7 @@ int main(int argc, char **argv)
     testDeployFlowOverlaysMafia2FromItsInstallRoot();
     testDeployFlowSendsOldCountryPaksToMods();
     testDeployFlowSendsFarCry4ArchivesToDataWin32();
+    testDeployFlowSendsNewDawnArchivesDeeper();
     testDeployFlowGivesEachKingdomComeModItsOwnFolder();
     testDeployFlowWritesKingdomComesLoadOrder();
     testStartScriptHookRunsBesideTheRunningGame();

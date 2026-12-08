@@ -303,6 +303,7 @@ public:
         QStringList exts; // package suffixes, with the dot
         QString     name; // the tool, for the message
         QString     url;  // where it comes from
+        QString     doc;  // this repo's guide for the game, "" for none
         bool        isEmpty() const { return exts.isEmpty(); }
     };
     virtual ExternalInstaller externalInstaller() const { return {}; }

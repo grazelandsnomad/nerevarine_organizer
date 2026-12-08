@@ -722,81 +722,134 @@ public:
 };
 
 // -- Ubisoft (Dunia) ----------------------------------------------------
-// Far Cry 4 runs on Dunia 2, which reads its content out of packed archive
-// PAIRS - <name>.fat, the index, beside <name>.dat, the data - from the one
-// data_win32/ folder of the install. A mod is therefore one of two things: a
-// data_win32/ tree copied over the install folder, or the bare patch.fat +
-// patch.dat pair the guides say to "drop into data_win32".
+// Far Cry runs on Dunia, which reads its content out of packed archive PAIRS
+// - <name>.fat, the index, beside <name>.dat, the data - from ONE folder of
+// the install. A mod is therefore one of two things: that folder's tree
+// copied over the install, or the bare patch.fat + patch.dat pair the guides
+// say to drop into it.
 //
 // So the install folder is overlaid as it stands, as Cyberpunk's and Mafia's
 // are, with one rule of its own: a pair that arrives loose would be placed at
 // the install root, which the engine never reads, and the deploy would report
-// success. Hence looseArchiveSubdir, the rule Cyberpunk's bare .archive needs,
-// with .fat/.dat as the suffixes it collects.
+// success. Hence looseArchiveSubdir, the rule Cyberpunk's bare .archive
+// needs, with .fat/.dat as the suffixes it collects.
 //
-// The exe is one folder down in bin/, so dataSubdir ".." names the install
-// folder, and that folder is the game root too: the default ".." would name
-// steamapps/common, where the exe check finds no game.
+// WHICH folder is the one thing the family does not agree on, so it is a
+// subclass answer and never a default here. Read off real installs:
 //
-// Only ONE patch.fat/patch.dat pair can exist, and the engine has no loose
-// file override, so two mods that both ship one replace each other outright -
-// running both means unpacking and repacking a single archive, which is a job
-// for Dunia tools, not for a file manager. Nothing special is needed for the
-// replacing: the deploy is last-writer-wins down the list and the conflict
-// arrows say which copy is live, which is the whole story for a file that is
-// replaced rather than merged. The game ships its own patch pair, so the
-// displaced originals go to the backup store and undeploy puts them back -
-// the "back up data_win32 first" step every guide opens with.
+//     Far Cry 4        298110   "Far Cry 4"         bin/FarCry4.exe
+//     Far Cry Primal   371660   "Far Cry Primal"    bin/FCPrimal.exe
+//         both of those: data_win32/
+//     Far Cry New Dawn 939960   "Far Cry New Dawn"  bin/FarCryNewDawn.exe
+//         data_final/pc/, and no data_win32/ at all
 //
-// Not sold on GOG (Steam, Ubisoft Connect and Epic), so no GOG layouts; a
-// Ubisoft or Epic copy is located by hand. Nexus files it under farcry4 and
-// has manager integration for it, so files arrive over nxm:// like any other
-// game's. Unpinned until a real install has been through a deploy.
-class FarCry4Adapter : public GameAdapter {
+// A sibling cloned from another game's adapter would route every archive into
+// a folder that is not there, and the deploy would say it worked. Note too
+// that the names resist guessing: Primal's program is FCPrimal.exe, and Far
+// Cry 4's is FarCry4.exe beside an FC64.dll that is not it. Read them off a
+// real install before adding a game, as each of these was.
+//
+// The exe is one folder down in bin/ in every one of them, so dataSubdir ".."
+// names the install folder, and that folder is the game root too: the default
+// ".." would name steamapps/common, where the exe check finds no game.
+//
+// Only ONE patch pair can exist, and the engine has no loose-file override,
+// so two mods that both ship one replace each other outright - running both
+// means unpacking and repacking a single archive, which is a job for Dunia
+// tools, not for a file manager. Nothing special is needed for the replacing:
+// the deploy is last-writer-wins down the list and the conflict arrows say
+// which copy is live, which is the whole story for a file that is replaced
+// rather than merged. Each game ships its own patch pair, so the displaced
+// originals go to the backup store and undeploy puts them back - the "back up
+// your archives first" step every guide opens with.
+//
+// None is sold on GOG (Steam, Ubisoft Connect and Epic), so no GOG layouts; a
+// Ubisoft or Epic copy is located by hand. Nexus files each under its own
+// section, spelled as the id, and has manager integration, so files arrive
+// over nxm:// like any other game's. Unpinned until a real install has been
+// through a deploy.
+//
+// Behaviour here, identity in the subclass, as Mafia II's and Kingdom Come's
+// bases are. Declaring neither id() nor displayName() keeps this abstract.
+class DuniaAdapterBase : public GameAdapter {
 public:
-    QString id() const override { return QStringLiteral("farcry4"); }
-    QString displayName() const override { return QStringLiteral("Far Cry 4"); }
-    QString steamAppId() const override { return QStringLiteral("298110"); }
-    // Read off a real install: the exe is bin/FarCry4.exe, beside an FC64.dll
-    // that is not it. No launcher of its own - Ubisoft Connect is not one.
-    SteamLayout steamLayout() const override
-    {
-        return {"Far Cry 4", "bin/FarCry4.exe", ""};
-    }
-    // Far Cry 3's, 5's and Primal's configs cannot match this.
-    QStringList lutrisTokens() const override { return {"far-cry-4"}; }
-
     // The install folder, one above the exe's, overlaid as it stands.
     QString dataSubdir() const override { return QStringLiteral(".."); }
     bool    overlayDeploy() const override { return true; }
     QString gameRootFromData() const override { return QStringLiteral("."); }
 
-    // Off Nexus, most of this game's scene ships packages for the Far Cry Mod
+    // An archive is a pair: patch.fat indexes patch.dat. Half of one installs
+    // cleanly and then black-screens at boot, the commonest complaint there is.
+    QStringList archivePairExts() const override { return duniaArchiveExts(); }
+    QStringList looseArchiveExts() const override { return duniaArchiveExts(); }
+
+    // Off Nexus, most of this scene ships packages for the Far Cry Mod
     // Installer instead of game files. Nothing here can apply one, and that
     // tool rewrites the game's archives in place, which a deploy would revert.
+    // The tool ships a build per game, each reading its own ModifiedFiles
+    // folder, but the package suffixes are the tool's and shared by all.
     ExternalInstaller externalInstaller() const override
     {
         return {{".a2", ".a3", ".a4", ".a5", ".bin"},
                 QStringLiteral("Far Cry Mod Installer"),
-                QStringLiteral("https://downloads.fcmodding.com/faq/install/")};
+                QStringLiteral("https://downloads.fcmodding.com/faq/install/"),
+                QStringLiteral("docs/far-cry.md")};
     }
 
-    // An archive is a pair: patch.fat indexes patch.dat. Half of one installs
-    // cleanly and then black-screens at boot, the commonest complaint there is.
-    QStringList archivePairExts() const override
+private:
+    static QStringList duniaArchiveExts()
     {
         return {QStringLiteral(".fat"), QStringLiteral(".dat")};
     }
+};
 
-    // The engine reads archives from data_win32 and nowhere else.
+class FarCry4Adapter : public DuniaAdapterBase {
+public:
+    QString     id() const override { return QStringLiteral("farcry4"); }
+    QString     displayName() const override { return QStringLiteral("Far Cry 4"); }
+    QString     steamAppId() const override { return QStringLiteral("298110"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Far Cry 4", "bin/FarCry4.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"far-cry-4"}; }
     QString looseArchiveSubdir() const override { return QStringLiteral("data_win32"); }
-    QStringList looseArchiveExts() const override
-    {
-        return {QStringLiteral(".fat"), QStringLiteral(".dat")};
-    }
-    // The game's own top-level folders, read off a real install: a .fat a mod
-    // keeps under one of them is already where its author meant it.
     QStringList gameFolders() const override { return {"data_win32", "bin", "support"}; }
+};
+
+class FarCryPrimalAdapter : public DuniaAdapterBase {
+public:
+    QString id() const override { return QStringLiteral("farcryprimal"); }
+    QString displayName() const override { return QStringLiteral("Far Cry Primal"); }
+    QString steamAppId() const override { return QStringLiteral("371660"); }
+    // FCPrimal.exe, not FarCryPrimal.exe. FCSplash.exe beside it is the splash
+    // screen, not a launcher, so no Launcher button.
+    SteamLayout steamLayout() const override
+    {
+        return {"Far Cry Primal", "bin/FCPrimal.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"far-cry-primal"}; }
+    QString looseArchiveSubdir() const override { return QStringLiteral("data_win32"); }
+    QStringList gameFolders() const override { return {"data_win32", "bin", "support"}; }
+};
+
+class FarCryNewDawnAdapter : public DuniaAdapterBase {
+public:
+    QString id() const override { return QStringLiteral("farcrynewdawn"); }
+    QString displayName() const override { return QStringLiteral("Far Cry New Dawn"); }
+    QString steamAppId() const override { return QStringLiteral("939960"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Far Cry New Dawn", "bin/FarCryNewDawn.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"far-cry-new-dawn"}; }
+    // The newer games keep their archives a folder deeper, and have no
+    // data_win32 at all. data_final is the top-level folder a mod may ship.
+    QString looseArchiveSubdir() const override
+    {
+        return QStringLiteral("data_final/pc");
+    }
+    QStringList gameFolders() const override { return {"data_final", "bin", "support"}; }
 };
 
 // -- Warhorse -----------------------------------------------------------
@@ -1203,6 +1256,8 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<Mafia2DEAdapter>());
         out->push_back(std::make_unique<MafiaOldCountryAdapter>());
         out->push_back(std::make_unique<FarCry4Adapter>());
+        out->push_back(std::make_unique<FarCryPrimalAdapter>());
+        out->push_back(std::make_unique<FarCryNewDawnAdapter>());
         out->push_back(std::make_unique<KingdomComeAdapter>());
         out->push_back(std::make_unique<KingdomCome2Adapter>());
         out->push_back(std::make_unique<WitcherAdapter>());

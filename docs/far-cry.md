@@ -1,18 +1,26 @@
-# Far Cry 4
+# The Far Cry games
 
-Far Cry 4 runs on Ubisoft's Dunia 2 engine, which reads its content out of packed archive
-**pairs** — `<name>.fat` is the index, `<name>.dat` is the data — from the one `data_win32/`
-folder of the install. The game ships sixteen such pairs, among them `patch` and `patch_hd`.
+Far Cry runs on Ubisoft's Dunia engine, which reads its content out of packed archive **pairs** —
+`<name>.fat` is the index, `<name>.dat` is the data — from **one** folder of the install. Which
+folder depends on the game:
 
-A mod is one of two things: a `data_win32/` tree copied over the install folder, or the bare
-`patch.fat` + `patch.dat` pair the guides tell you to drop in. Both shapes install here, from
-wherever the mod kept them, and because the game ships its own pair, the archives a mod replaces
-go to the backup store. Turning the mod off puts the game's own back, byte for byte — the "back up
-`data_win32` first" step every guide opens with, done for you.
+| Game | Archives in | Shipped pairs |
+|---|---|---|
+| Far Cry 4 | `data_win32/` | 16 |
+| Far Cry Primal | `data_win32/` | 10 |
+| Far Cry New Dawn | `data_final/pc/` | 6 |
+
+Each ships its own `patch` pair, which is the one a mod usually replaces.
+
+A mod is one of two things: that folder's tree copied over the install, or the bare `patch.fat` +
+`patch.dat` pair the guides tell you to drop in. Both shapes install here, from wherever the mod
+kept them, and because the game ships its own pair, the archives a mod replaces go to the backup
+store. Turning the mod off puts the game's own back, byte for byte — the "back up your archives
+first" step every guide opens with, done for you.
 
 ## Two mods cannot run at once
 
-This is the engine, not the manager. Dunia 2 has no loose-file override: an archive replaces,
+This is the engine, not the manager. Dunia has no loose-file override: an archive replaces,
 it does not layer. Only one `patch` pair can exist, so two mods that both ship one replace each
 other outright. The load order decides which is live, and the conflict arrows say so.
 
@@ -22,9 +30,10 @@ this app does not do it.
 
 ## Mods that need a separate installer
 
-Much of this game's scene lives off Nexus, on FCModding, and ships `.a2`, `.a3`, `.a4`, `.a5` or
-`.bin` packages instead of game files. Those are input to the **Far Cry Mod Installer**, a separate
-Windows program that rewrites the game's archives in place and keeps its own selection state.
+Much of this scene lives off Nexus, on FCModding, and ships `.a2`, `.a3`, `.a4`, `.a5` or `.bin`
+packages instead of game files. Those are input to the **Far Cry Mod Installer**, a separate
+Windows program that rewrites the game's archives in place and keeps its own selection state. It
+ships a build per game, each reading its own `ModifiedFiles` folder.
 
 Nerevarine cannot apply one. It will install the download and keep the files, but the package is
 not something the engine reads, and it says so when you add it.
@@ -54,8 +63,8 @@ mod into an archive pair first and hand that pair over:
 
 1. Start from vanilla archives. If you are not sure, verify the game's files through Steam.
 2. **Undeploy in nerevarine**, and leave it undeployed for the next three steps.
-3. Run Far Cry Mod Installer against the game. It bakes the mod into `data_win32/patch.dat` and
-   `patch.fat`.
+3. Run Far Cry Mod Installer against the game. It bakes the mod into the `patch.dat` and
+   `patch.fat` of whichever folder that game uses.
 4. Copy that resulting pair out into a folder of its own, somewhere outside the game.
 5. Verify through Steam again, to put vanilla archives back.
 6. Add the folder from step 4 to nerevarine as an ordinary mod.

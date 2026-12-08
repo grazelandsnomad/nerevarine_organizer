@@ -725,6 +725,8 @@ static void run_install_layout()
     // the overlay lands patch.fat at the install root where nothing reads it.
     expectDive("does not dive into bare data_win32/", {"data_win32"}, {}, QString());
     expectDive("data_win32 check is case-insensitive", {"Data_Win32"}, {}, QString());
+    // New Dawn and the newer Far Crys keep theirs under data_final/pc.
+    expectDive("does not dive into bare data_final/", {"data_final"}, {}, QString());
     expectDive("still dives into a wrapper around pc/", {"Better Cars v2"}, {},
                "Better Cars v2");
     // A wrapper that merely CONTAINS one still dives - the rule is about the

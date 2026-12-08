@@ -1318,7 +1318,8 @@ void MainWindow::addModFromPath(const QString &dirPath, ModRow placeholder,
                          .arg(item->text(),
                               pkgs.join(QStringLiteral("\n  \u2022 "))
                                   .prepend(QStringLiteral("  \u2022 ")),
-                              inst.name, inst.url));
+                              inst.name, inst.url, a->displayName(),
+                              a->looseArchiveSubdir(), inst.doc));
     }
 
     // User-perceived "grey freeze" on Add/Update lands here - the modal prompts
