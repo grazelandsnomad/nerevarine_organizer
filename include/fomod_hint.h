@@ -109,9 +109,29 @@ QString missingModLabel(const QStringList &optionNames, const QString &groupName
 // Files" - a warning on the one option the user has no choice about. A
 // requirement that names the option it is attached to is describing this
 // mod's own files, not another mod.
+//
+// `selfNamed`, when given, receives the candidates rejected ONLY for naming
+// the option they are attached to. "Required Main Files." yields "Main
+// Files" there and nothing in the return value, as before; so does
+// "Requires Immersive Equipment Displays." on an option of that name - but
+// that one IS a real dependency. Which it is depends on whether such a mod is
+// installed, and this function deliberately does not know. The caller
+// decides, and may only ever use it to say "installed", never to warn.
 QStringList requiredMods(const QString &description,
                          const QString &optionName = {},
-                         const QString &groupName = {});
+                         const QString &groupName = {},
+                         QStringList   *selfNamed = nullptr);
+
+// True when an option's whole name is the vocabulary an installer uses for
+// its own parts - "Core", "Main Files", "Optional" - rather than anything
+// that could be a mod.
+//
+// Legionary's "Core" option was annotated "the mod is currently present in
+// the modlist" because the needle for a four-letter name is anchored at the
+// start and found "Core Impact Framework (CIF)". The installer's own core
+// files are not somebody else's mod, and no modlist lookup on such a word
+// can mean anything.
+bool isGenericInstallerWord(const QString &optionName);
 
 // -- Patches named after the mod they patch ---------------------------
 //

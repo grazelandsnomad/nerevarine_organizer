@@ -4210,6 +4210,145 @@ static void plan_testLanguageGroupPrefersEnglish()
     }
 }
 
+// The three verdicts Legionary - A Spear Integration got wrong, with the
+// descriptions read out of its own fomod/ModuleConfig.xml.
+static const char *kLegIed =
+    "Requires Immersive Equipment Displays. The included preset will place "
+    "one-handed spears on back when unequipped. Need to go through extra steps "
+    "to enable it. Read more on Legionary's page.";
+static const char *kLegStandalone =
+    "Requires XPMSSE skeleton files. The included SKSE plugin places one-handed "
+    "spears on back when unequipped. Not compatible with Immersive Equipment "
+    "Displays.";
+
+static void plan_testRequiredNamesTheOptionItself()
+{
+    std::cout << "\n[requiredMods: a requirement that names its own option]\n";
+
+    QStringList self;
+    const QStringList req = fomod::requiredMods(
+        QString::fromLatin1(kLegIed), QStringLiteral("Immersive Equipment Displays"),
+        QStringLiteral("Spears on Back - Placement"), &self);
+    check("it is not returned as a plain requirement", req.isEmpty(), req.join(", "));
+    check("but it is reported as naming the option",
+          self == QStringList{ QStringLiteral("Immersive Equipment Displays") },
+          self.join(", "));
+
+    // The case the self-reference guard exists for: this installer's own
+    // files, which no modlist will ever hold.
+    QStringList own;
+    const QStringList main = fomod::requiredMods(
+        QStringLiteral("Required Main Files."), QStringLiteral("Main Files"),
+        QStringLiteral("Required"), &own);
+    check("the installer's own entry is still no requirement", main.isEmpty(),
+          main.join(", "));
+
+    // "Not compatible with X" was read as needing X, because "compatible"
+    // is one of the patch phrasings.
+    QStringList none;
+    const QStringList standalone = fomod::requiredMods(
+        QString::fromLatin1(kLegStandalone), QStringLiteral("Standalone"),
+        QStringLiteral("Spears on Back - Placement"), &none);
+    check("a requirement before a negated clause survives",
+          standalone.contains(QStringLiteral("XPMSSE")), standalone.join(", "));
+    check("and the mod it is NOT compatible with is not required too",
+          !standalone.contains(QStringLiteral("Immersive Equipment Displays")),
+          standalone.join(", "));
+}
+
+static void plan_testGenericInstallerWords()
+{
+    std::cout << "\n[isGenericInstallerWord: the installer's own vocabulary]\n";
+    const auto generic = &fomod::isGenericInstallerWord;
+    check("Core",        generic(QStringLiteral("Core")));
+    check("Core Files",  generic(QStringLiteral("Core Files")));
+    check("Main Module", generic(QStringLiteral("Main Module")));
+    check("Optional",    generic(QStringLiteral("Optional")));
+    // A mod really called this keeps its name.
+    check("Core Impact Framework is a mod",
+          !generic(QStringLiteral("Core Impact Framework")));
+    check("and so is Immersive Equipment Displays",
+          !generic(QStringLiteral("Immersive Equipment Displays")));
+    check("a qualified name is a name",
+          !generic(QStringLiteral("Standalone Spears")));
+}
+
+static void plan_testLegionaryPlacementGroup()
+{
+    std::cout << "\n[planSelections: the Legionary placement group]\n";
+    auto mk = [](const QString &name, const char *desc) {
+        FomodPlugin p;
+        p.name = name;
+        p.type = QStringLiteral("Optional");
+        p.description = QString::fromLatin1(desc);
+        return p;
+    };
+    FomodGroup placement;
+    placement.name = QStringLiteral("Spears on Back - Placement");
+    placement.type = QStringLiteral("SelectAtMostOne");
+    placement.plugins = { mk(QStringLiteral("Standalone"), kLegStandalone),
+                          mk(QStringLiteral("Immersive Equipment Displays"), kLegIed) };
+    FomodStep st;
+    st.name = QStringLiteral("Animation Setup");
+    st.groups = { placement };
+
+    {   // The report: IED installed, XPMSSE not.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = { QStringLiteral("Immersive Equipment Displays"),
+                                  QStringLiteral("Open Animation Replacer"),
+                                  QStringLiteral("Core Impact Framework (CIF)") };
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        const fomod::OptionPlan &standalone = p[0][0].options[0];
+        const fomod::OptionPlan &ied        = p[0][0].options[1];
+
+        check("the option named after an installed mod says so",
+              ied.text.contains(QStringLiteral("✅ Immersive Equipment Displays ✓")),
+              ied.text);
+        // Exclusive group: unticking means picking something else, which is
+        // not this pass's call.
+        check("and its tick is left alone", !ied.checked, ied.text);
+        check("the option needing a mod that is absent says THAT mod",
+              standalone.text.contains(QStringLiteral("XPMSSE"))
+                  && !standalone.text.contains(QStringLiteral("✅")),
+              standalone.text);
+        check("it does not claim the mod it is incompatible with",
+              !standalone.text.contains(QStringLiteral("✅ Immersive")),
+              standalone.text);
+    }
+    {   // IED not installed: the self-named requirement says nothing at all,
+        // because the name alone is not evidence that such a mod exists.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = { QStringLiteral("Open Animation Replacer") };
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        const fomod::OptionPlan &ied = p[0][0].options[1];
+        check("an absent self-named requirement is silent, not a warning",
+              ied.text == QStringLiteral("Immersive Equipment Displays"), ied.text);
+    }
+}
+
+static void plan_testInstallerOwnPartIsNotAMod()
+{
+    std::cout << "\n[planSelections: \"Core\" is not Core Impact Framework]\n";
+    FomodPlugin core;
+    core.name = QStringLiteral("Core");
+    core.type = QStringLiteral("Recommended");
+    core.description = QStringLiteral("The core files of the mod.");
+    FomodGroup g;
+    g.name = QStringLiteral("Animations");
+    g.type = QStringLiteral("SelectAny");
+    g.plugins = { core };
+    FomodStep st;
+    st.name = QStringLiteral("Animation Setup");
+    st.groups = { g };
+
+    fomod::PlanContext ctx;
+    ctx.installedModNames = { QStringLiteral("Core Impact Framework (CIF)") };
+    const fomod::Plan p = fomod::planSelections({st}, ctx);
+    check("the installer's own core files are not somebody else's mod",
+          !p[0][0].options[0].text.contains(QStringLiteral("present in the modlist")),
+          p[0][0].options[0].text);
+}
+
 // NRV_FOMOD_CORPUS: the wizard keeps what it opens, once, and only when asked.
 static void wizardui_testCorpusCapture()
 {
@@ -4243,6 +4382,10 @@ static void run_fomod_wizard_ui()
     plan_testFallout4BuildWithoutWidgets();
     plan_testLanguageNames();
     plan_testLanguageGroupPrefersEnglish();
+    plan_testRequiredNamesTheOptionItself();
+    plan_testGenericInstallerWords();
+    plan_testLegionaryPlacementGroup();
+    plan_testInstallerOwnPartIsNotAMod();
     wizardui_testCorpusCapture();
 
     // The real F4SE group from Necessity - Nexus Essentials Merged, on the

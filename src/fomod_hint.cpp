@@ -211,7 +211,8 @@ bool isSelfReference(const QString &phrase, const QString &optionName,
 
 QStringList requiredMods(const QString &description,
                          const QString &optionName,
-                         const QString &groupName)
+                         const QString &groupName,
+                         QStringList   *selfNamed)
 {
     if (description.isEmpty()) return {};
 
@@ -233,6 +234,16 @@ QStringList requiredMods(const QString &description,
     static const QRegularExpression kPatchJoin(
         QStringLiteral("^(?:for|with)$"), QRegularExpression::CaseInsensitiveOption);
 
+    // "Not compatible with X" is the opposite of a requirement, and the patch
+    // phrasing below cannot tell the two apart on its own: Legionary's
+    // Standalone option says "Requires XPMSSE skeleton files. ... Not
+    // compatible with Immersive Equipment Displays", and that last clause was
+    // read as a second requirement - so the option reported a mod it is
+    // incompatible with as one it needs.
+    static const QRegularExpression kNegator(
+        QStringLiteral("^\\(?(?:not|never|isn'?t|aren'?t|no|incompatible|without)$"),
+        QRegularExpression::CaseInsensitiveOption);
+
     QStringList out;
     for (int i = 0; i < raw.size(); ++i) {
         const bool plainKeyword = kKeyword.match(raw[i]).hasMatch();
@@ -240,6 +251,12 @@ QStringList requiredMods(const QString &description,
                                && i + 1 < raw.size()
                                && kPatchJoin.match(raw[i + 1]).hasMatch();
         if (!plainKeyword && !patchPhrase) continue;
+        // Look back over the two words before the keyword: "not compatible
+        // with", "is not compatible with", "incompatible with".
+        bool negated = false;
+        for (int b = i - 1; b >= 0 && b >= i - 2; --b)
+            if (kNegator.match(raw[b]).hasMatch()) { negated = true; break; }
+        if (negated) continue;
         if (patchPhrase) ++i;   // step over the "for" / "with"
 
         // Skip an article: "requires the Static Mesh Improvement Mod".
@@ -273,11 +290,25 @@ QStringList requiredMods(const QString &description,
         // the long form spanned two mods.
         const QString name  = titleRun(words, 0, /*stopAtConnector=*/false);
         const QString short_ = titleRun(words, 0, /*stopAtConnector=*/true);
-        const auto acceptable = [&](const QString &n) {
-            return !n.isEmpty() && looksLikeModName(n)
-                && !isInstallerBoilerplate(n)
-                && !isSelfReference(n, optionName, groupName);
+        // A candidate rejected ONLY for naming the option it is attached to
+        // is reported separately rather than thrown away: "Required Main
+        // Files." under a group called "Required" is this installer talking
+        // about itself, but "Requires Immersive Equipment Displays" on an
+        // option called "Immersive Equipment Displays" is a real dependency
+        // that happens to share the option's name. The two are told apart by
+        // whether that mod is installed, which only the caller knows.
+        const auto nameShaped = [&](const QString &n) {
+            return !n.isEmpty() && looksLikeModName(n) && !isInstallerBoilerplate(n);
         };
+        const auto acceptable = [&](const QString &n) {
+            return nameShaped(n) && !isSelfReference(n, optionName, groupName);
+        };
+        if (selfNamed) {
+            for (const QString &n : { name, short_ })
+                if (nameShaped(n) && isSelfReference(n, optionName, groupName)
+                    && !selfNamed->contains(n))
+                    *selfNamed << n;
+        }
         if (!acceptable(name)) continue;
         if (!out.contains(name)) out << name;
         if (!short_.isEmpty() && short_ != name && acceptable(short_)
@@ -356,6 +387,21 @@ namespace {
 
 // "Don't Install", "None", "Skip" - the escape hatch a framework group offers.
 } // namespace
+
+bool isGenericInstallerWord(const QString &optionName)
+{
+    // The whole label, so a mod genuinely called "Core Impact Framework" or
+    // "Standalone Edition" is untouched - only an option that is nothing but
+    // installer vocabulary.
+    static const QRegularExpression re(
+        QStringLiteral("^\\s*(?:core|main|base|basic|data|files?|meshes|textures|"
+                       "optional|options|extras?|misc|default|required|standalone|"
+                       "full|lite|minimal|patch|patches|addon|add-on)"
+                       "(?:\\s+(?:files?|module|modules|pack|install|version|edition))?"
+                       "\\s*$"),
+        QRegularExpression::CaseInsensitiveOption);
+    return re.match(optionName).hasMatch();
+}
 
 bool isVanillaBaseline(const QString &optionName)
 {

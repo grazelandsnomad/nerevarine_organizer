@@ -68,6 +68,10 @@ struct OptionFacts {
     QStringList       patchTargets;
     QList<NexusModRef> cited;      // mod pages its description links (Pass E)
     QStringList       required;    // mods its description says it requires (Pass F)
+    // Requirements naming the option itself. Only evidence when such a mod
+    // is actually installed - see fomod_hint.h - so Pass F may say "present"
+    // from these and must never warn from them.
+    QStringList       requiredSelfNamed;
 };
 
 // "a", "a and b", "a, b and c", "a, b, c and 3 more": the files a note names,
@@ -227,7 +231,7 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     ? fomod::patchTargetsOf(name, group.name) : QStringList();
                 f.cited        = fomod::citedMods(plugin.description);
                 f.required     = fomod::requiredMods(plugin.description, plugin.name,
-                                                     group.name);
+                                                     group.name, &f.requiredSelfNamed);
                 facts[si][gi].append(f);
             }
         }
@@ -611,6 +615,11 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
 
                         const QString pluginName = group.plugins[pi].name.trimmed();
                         if (pluginName.length() < 4) continue;
+                        // "Core" is this installer's own core files, and the
+                        // needle for a short name is anchored at the start,
+                        // so it found "Core Impact Framework (CIF)" and
+                        // announced that as the mod this option means.
+                        if (fomod::isGenericInstallerWord(pluginName)) continue;
 
                         // A patch option names the mod it PATCHES, so ask about
                         // that instead of about the option's own name. Empty
@@ -1149,13 +1158,26 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     // file says more than a name read out of the prose.
                     if (decidedOption(si, gi, pi)) continue;
 
-                    const QStringList &needed = facts[si][gi][pi].required;
+                    // A requirement that names the option itself is only
+                    // evidence when that mod is on the list, so it is tried
+                    // second and, below, may only ever say "present".
+                    const QStringList &stated = facts[si][gi][pi].required;
+                    const QStringList &selfNamed =
+                        facts[si][gi][pi].requiredSelfNamed;
+                    const bool selfOnly = stated.isEmpty();
+                    const QStringList &needed = selfOnly ? selfNamed : stated;
                     if (needed.isEmpty()) continue;
 
                     // Widen by the scene's acronyms, so "SMIM" finds a mod
                     // installed as "Static Mesh Improvement Mod" and back.
                     bool present = false;
                     QString firstName;
+                    // The name that actually matched, which is not
+                    // necessarily the first candidate: Legionary's Standalone
+                    // option requires XPMSSE and named a second mod, and the
+                    // label said "XPMSSE ✓" on the strength of the other
+                    // one's match.
+                    QString matchedName;
                     for (const QString &cand : mod_aliases::expand(needed)) {
                         if (firstName.isEmpty()) firstName = cand;
                         for (const QString &needle : needlesFor(cand)) {
@@ -1165,11 +1187,20 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                                 : (QLatin1String("\\b") + QRegularExpression::escape(needle) + QLatin1String("\\b"));
                             const QRegularExpression re(pat, QRegularExpression::CaseInsensitiveOption);
                             for (const QString &modName : std::as_const(ctx.installedModNames))
-                                if (re.match(modName).hasMatch()) { present = true; break; }
+                                if (re.match(modName).hasMatch()) {
+                                    present = true;
+                                    matchedName = cand;
+                                    break;
+                                }
                             if (present) break;
                         }
                         if (present) break;
                     }
+                    // Silence, not a warning, when the only candidate named
+                    // the option itself and is not installed: that is the
+                    // installer describing its own files.
+                    if (selfOnly && !present) continue;
+                    if (present) firstName = matchedName;
 
                     Option *btn = buttons[si][gi][pi];
                     if (!btn || !btn->isEnabled()) continue;
