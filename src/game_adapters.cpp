@@ -741,7 +741,9 @@ public:
 //     Far Cry Primal   371660   "Far Cry Primal"    bin/FCPrimal.exe
 //         both of those: data_win32/
 //     Far Cry New Dawn 939960   "Far Cry New Dawn"  bin/FarCryNewDawn.exe
-//         data_final/pc/, and no data_win32/ at all
+//     Far Cry 5        552520   "FarCry5" (no space) bin/FarCry5.exe
+//     Far Cry 6       2369390   "Far Cry 6"         bin/FarCry6.exe
+//         those three: data_final/pc/, and no data_win32/ at all
 //
 // A sibling cloned from another game's adapter would route every archive into
 // a folder that is not there, and the deploy would say it worked. Note too
@@ -759,9 +761,12 @@ public:
 // tools, not for a file manager. Nothing special is needed for the replacing:
 // the deploy is last-writer-wins down the list and the conflict arrows say
 // which copy is live, which is the whole story for a file that is replaced
-// rather than merged. Each game ships its own patch pair, so the displaced
+// rather than merged. Most of them ship their own patch pair, so the displaced
 // originals go to the backup store and undeploy puts them back - the "back up
-// your archives first" step every guide opens with.
+// your archives first" step every guide opens with. Far Cry 6 is the exception:
+// Ubisoft changed its patching, and it ships no patch pair at all, so a mod's
+// displaces nothing and undeploy simply removes it. Correct either way, and
+// nothing here has to know which.
 //
 // None is sold on GOG (Steam, Ubisoft Connect and Epic), so no GOG layouts; a
 // Ubisoft or Epic copy is located by hand. Nexus files each under its own
@@ -831,6 +836,46 @@ public:
     QStringList lutrisTokens() const override { return {"far-cry-primal"}; }
     QString looseArchiveSubdir() const override { return QStringLiteral("data_win32"); }
     QStringList gameFolders() const override { return {"data_win32", "bin", "support"}; }
+};
+
+class FarCry5Adapter : public DuniaAdapterBase {
+public:
+    QString id() const override { return QStringLiteral("farcry5"); }
+    QString displayName() const override { return QStringLiteral("Far Cry 5"); }
+    QString steamAppId() const override { return QStringLiteral("552520"); }
+    // Steam spells this folder without a space, unlike every other one here.
+    // ArcadeEditor64.exe beside the game is the map editor, not a launcher.
+    SteamLayout steamLayout() const override
+    {
+        return {"FarCry5", "bin/FarCry5.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"far-cry-5"}; }
+    QString     looseArchiveSubdir() const override
+    {
+        return QStringLiteral("data_final/pc");
+    }
+    QStringList gameFolders() const override { return {"data_final", "bin", "support"}; }
+};
+
+class FarCry6Adapter : public DuniaAdapterBase {
+public:
+    QString     id() const override { return QStringLiteral("farcry6"); }
+    QString     displayName() const override { return QStringLiteral("Far Cry 6"); }
+    QString     steamAppId() const override { return QStringLiteral("2369390"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Far Cry 6", "bin/FarCry6.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"far-cry-6"}; }
+    QString     looseArchiveSubdir() const override
+    {
+        return QStringLiteral("data_final/pc");
+    }
+    // The only one with no Support folder, and the only one that keeps most of
+    // its 155 archive pairs in subfolders of data_final/pc (worlds/, d3d12/,
+    // stt_dict/) rather than beside common.fat. A mod that ships one of those
+    // paths is already in the tree and is left where it is.
+    QStringList gameFolders() const override { return {"data_final", "bin"}; }
 };
 
 class FarCryNewDawnAdapter : public DuniaAdapterBase {
@@ -1258,6 +1303,8 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<FarCry4Adapter>());
         out->push_back(std::make_unique<FarCryPrimalAdapter>());
         out->push_back(std::make_unique<FarCryNewDawnAdapter>());
+        out->push_back(std::make_unique<FarCry5Adapter>());
+        out->push_back(std::make_unique<FarCry6Adapter>());
         out->push_back(std::make_unique<KingdomComeAdapter>());
         out->push_back(std::make_unique<KingdomCome2Adapter>());
         out->push_back(std::make_unique<WitcherAdapter>());

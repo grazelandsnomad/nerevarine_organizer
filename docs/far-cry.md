@@ -4,13 +4,23 @@ Far Cry runs on Ubisoft's Dunia engine, which reads its content out of packed ar
 `<name>.fat` is the index, `<name>.dat` is the data — from **one** folder of the install. Which
 folder depends on the game:
 
-| Game | Archives in | Shipped pairs |
-|---|---|---|
-| Far Cry 4 | `data_win32/` | 16 |
-| Far Cry Primal | `data_win32/` | 10 |
-| Far Cry New Dawn | `data_final/pc/` | 6 |
+| Game | Steam folder | Archives in | Pairs | Ships a `patch` pair |
+|---|---|---|---|---|
+| Far Cry 4 | `Far Cry 4` | `data_win32/` | 16 | yes |
+| Far Cry Primal | `Far Cry Primal` | `data_win32/` | 10 | yes |
+| Far Cry New Dawn | `Far Cry New Dawn` | `data_final/pc/` | 6 | yes |
+| Far Cry 5 | `FarCry5` | `data_final/pc/` | 22 | yes |
+| Far Cry 6 | `Far Cry 6` | `data_final/pc/` | 155 | **no** |
 
-Each ships its own `patch` pair, which is the one a mod usually replaces.
+`patch` is the pair a mod usually replaces. **Far Cry 6 is the exception**: Ubisoft changed its
+patching and it ships none, so a mod's `patch` pair displaces nothing and turning the mod off
+simply removes it rather than restoring an original. Far Cry 6 also keeps most of its archives in
+subfolders of `data_final/pc` — `worlds/`, `d3d12/`, `stt_dict/` — rather than beside
+`common.fat`, and a mod that ships one of those paths is left where it put it.
+
+All five were read off real installs. The names resist guessing: Far Cry Primal's program is
+`FCPrimal.exe`, Far Cry 5's Steam folder is `FarCry5` with no space, and Far Cry 4's `bin/` holds
+an `FC64.dll` that is not the game.
 
 A mod is one of two things: that folder's tree copied over the install, or the bare `patch.fat` +
 `patch.dat` pair the guides tell you to drop in. Both shapes install here, from wherever the mod

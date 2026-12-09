@@ -2233,13 +2233,14 @@ static void testFarCrySeriesClassification()
     modded.sort();
     check("only the Dunia Far Crys are modded by a separate installer",
           modded ==
-              QStringList({QStringLiteral("farcry4"), QStringLiteral("farcrynewdawn"),
+              QStringList({QStringLiteral("farcry4"), QStringLiteral("farcry5"),
+                           QStringLiteral("farcry6"), QStringLiteral("farcrynewdawn"),
                            QStringLiteral("farcryprimal")}),
           modded.join(", "));
 
     // One Lutris config cannot be mistaken for another game's in the family.
-    const QStringList configs{"far-cry-3", "far-cry-4", "far-cry-5", "far-cry-primal",
-                              "far-cry-new-dawn"};
+    const QStringList configs{"far-cry-3", "far-cry-4",      "far-cry-5",
+                              "far-cry-6", "far-cry-primal", "far-cry-new-dawn"};
     for (const Want &w : wants) {
         const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(w.id));
         if (!a) continue;
