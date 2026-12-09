@@ -369,6 +369,78 @@ bool isVanillaBaseline(const QString &optionName)
 
 namespace {
 
+// A name is this language's own if its letters are written in that language's
+// script. Punctuation, digits and spaces say nothing either way, so only
+// letters are counted and the verdict is a majority of them.
+bool mostlyNonLatinLetters(const QString &s)
+{
+    int letters = 0, foreign = 0;
+    for (const QChar c : s) {
+        if (!c.isLetter()) continue;
+        ++letters;
+        switch (c.script()) {
+        case QChar::Script_Han:        case QChar::Script_Hiragana:
+        case QChar::Script_Katakana:   case QChar::Script_Hangul:
+        case QChar::Script_Cyrillic:   case QChar::Script_Greek:
+        case QChar::Script_Arabic:     case QChar::Script_Hebrew:
+        case QChar::Script_Thai:       case QChar::Script_Devanagari:
+            ++foreign;
+            break;
+        default:
+            break;
+        }
+    }
+    return letters > 0 && foreign * 2 > letters;
+}
+
+// Whole name, or led or trailed by the token: "English", "ENG",
+// "English patch", "Russian patch". The same shape the language pass has
+// always used, kept so its existing behaviour is unchanged.
+bool namedBy(const QString &lower, const QStringList &tokens)
+{
+    for (const QString &t : tokens)
+        if (lower == t || lower.startsWith(t + QLatin1Char(' '))
+                       || lower.endsWith(QLatin1Char(' ') + t))
+            return true;
+    return false;
+}
+
+} // namespace
+
+LanguageTag classifyLanguageOption(const QString &optionName)
+{
+    const QString name = optionName.trimmed();
+    if (name.isEmpty()) return LanguageTag::None;
+
+    static const QStringList kEnglish = { "eng", "english", "en" };
+    if (namedBy(name.toLower(), kEnglish)) return LanguageTag::English;
+
+    // Its own script, which is how an installer writes 日本語 or Русский.
+    if (mostlyNonLatinLetters(name)) return LanguageTag::Other;
+
+    // Written in Latin letters: endonym or English exonym. "rus"/"russ" keep
+    // the abbreviations the Russian-only version of this already accepted.
+    static const QStringList kOther = {
+        "rus", "russ", "russian", "ru",
+        "deutsch", "german", "de",
+        "french", "francais", "français", "fr",
+        "spanish", "espanol", "español", "castellano", "es",
+        "italian", "italiano", "it",
+        "polish", "polski", "pl",
+        "portuguese", "portugues", "português", "pt",
+        "dutch", "nederlands", "nl",
+        "swedish", "svenska", "finnish", "suomi",
+        "danish", "dansk", "norwegian", "norsk",
+        "czech", "cestina", "čeština", "hungarian", "magyar",
+        "romanian", "romana", "română", "turkish", "turkce", "türkçe",
+        "ukrainian", "ukrainska", "greek", "chinese", "japanese", "korean",
+        "vietnamese", "indonesian", "thai", "arabic", "hebrew",
+    };
+    return namedBy(name.toLower(), kOther) ? LanguageTag::Other : LanguageTag::None;
+}
+
+namespace {
+
 bool isOptOut(const QString &name)
 {
     static const QRegularExpression re(

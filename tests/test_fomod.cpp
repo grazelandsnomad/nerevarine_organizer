@@ -4128,6 +4128,88 @@ static void plan_testFallout4BuildWithoutWidgets()
           q[0][0].options[1].checked && !q[0][0].options[0].checked);
 }
 
+// What a name announces about its language, with no group around it.
+static void plan_testLanguageNames()
+{
+    std::cout << "\n[classifyLanguageOption: a name in its own script]\n";
+    using fomod::LanguageTag;
+    const auto tag = &fomod::classifyLanguageOption;
+
+    check("English", tag("English") == LanguageTag::English);
+    check("ENG, and the case does not matter",
+          tag("ENG") == LanguageTag::English);
+    check("led by the token", tag("English patch") == LanguageTag::English);
+
+    // The pair that started this: no ASCII token list would catch the first.
+    check("Japanese in its own script", tag("日本語") == LanguageTag::Other);
+    check("Russian in its own script", tag("Русский") == LanguageTag::Other);
+    check("Chinese", tag("中文") == LanguageTag::Other);
+    check("Korean", tag("한국어") == LanguageTag::Other);
+    check("Greek", tag("Ελληνικά") == LanguageTag::Other);
+
+    check("a Latin-script endonym", tag("Deutsch") == LanguageTag::Other);
+    check("and an exonym", tag("Italian") == LanguageTag::Other);
+    check("the Russian spellings the old pass knew still count",
+          tag("Russian patch") == LanguageTag::Other);
+
+    // Most option names are not about language at all.
+    check("a content option is not a language", tag("Core Files") == LanguageTag::None);
+    check("nor is a texture size", tag("2K Textures") == LanguageTag::None);
+    check("nor a yes/no answer", tag("Yes") == LanguageTag::None);
+    check("nor an empty name", tag("   ") == LanguageTag::None);
+}
+
+// Pass A2 over the installer that reported this: Animated Carriage's step 2.
+static void plan_testLanguageGroupPrefersEnglish()
+{
+    std::cout << "\n[planSelections: English over the installer's own language]\n";
+    auto mk = [](const QString &name) {
+        FomodPlugin p; p.name = name; p.type = QStringLiteral("Optional"); return p;
+    };
+
+    {   // 日本語 first, which is what the FOMOD pre-selected.
+        FomodGroup lang;
+        lang.name = "Please select a language."; lang.type = "SelectExactlyOne";
+        lang.plugins = {mk("日本語"), mk("English")};
+        FomodStep st; st.name = "Step 2 of 2"; st.groups = {lang};
+
+        const fomod::Plan p = fomod::planSelections({st}, fomod::PlanContext{});
+        const fomod::OptionPlan &jp  = p[0][0].options[0];
+        const fomod::OptionPlan &eng = p[0][0].options[1];
+        check("English is selected, Japanese is not", eng.checked && !jp.checked);
+        check("and it carries the green tick",
+              eng.text.contains(QStringLiteral("✅ Recommended - English")), eng.text);
+        check("Japanese keeps its plain name", jp.text == QStringLiteral("日本語"), jp.text);
+
+        // The language is a fact about this user, not a preference carried
+        // over from whatever was picked last time.
+        fomod::PlanContext again;
+        again.priorChoices = fomod_choices::encode({st}, {fomod_choices::key(0, 0, 0)});
+        const fomod::Plan q = fomod::planSelections({st}, again);
+        check("a stored Japanese pick does not override it",
+              q[0][0].options[1].checked && !q[0][0].options[0].checked);
+    }
+    {   // The pair the Russian-only version already handled.
+        FomodGroup lang;
+        lang.name = "Language"; lang.type = "SelectExactlyOne";
+        lang.plugins = {mk("Русский"), mk("English")};
+        FomodStep st; st.name = "Language"; st.groups = {lang};
+        const fomod::Plan p = fomod::planSelections({st}, fomod::PlanContext{});
+        check("Russian against English still picks English",
+              p[0][0].options[1].checked && !p[0][0].options[0].checked);
+    }
+    {   // Nothing here is a language, so the installer's own default stands.
+        FomodGroup g;
+        g.name = "Texture Size"; g.type = "SelectExactlyOne";
+        g.plugins = {mk("2K Textures"), mk("1K Textures")};
+        FomodStep st; st.name = "Textures"; st.groups = {g};
+        const fomod::Plan p = fomod::planSelections({st}, fomod::PlanContext{});
+        check("a group with no language is left alone",
+              !p[0][0].options[0].text.contains(QStringLiteral("Recommended - English"))
+              && !p[0][0].options[1].text.contains(QStringLiteral("Recommended - English")));
+    }
+}
+
 // NRV_FOMOD_CORPUS: the wizard keeps what it opens, once, and only when asked.
 static void wizardui_testCorpusCapture()
 {
@@ -4159,6 +4241,8 @@ static void run_fomod_wizard_ui()
     plan_testRadioRulesWithoutWidgets();
     plan_testRequirementWithoutWidgets();
     plan_testFallout4BuildWithoutWidgets();
+    plan_testLanguageNames();
+    plan_testLanguageGroupPrefersEnglish();
     wizardui_testCorpusCapture();
 
     // The real F4SE group from Necessity - Nexus Essentials Merged, on the

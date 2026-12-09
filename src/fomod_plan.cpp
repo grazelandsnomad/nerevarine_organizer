@@ -363,39 +363,36 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     }
 
                     // Pass A2: language groups - prefer English.
+                    //
+                    // "Another language" used to mean a list of Russian
+                    // spellings, so 日本語 against English was not a language
+                    // question as far as this pass could tell and the
+                    // installer's own default - Japanese - was installed.
+                    // fomod_hint reads the name's script instead.
                     {
-                        int engIdx = -1, nonEngIdx = -1;
-                        static const QStringList kEngTokens  = {
-                            "eng", "english", "en"
-                        };
-                        static const QStringList kRusTokens  = {
-                            "rus", "russian", "ru", "russ"
-                        };
-                        // Match names that are just a language token, or
-                        // led/trailed by one ("English", "ENG", "Russian patch").
+                        int engIdx = -1, otherIdx = -1;
                         for (int pi = 0; pi < group.plugins.size(); ++pi) {
-                            const QString pn = group.plugins[pi].name.trimmed().toLower();
-                            for (const QString &t : kEngTokens) {
-                                if (pn == t || pn.startsWith(t + " ")
-                                           || pn.endsWith(" " + t)) {
-                                    engIdx = pi; break;
-                                }
-                            }
-                            if (engIdx == -1) {
-                                for (const QString &t : kRusTokens) {
-                                    if (pn == t || pn.startsWith(t + " ")
-                                               || pn.endsWith(" " + t)) {
-                                        nonEngIdx = pi; break;
-                                    }
-                                }
+                            switch (fomod::classifyLanguageOption(group.plugins[pi].name)) {
+                            case fomod::LanguageTag::English:
+                                if (engIdx == -1) engIdx = pi;
+                                break;
+                            case fomod::LanguageTag::Other:
+                                if (otherIdx == -1) otherIdx = pi;
+                                break;
+                            case fomod::LanguageTag::None:
+                                break;
                             }
                         }
-                        if (engIdx != -1 && nonEngIdx != -1) {
+                        // Both halves: an option named for a language decides
+                        // nothing on its own, and English is only a
+                        // recommendation when there is something to prefer it
+                        // over.
+                        if (engIdx != -1 && otherIdx != -1) {
                             Option *btn = buttons[si][gi].value(engIdx);
                             if (btn && btn->isEnabled()) {
                                 btn->setChecked(true);
                                 btn->setText(btn->text() +
-                                    QStringLiteral(" (Recommended - English)"));
+                                    QStringLiteral(" ✅ Recommended - English"));
                             }
                             settledGroups.insert(groupKey);
                             continue;  // skip Pass B for this group

@@ -255,6 +255,32 @@ bool isVanillaBaseline(const QString &optionName);
 FrameworkChoice chooseFrameworkOption(const QStringList &optionNames,
                                       const QStringList &installedModNames);
 
+// -- Which language an option announces --------------------------------
+//
+// Animated Carriage opens on a language question whose default is not the
+// language this user reads:
+//
+//   Please select a language.
+//     (o) 日本語            <- the installer's default
+//     ( ) English
+//
+// The wizard has preferred English since it could, but it recognised "another
+// language" only by a list of Russian spellings, so the pair above fell
+// through and Japanese was installed unless the user noticed.
+//
+// No list of ASCII tokens can answer this in general: an installer writes a
+// language in that language's own script. So the script itself is the
+// evidence - a name whose letters are Han, Kana, Hangul, Cyrillic, Greek,
+// Arabic, Hebrew, Thai or Devanagari is announcing a language, whatever it
+// says - and a list of Latin-script endonyms ("Deutsch", "Polski") covers the
+// rest.
+//
+// `None` for everything else, which is most option names: this only decides
+// anything when an English option sits in the SAME exclusive group, so a
+// stray "French Doors" costs nothing on its own.
+enum class LanguageTag { None, English, Other };
+LanguageTag classifyLanguageOption(const QString &optionName);
+
 // -- Variants of one mod, with and without a framework ----------------
 //
 // Vehicle Overhaul Continued opens on an exclusive pair:
