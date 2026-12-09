@@ -505,13 +505,10 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
 
                     bool modPresent = false;
                     for (const QString &needle : std::as_const(contextNeedles)) {
-                        const bool shortNeedle = (needle.length() < 8);
-                        const QString pat = shortNeedle
-                            ? (QLatin1String("^") + QRegularExpression::escape(needle) + QLatin1String("\\b"))
-                            : (QLatin1String("\\b") + QRegularExpression::escape(needle) + QLatin1String("\\b"));
-                        const QRegularExpression re(pat, QRegularExpression::CaseInsensitiveOption);
                         for (const QString &modName : std::as_const(ctx.installedModNames)) {
-                            if (re.match(modName).hasMatch()) { modPresent = true; break; }
+                            if (mod_match::needleMatchesName(needle, modName)) {
+                                modPresent = true; break;
+                            }
                         }
                         if (modPresent) break;
                     }
@@ -643,17 +640,13 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                                 if (!matchedMod.isEmpty()) { pluginInstalled = true; break; }
                             }
                         } else {
-                        // Plugin name + aliases vs each mod name. Short needles
-                        // (< 8 chars) must match start-of-name so "MWSE" doesn't
-                        // hit "Graphic Herbalism MWSE - OpenMW".
+                        // Plugin name + aliases vs each mod name, by the one
+                        // rule in mod_match::needleMatchesName.
                         for (const QString &needle : needlesFor(pluginName)) {
-                            const bool shortNeedle = (needle.length() < 8);
-                            const QString pat = shortNeedle
-                                ? (QLatin1String("^") + QRegularExpression::escape(needle) + QLatin1String("\\b"))
-                                : (QLatin1String("\\b") + QRegularExpression::escape(needle) + QLatin1String("\\b"));
-                            const QRegularExpression re(pat, QRegularExpression::CaseInsensitiveOption);
                             for (const QString &modName : std::as_const(ctx.installedModNames)) {
-                                if (re.match(modName).hasMatch()) { pluginInstalled = true; break; }
+                                if (mod_match::needleMatchesName(needle, modName)) {
+                                    pluginInstalled = true; break;
+                                }
                             }
                             if (pluginInstalled) break;
                         }
@@ -1181,13 +1174,8 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     for (const QString &cand : mod_aliases::expand(needed)) {
                         if (firstName.isEmpty()) firstName = cand;
                         for (const QString &needle : needlesFor(cand)) {
-                            const bool shortNeedle = (needle.length() < 8);
-                            const QString pat = shortNeedle
-                                ? (QLatin1String("^") + QRegularExpression::escape(needle) + QLatin1String("\\b"))
-                                : (QLatin1String("\\b") + QRegularExpression::escape(needle) + QLatin1String("\\b"));
-                            const QRegularExpression re(pat, QRegularExpression::CaseInsensitiveOption);
                             for (const QString &modName : std::as_const(ctx.installedModNames))
-                                if (re.match(modName).hasMatch()) {
+                                if (mod_match::needleMatchesName(needle, modName)) {
                                     present = true;
                                     matchedName = cand;
                                     break;

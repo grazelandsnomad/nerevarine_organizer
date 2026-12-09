@@ -154,6 +154,10 @@ using mod_match::isConnector;
 struct Word {
     QString text;
     bool    endsSentence = false;
+    // Was written in brackets: "Spell Perk Item Distributior (SPID)". That is
+    // an aside about the name, never part of it, so a title run stops before
+    // one - while the acronym harvester below still gets to see it.
+    bool    bracketed    = false;
 };
 
 QString titleRun(const QList<Word> &words, int from, bool stopAtConnector)
@@ -162,6 +166,7 @@ QString titleRun(const QList<Word> &words, int from, bool stopAtConnector)
     for (int i = from; i < words.size(); ++i) {
         const QString w = words[i].text;
         if (w.isEmpty()) break;
+        if (words[i].bracketed) break;
         if (!w.front().isUpper()) {
             if (stopAtConnector || !isConnector(w)) break;
             // A connector only stays if a title-cased word follows it, and
@@ -282,7 +287,15 @@ QStringList requiredMods(const QString &description,
                     ends = true;
                 w.chop(1);
             }
-            words.append({w, ends});
+            // And from the head, which this did not: an author writing
+            // "Spell Perk Item Distributior (SPID)." yielded the acronym as
+            // "(SPID", a needle that matches nothing.
+            bool bracketed = false;
+            while (!w.isEmpty() && !w.front().isLetterOrNumber()) {
+                if (w.front() == u'(' || w.front() == u'[') bracketed = true;
+                w.remove(0, 1);
+            }
+            words.append({w, ends, bracketed});
         }
 
         // The long form first - it is the one worth showing the user - then

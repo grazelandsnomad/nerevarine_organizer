@@ -4256,6 +4256,70 @@ static void plan_testRequiredNamesTheOptionItself()
           standalone.join(", "));
 }
 
+// Legionary step 6: "Requires Spell Perk Item Distributior (SPID)." - the
+// author's own typo, against a modlist holding "Spell Perk Item Distributor
+// (SPID)". The long name cannot match; the acronym has to.
+static void plan_testAcronymInBracketsIsTheName()
+{
+    std::cout << "\n[needleMatchesName: a mod's own acronym, in brackets]\n";
+    const auto m = &mod_match::needleMatchesName;
+
+    check("the bracketed acronym is the name",
+          m(QStringLiteral("SPID"),
+            QStringLiteral("Spell Perk Item Distributor (SPID)")));
+    check("and so is KID's",
+          m(QStringLiteral("KID"), QStringLiteral("Keyword Item Distributor (KID)")));
+    // The reason short needles are anchored at all: a mod that merely names
+    // what it is for must not answer for it.
+    check("a short needle loose in a name still does not match",
+          !m(QStringLiteral("MWSE"),
+             QStringLiteral("Graphic Herbalism MWSE - OpenMW")));
+    check("leading the name still matches",
+          m(QStringLiteral("Ashfall"), QStringLiteral("Ashfall - Survival Sim")));
+    check("a long needle matches anywhere, as before",
+          m(QStringLiteral("Static Mesh Improvement Mod"),
+            QStringLiteral("SMIM - Static Mesh Improvement Mod")));
+
+    // The whole sentence, through the parser: the acronym must survive its
+    // brackets as a candidate of its own rather than being glued onto the
+    // misspelled long name.
+    QStringList self;
+    const QStringList req = fomod::requiredMods(
+        QStringLiteral("Requires Spell Perk Item Distributior (SPID). Distributes "
+                       "Legionary's piercing damage perks to NPCs."),
+        QStringLiteral("Perk Distribution for NPCs - Vanilla"),
+        QStringLiteral("Addons"), &self);
+    check("the acronym is a candidate in its own right",
+          req.contains(QStringLiteral("SPID")), req.join(" | "));
+
+    // End to end: the option must not claim a mod the user has is missing.
+    FomodPlugin p;
+    p.name = QStringLiteral("Perk Distribution for NPCs - Vanilla");
+    p.type = QStringLiteral("Optional");
+    p.description = QStringLiteral("Requires Spell Perk Item Distributior (SPID). "
+                                   "Distributes Legionary's piercing damage perks to NPCs.");
+    FomodGroup g;
+    g.name = QStringLiteral("Addons");
+    g.type = QStringLiteral("SelectAtMostOne");
+    g.plugins = { p };
+    FomodStep st;
+    st.name = QStringLiteral("Perk Distribution");
+    st.groups = { g };
+
+    fomod::PlanContext ctx;
+    ctx.installedModNames = { QStringLiteral("Spell Perk Item Distributor (SPID)") };
+    const fomod::Plan plan = fomod::planSelections({st}, ctx);
+    check("an installed SPID is found despite the author's spelling",
+          plan[0][0].options[0].text.contains(QStringLiteral("✅ SPID ✓")),
+          plan[0][0].options[0].text);
+
+    fomod::PlanContext without;
+    const fomod::Plan absent = fomod::planSelections({st}, without);
+    check("and it is still reported missing when it really is",
+          absent[0][0].options[0].text.contains(QStringLiteral("needs")),
+          absent[0][0].options[0].text);
+}
+
 static void plan_testGenericInstallerWords()
 {
     std::cout << "\n[isGenericInstallerWord: the installer's own vocabulary]\n";
@@ -4383,6 +4447,7 @@ static void run_fomod_wizard_ui()
     plan_testLanguageNames();
     plan_testLanguageGroupPrefersEnglish();
     plan_testRequiredNamesTheOptionItself();
+    plan_testAcronymInBracketsIsTheName();
     plan_testGenericInstallerWords();
     plan_testLegionaryPlacementGroup();
     plan_testInstallerOwnPartIsNotAMod();

@@ -41,6 +41,19 @@ QStringList needlesFor(const QString &modName);
 // the modlist's own spelling of it, not the needle that found it.
 QString installedUnderAnyName(const QString &name, const QStringList &installed);
 
+// Does one needle answer for one mod name?
+//
+// A needle of eight characters or more may appear anywhere in the name. A
+// shorter one has to lead it, so "MWSE" does not claim "Graphic Herbalism
+// MWSE - OpenMW" - a mod that merely names the thing it is for.
+//
+// With one exception, which is how a mod states its OWN acronym: in
+// parentheses, as "Spell Perk Item Distributor (SPID)" and "Keyword Item
+// Distributor (KID)". A short needle bracketed like that is the name, not a
+// mention, so it matches wherever it sits. Without this an installer asking
+// for SPID could not find SPID.
+bool needleMatchesName(const QString &needle, const QString &modName);
+
 // Lower-case words that sit INSIDE a mod name rather than ending it:
 // "Complete Alchemy and Cooking Overhaul", "Patch for Purists", "Legacy of
 // the Dragonborn". Anything else in lower case ends the name.

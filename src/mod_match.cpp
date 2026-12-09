@@ -35,17 +35,24 @@ QStringList needlesFor(const QString &modName)
     return needles;
 }
 
+bool needleMatchesName(const QString &needle, const QString &modName)
+{
+    if (needle.isEmpty() || modName.isEmpty()) return false;
+    const QString esc = QRegularExpression::escape(needle);
+    const QString pat = needle.length() < 8
+        // Leading the name, or bracketed as the name's own acronym.
+        ? (QLatin1String("(?:^") + esc + QLatin1String("\\b)")
+           + QLatin1String("|(?:[(\\[]\\s*") + esc + QLatin1String("\\s*[)\\]])"))
+        : (QLatin1String("\\b") + esc + QLatin1String("\\b"));
+    const QRegularExpression re(pat, QRegularExpression::CaseInsensitiveOption);
+    return re.match(modName).hasMatch();
+}
+
 QString installedUnderAnyName(const QString &name, const QStringList &installed)
 {
-    for (const QString &cand : mod_aliases::expand({name})) {
-        const bool shortNeedle = cand.length() < 8;
-        const QString pat = shortNeedle
-            ? (QLatin1String("^") + QRegularExpression::escape(cand) + QLatin1String("\\b"))
-            : (QLatin1String("\\b") + QRegularExpression::escape(cand) + QLatin1String("\\b"));
-        const QRegularExpression re(pat, QRegularExpression::CaseInsensitiveOption);
+    for (const QString &cand : mod_aliases::expand({name}))
         for (const QString &mod : installed)
-            if (re.match(mod).hasMatch()) return mod;
-    }
+            if (needleMatchesName(cand, mod)) return mod;
     return {};
 }
 
