@@ -52,6 +52,14 @@ struct Version {
         return valid && o.valid && major == o.major && minor == o.minor
             && build == o.build;
     }
+    // Orders two runtimes by those same three parts. Never true of an invalid
+    // one: no version is older than an unknown.
+    bool olderRuntime(const Version &o) const {
+        if (!valid || !o.valid) return false;
+        if (major != o.major) return major < o.major;
+        if (minor != o.minor) return minor < o.minor;
+        return build < o.build;
+    }
 };
 
 // The SKSEPluginVersionData record, as SKSE defines it.
@@ -62,6 +70,11 @@ struct SksePlugin {
     // Bit 0: finds addresses through the Address Library. Bit 1: scans for
     // byte signatures instead. Bit 2: built against post-1.6.629 structures.
     quint32        independence  = 0;
+    // The second flag word, added for 1.7.99. Bit 0: uses no game structures
+    // at all. Bit 1: reads the address library's new encoding - SKSE's own
+    // kVersionIndependentEx_AddressLibraryV5, and the only thing on disk that
+    // answers "does this plugin understand format 5" with a yes.
+    quint32        independenceEx = 0;
     // Runtimes the author declared. SKSE itself ignores these when any
     // independence bit is set, so a plugin can load on a runtime it does not
     // list - but the list is still the author saying what they built for.
@@ -70,6 +83,7 @@ struct SksePlugin {
 
     bool usesAddressLibrary()  const { return (independence & 0x1) != 0; }
     bool usesSignatureScanning() const { return (independence & 0x2) != 0; }
+    bool readsAddressLibraryV5() const { return (independenceEx & 0x2) != 0; }
 };
 
 struct Info {

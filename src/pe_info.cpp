@@ -142,6 +142,7 @@ SksePlugin skseVersionData(const Reader &r, const QList<Section> &secs,
         if (!r.u32(d + 4, p.pluginVersion)) return p;
         p.name   = r.fixedString(d + 8,   256);
         p.author = r.fixedString(d + 264, 256);
+        if (!r.u32(d + 772, p.independenceEx)) return p;
         if (!r.u32(d + 776, p.independence)) return p;
         for (int k = 0; k < 16; ++k) {
             quint32 packed = 0;

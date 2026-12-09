@@ -10,6 +10,10 @@
 // mods were in that state; a ninth, PrivateProfileRedirector, scans for byte
 // signatures instead and was never involved.
 //
+// A week later the same machine was on 1.7.104, still format 5, and the rule
+// that had been exact listed a 1.7.99 build of Engine Fixes beside three mods
+// that really were behind. That profile is the second fixture.
+//
 // The fixtures below are those real values. The PE images are built here byte
 // by byte rather than committed as binaries.
 
@@ -55,7 +59,8 @@ struct PeSpec {
     bool    withVersion  = true;
     bool    withExport   = false;
     QString skseName, skseAuthor;
-    quint32 independence = 0;
+    quint32 independence   = 0;
+    quint32 independenceEx = 0;
     QList<quint32> compatible;
 };
 
@@ -111,6 +116,7 @@ QByteArray buildPe(const PeSpec &spec)
         const QByteArray a = spec.skseAuthor.toLatin1();
         sec.replace(0x200 + 8,   n.size(), n);
         sec.replace(0x200 + 264, a.size(), a);
+        put32(sec, 0x200 + 772, spec.independenceEx);
         put32(sec, 0x200 + 776, spec.independence);
         for (int i = 0; i < spec.compatible.size() && i < 16; ++i)
             put32(sec, 0x200 + 780 + 4 * i, spec.compatible[i]);
@@ -157,6 +163,28 @@ QDateTime day(int y, int m, int d)
 {
     return QDateTime(QDate(y, m, d), QTime(12, 0)).toUTC();
 }
+
+// A database with the file stamp gather() reads beside the header.
+skse_check::Database db(quint32 format, quint32 major, quint32 minor,
+                        quint32 build, QDateTime stamp)
+{
+    skse_check::Database d =
+        skse_check::parseAddressLibraryHeader(dbHeader(format, major, minor, build));
+    d.stamp = stamp;
+    return d;
+}
+
+// Runtimes in SKSE's packed form, (major << 24) | (minor << 16) | (build << 4).
+constexpr quint32 kRt_1_6_318  = 0x010613E0;
+constexpr quint32 kRt_1_6_323  = 0x01061430;
+constexpr quint32 kRt_1_6_1170 = 0x01064920;
+constexpr quint32 kRt_1_6_1179 = 0x010649B0;
+constexpr quint32 kRt_1_7_99   = 0x01070630;
+constexpr quint32 kRt_1_7_104  = 0x01070680;
+
+// What a record says when its author set an independence flag and left the
+// runtime list to the template: sixteen 1.0.0s.
+QList<quint32> placeholders() { return QList<quint32>(16, 0x01000000); }
 
 // -- pe_info ---------------------------------------------------------------
 
@@ -218,6 +246,17 @@ void testReadsAPluginRecord()
     check("a signature-scanning plugin says so",
           sigInfo.skse.usesSignatureScanning()
               && !sigInfo.skse.usesAddressLibrary());
+
+    // The flag SKSE 2.3 added for the new address library encoding: the only
+    // field on disk that answers "does this one read format 5" with a yes.
+    check("the old record claims nothing about the new encoding",
+          info.skse.independenceEx == 0 && !info.skse.readsAddressLibraryV5());
+    PeSpec v5 = spec;
+    v5.independenceEx = 0x3;          // no structures used, reads format 5
+    const auto v5Info = pe_info::read(buildPe(v5));
+    check("and a plugin that declares it is read",
+          v5Info.skse.independenceEx == 0x3 && v5Info.skse.readsAddressLibraryV5(),
+          QString::number(v5Info.skse.independenceEx));
 }
 
 void testMalformedImagesAreAnswerNotFault()
@@ -269,6 +308,17 @@ void testLoaderNamesAndPackedVersions()
               == QLatin1String("1.6.1170"),
           pe_info::decodeSkseVersion(0x01064920).shortString());
     check("zero is not a version", !pe_info::decodeSkseVersion(0).valid);
+
+    const auto v1179 = pe_info::decodeSkseVersion(kRt_1_6_1179);
+    const auto v99   = pe_info::decodeSkseVersion(kRt_1_7_99);
+    const auto v104  = pe_info::decodeSkseVersion(kRt_1_7_104);
+    check("runtimes order by their three parts",
+          v1179.olderRuntime(v99) && v99.olderRuntime(v104)
+              && !v104.olderRuntime(v99));
+    check("a runtime is not older than itself", !v99.olderRuntime(v99));
+    check("and nothing is older than an unknown one, or newer",
+          !v99.olderRuntime(pe_info::Version{})
+              && !pe_info::Version{}.olderRuntime(v99));
 }
 
 // -- skse_check ------------------------------------------------------------
@@ -368,6 +418,8 @@ void testTheReportedProfile()
     check("nor is the address library called missing", !f.missingDatabase);
     check("the format that stops the game is named", f.databaseFormat == 5,
           QString::number(f.databaseFormat));
+    check("and this game version is where it began",
+          f.formatSince.sameRuntime(f.game), f.formatSince.shortString());
     check("all eight address-library plugins are listed",
           f.stale.size() == 8, QString::number(f.stale.size()));
 
@@ -403,6 +455,15 @@ void testTheReportedProfile()
     // the list advisory. No Skyrim was ever 1.0.0, so it is not quoted.
     check("a placeholder runtime is not quoted as one",
           merge && !merge->declaredFor.valid);
+
+    // Two of those eight are old enough that the script extender refuses them
+    // itself (MergeMapper 2023, Use or Take 2025-01-27); the other six reach
+    // the address library and stop the game. Same list, two outcomes.
+    check("the oldest two are the extender's own refusals",
+          f.refused == 2 && f.stopping == 6,
+          QString("refused=%1 stopping=%2").arg(f.refused).arg(f.stopping));
+    check("and MergeMapper is one of them",
+          merge && merge->outcome == skse_check::Stale::Outcome::RefusedBySkse);
 }
 
 void testWhatMustNotFire()
@@ -485,6 +546,225 @@ void testTheOtherTwoFindings()
     }
 }
 
+// The same machine a week on: Skyrim 1.7.104, which kept format 5. The
+// executable's stamp, the database stamps and every plugin's linker stamp
+// and record are as read off the deployed Data/SKSE/Plugins on 2026-12-09.
+skse_check::Facts reportedProfile104()
+{
+    skse_check::Facts f;
+    f.game.major = 1; f.game.minor = 7; f.game.build = 104; f.game.valid = true;
+    f.gameBuilt     = day(2026, 8, 24);
+    f.loaderFile    = QStringLiteral("skse64_1_7_104.dll");
+    f.loaderRuntime = f.game;
+    f.databases     = {
+        db(1, 1, 5, 97,   day(2020, 2, 24)),
+        db(2, 1, 6, 1170, day(2024, 1, 18)),
+        db(2, 1, 6, 1179, day(2024, 2, 14)),
+        db(5, 1, 7, 99,   day(2026, 8, 20)),
+        db(5, 1, 7, 104,  day(2026, 8, 27)),
+    };
+    f.newestDatabase = day(2026, 8, 27);
+
+    // indep / indepEx / declared runtimes exactly as the deployed DLLs carry
+    // them, read on 2026-12-09.
+    auto plugin = [](const char *file, const char *mod, QDateTime built,
+                     quint32 indep, quint32 indepEx,
+                     const QList<quint32> &compatible) {
+        skse_check::Plugin p;
+        p.file  = QString::fromLatin1(file);
+        p.mod   = QString::fromUtf8(mod);
+        p.built = built;
+        p.declared.valid          = true;
+        p.declared.independence   = indep;
+        p.declared.independenceEx = indepEx;
+        for (quint32 v : compatible)
+            p.declared.compatibleVersions << pe_info::decodeSkseVersion(v);
+        return p;
+    };
+
+    f.plugins = {
+        plugin("EngineFixes.dll", "SSE Engine Fixes (skse64 plugin)_2",
+               day(2026, 8, 23), 0x5, 0x0, { kRt_1_7_99 }),
+        plugin("MLO.dll", "Modern Lighting Overhaul 2 (MLO2)",
+               day(2026, 8, 14), 0x1, 0x1, placeholders()),
+        plugin("NMN_DynamicFootprints.dll", "Dynamic Footprints Skse",
+               day(2026, 6, 9), 0x1, 0x1, placeholders()),
+        plugin("ImmersiveEquipmentDisplays.dll", "Immersive Equipment Displays",
+               day(2023, 12, 10), 0x5, 0x0, { kRt_1_6_318, kRt_1_6_323 }),
+        plugin("po3_Tweaks.dll", "powerofthree's Tweaks",
+               day(2026, 11, 15), 0x5, 0x2, { kRt_1_7_104 }),
+        plugin("po3_UseOrTake.dll", "Use or Take SKSE_2",
+               day(2026, 9, 1), 0x5, 0x2, { kRt_1_7_104 }),
+        plugin("po3_SpellPerkItemDistributor.dll", "Spell Perk Item Distributor (SPID)",
+               day(2026, 8, 26), 0x5, 0x2, { kRt_1_7_99 }),
+        plugin("OpenAnimationReplacer.dll", "Open Animation Replacer",
+               day(2026, 8, 31), 0x1, 0x3, { kRt_1_7_99 }),
+        plugin("SmartTalk.dll", "Smart Talk",
+               day(2026, 9, 2), 0x1, 0x1, placeholders()),
+        plugin("CommunityShaders.dll", "Community Shaders_2",
+               day(2026, 12, 7), 0x1, 0x3, {}),
+        plugin("PrivateProfileRedirector.dll", "PrivateProfileRedirector AE 0.6.2",
+               day(2024, 10, 1), 0x2, 0x1, { kRt_1_6_1170 }),
+    };
+    return f;
+}
+
+QStringList filesOf(const skse_check::Findings &f)
+{
+    QStringList out;
+    for (const auto &s : f.stale) out << s.file;
+    return out;
+}
+
+void testTheSameFormatAWeekLater()
+{
+    std::cout << "\n[skse_check: 1.7.104 kept the format 1.7.99 introduced]\n";
+    const auto f = skse_check::evaluate(reportedProfile104());
+
+    check("the format is still the one that stops the game", f.databaseFormat == 5,
+          QString::number(f.databaseFormat));
+    check("and it is known to date from 1.7.99, not from this game",
+          f.formatSince.shortString() == QLatin1String("1.7.99"),
+          f.formatSince.shortString());
+    check("the line is the day the 1.7.99 database was made, not the day 1.7.104 was linked",
+          f.anchor.date() == QDate(2026, 8, 20), f.anchor.toString(Qt::ISODate));
+
+    const QStringList listed = filesOf(f);
+    check("three mods are behind the format, in mod order",
+          listed == QStringList{ QStringLiteral("NMN_DynamicFootprints.dll"),
+                                 QStringLiteral("ImmersiveEquipmentDisplays.dll"),
+                                 QStringLiteral("MLO.dll") },
+          listed.join(", "));
+    // Built the day before the 1.7.104 executable, for 1.7.99 - which reads
+    // format 5. The old rule listed it, and the user had already updated it:
+    // there was nothing newer to update to.
+    check("a build for 1.7.99 is not behind 1.7.104",
+          !listed.contains(QStringLiteral("EngineFixes.dll")));
+    check("nor is anything built after the game, nor the signature scanner",
+          !listed.contains(QStringLiteral("po3_Tweaks.dll"))
+              && !listed.contains(QStringLiteral("SmartTalk.dll"))
+              && !listed.contains(QStringLiteral("CommunityShaders.dll"))
+              && !listed.contains(QStringLiteral("PrivateProfileRedirector.dll")));
+
+    const skse_check::Stale *ied = nullptr, *mlo = nullptr;
+    for (const auto &s : f.stale) {
+        if (s.file == QLatin1String("ImmersiveEquipmentDisplays.dll")) ied = &s;
+        if (s.file == QLatin1String("MLO.dll"))                        mlo = &s;
+    }
+    check("a declared runtime older than the format is quoted",
+          ied && ied->declaredFor.shortString() == QLatin1String("1.6.318"),
+          ied ? ied->declaredFor.shortString() : QStringLiteral("(absent)"));
+    check("placeholders still are not", mlo && !mlo->declaredFor.valid);
+
+    // The 2023 build is old enough that the script extender refuses it before
+    // any database is opened: the game then runs, without that mod. Saying
+    // "your game will not start" about it would be false.
+    check("the pre-cut-off plugin is the extender's own refusal",
+          ied && ied->outcome == skse_check::Stale::Outcome::RefusedBySkse);
+    check("and the two the extender lets through stop the game",
+          mlo && mlo->outcome == skse_check::Stale::Outcome::StopsTheGame
+              && f.stopping == 2 && f.refused == 1,
+          QString("stopping=%1 refused=%2").arg(f.stopping).arg(f.refused));
+
+    {   // The anchor change's own case: built after the format arrived and
+        // before this executable, declaring nothing. The old rule listed it.
+        auto facts = reportedProfile104();
+        skse_check::Plugin p;
+        p.file  = QStringLiteral("Placeholder.dll");
+        p.mod   = QStringLiteral("Between");
+        p.built = day(2026, 8, 22);
+        p.declared.valid        = true;
+        p.declared.independence = 0x1;
+        for (quint32 v : placeholders())
+            p.declared.compatibleVersions << pe_info::decodeSkseVersion(v);
+        facts.plugins << p;
+        check("a build from the gap between 1.7.99 and 1.7.104 is left alone",
+              skse_check::evaluate(facts).stale.size() == 3,
+              filesOf(skse_check::evaluate(facts)).join(", "));
+
+        // Copied rather than linked: every database stamp says when it was
+        // deployed. The oldest plugin declaring 1.7.99 is then the only date
+        // the format is known by - three days late, which is the limit of
+        // this, and never worse than the executable's own stamp.
+        for (auto &d : facts.databases) d.stamp = day(2026, 12, 3);
+        const auto out = skse_check::evaluate(facts);
+        check("with unpack-time stamps the oldest 1.7.99 build is the line",
+              out.anchor == day(2026, 8, 23), out.anchor.toString(Qt::ISODate));
+        check("which still clears Engine Fixes, and now lists the 08-22 build",
+              !filesOf(out).contains(QStringLiteral("EngineFixes.dll"))
+                  && filesOf(out).contains(QStringLiteral("Placeholder.dll"))
+                  && out.stale.size() == 4,
+              filesOf(out).join(", "));
+    }
+    {   // Without the 1.7.99 database nothing on disk says 1.7.99 was format
+        // 5, and the game is where the format is first seen.
+        auto facts = reportedProfile104();
+        facts.databases.removeAt(3);
+        const auto out = skse_check::evaluate(facts);
+        check("with only its own database the game is where the format began",
+              out.formatSince.sameRuntime(facts.game) && out.anchor == facts.gameBuilt,
+              out.formatSince.shortString());
+        check("and the executable's stamp is the line, Engine Fixes included",
+              out.stale.size() == 4
+                  && filesOf(out).contains(QStringLiteral("EngineFixes.dll")),
+              filesOf(out).join(", "));
+    }
+    {   // A stamp that is not a date: a DOS-stamped zip says 1980.
+        auto facts = reportedProfile104();
+        facts.databases[3].stamp = QDateTime::fromSecsSinceEpoch(315532800);
+        const auto out = skse_check::evaluate(facts);
+        check("a 1980 stamp is not believed",
+              out.anchor == day(2026, 8, 23), out.anchor.toString(Qt::ISODate));
+    }
+    {   // No usable stamp on the executable.
+        auto facts = reportedProfile104();
+        facts.gameBuilt = QDateTime();
+        const auto out = skse_check::evaluate(facts);
+        check("without an executable stamp the database's own date is the line",
+              out.anchor == day(2026, 8, 20) && out.stale.size() == 3,
+              out.anchor.toString(Qt::ISODate));
+    }
+    {   // The script extender's flag beats every date. A plugin that says it
+        // reads the new encoding is not stale however old the build is - this
+        // is the question the dates were standing in for.
+        auto facts = reportedProfile104();
+        for (auto &p : facts.plugins)
+            if (p.file == QLatin1String("MLO.dll")) p.declared.independenceEx = 0x3;
+        const auto out = skse_check::evaluate(facts);
+        check("a plugin declaring the new encoding is left alone",
+              !filesOf(out).contains(QStringLiteral("MLO.dll"))
+                  && out.stale.size() == 2,
+              filesOf(out).join(", "));
+    }
+    {   // Either side of the extender's cut-off, with nothing else to go on.
+        auto base = reportedProfile104();
+        auto withPlaceholder = [&base](QDateTime built) {
+            auto facts = base;
+            skse_check::Plugin p;
+            p.file  = QStringLiteral("Placeholder.dll");
+            p.mod   = QStringLiteral("Between");
+            p.built = built;
+            p.declared.valid        = true;
+            p.declared.independence = 0x1;
+            for (quint32 v : placeholders())
+                p.declared.compatibleVersions << pe_info::decodeSkseVersion(v);
+            facts.plugins << p;
+            return skse_check::evaluate(facts);
+        };
+        const auto old = withPlaceholder(day(2025, 1, 1));
+        const skse_check::Stale *row = nullptr;
+        for (const auto &s : old.stale)
+            if (s.file == QLatin1String("Placeholder.dll")) row = &s;
+        check("a build from before the cut-off is refused by the extender",
+              row && row->outcome == skse_check::Stale::Outcome::RefusedBySkse
+                  && old.refused == 2,
+              QString::number(old.refused));
+        check("and one from after it is not listed at all when it postdates the format",
+              !filesOf(withPlaceholder(day(2026, 9, 1)))
+                   .contains(QStringLiteral("Placeholder.dll")));
+    }
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -499,6 +779,7 @@ int main(int argc, char **argv)
     testTheReportedProfile();
     testWhatMustNotFire();
     testTheOtherTwoFindings();
+    testTheSameFormatAWeekLater();
 
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;

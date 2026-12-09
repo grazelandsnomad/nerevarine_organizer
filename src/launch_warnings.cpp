@@ -207,7 +207,8 @@ Result scan(const QList<ModEntry> &rows,
     return r;
 }
 
-void addScriptExtender(Result &into, const skse_check::Findings &f)
+void addScriptExtender(Result &into, const skse_check::Findings &f,
+                       const QList<ModEntry> &rows)
 {
     if (f.empty()) return;
 
@@ -240,19 +241,65 @@ void addScriptExtender(Result &into, const skse_check::Findings &f)
     if (!f.loaderMismatch && !f.loaderFile.isEmpty())
         explain << T("launch_warn_skse_not_the_extender").arg(f.loaderFile);
 
-    explain << T("launch_warn_skse_each_is_a_mod").arg(f.game.shortString());
-    into.scriptExtenderExplain = explain.join(QStringLiteral("\n\n"));
+    // When the game kept a format an earlier version introduced, "rebuilt for
+    // your game version" is the wrong ask - a build for that earlier version
+    // is enough, and another game or extender update changes nothing.
+    const bool inherited = f.formatSince.valid && !f.formatSince.sameRuntime(f.game);
+    explain << (inherited
+                    ? T("launch_warn_skse_each_is_a_mod_since")
+                          .arg(f.formatSince.shortString(),
+                               QString::number(f.databaseFormat),
+                               f.game.shortString())
+                    : T("launch_warn_skse_each_is_a_mod").arg(f.game.shortString()));
+
+    // Two different things happen to the rows below, and one sentence for both
+    // was wrong for half of them: the script extender refuses the oldest ones
+    // itself, and the game then runs without them rather than stopping.
+    if (f.refused > 0) {
+        explain << (f.stopping == 0
+                        ? T("launch_warn_skse_outcomes_all_refused")
+                        : T("launch_warn_skse_outcomes")
+                              .arg(QString::number(f.stopping),
+                                   QString::number(f.databaseFormat),
+                                   QString::number(f.refused)));
+    }
 
     for (const skse_check::Stale &s : f.stale) {
         const QString mod  = s.mod.isEmpty() ? T("launch_warn_skse_no_mod") : s.mod;
         const QString when = s.built.toString(QStringLiteral("yyyy-MM-dd"));
-        into.scriptExtenderStale
-            << (s.declaredFor.valid
-                    ? T("launch_warn_skse_stale_for")
-                          .arg(mod, s.file, when, s.declaredFor.shortString())
-                    : T("launch_warn_skse_stale").arg(mod, s.file, when));
+        const bool refused = s.outcome == skse_check::Stale::Outcome::RefusedBySkse;
+        if (s.declaredFor.valid) {
+            const QString made = s.declaredFor.shortString();
+            into.scriptExtenderStale
+                << (refused ? T("launch_warn_skse_stale_for_refused")
+                                  .arg(mod, s.file, when, made)
+                            : T("launch_warn_skse_stale_for")
+                                  .arg(mod, s.file, when, made));
+        } else {
+            into.scriptExtenderStale
+                << (refused ? T("launch_warn_skse_stale_refused").arg(mod, s.file, when)
+                            : T("launch_warn_skse_stale").arg(mod, s.file, when));
+        }
         into.scriptExtenderMods << s.mod;
     }
+
+    // A mod with no Nexus page is one the update check cannot look at, and the
+    // button below is about to offer exactly that. Say which, and where the
+    // page goes, rather than quietly checking fewer mods than were listed.
+    for (const QString &label : std::as_const(into.scriptExtenderMods)) {
+        if (label.isEmpty() || into.scriptExtenderUnlinked.contains(label)) continue;
+        for (const ModEntry &row : rows) {
+            if (row.effectiveName() != label) continue;
+            if (row.nexusUrl.isEmpty()) into.scriptExtenderUnlinked << label;
+            break;
+        }
+    }
+    if (!into.scriptExtenderUnlinked.isEmpty()) {
+        explain << T("launch_warn_skse_unlinked")
+                       .arg(into.scriptExtenderUnlinked.join(QStringLiteral(", ")));
+    }
+
+    into.scriptExtenderExplain = explain.join(QStringLiteral("\n\n"));
 }
 
 Choice showDialog(QWidget *parent, const Result &warnings)
@@ -330,10 +377,16 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     // "has the author shipped a build for this game version" is a question
     // the manager can answer, and leaving the user to go and ask it by hand
     // is how the wrong thing got updated.
+    // Every row the check CAN look at: a mod with no Nexus page is named in
+    // the prose above instead, and offering to check it would be a promise
+    // the update run does not keep.
     QPushButton *checkBtn = nullptr;
-    if (!warnings.scriptExtenderStale.isEmpty()) {
+    int checkable = 0;
+    for (const QString &mod : warnings.scriptExtenderMods)
+        if (!mod.isEmpty() && !warnings.scriptExtenderUnlinked.contains(mod)) ++checkable;
+    if (checkable > 0) {
         checkBtn = btns->addButton(
-            T("launch_warn_skse_check_updates").arg(warnings.scriptExtenderStale.size()),
+            T("launch_warn_skse_check_updates").arg(checkable),
             QDialogButtonBox::ActionRole);
     }
     // The nv-rs rows are facts about the engine, not faults to fix, so the

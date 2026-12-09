@@ -43,6 +43,10 @@ struct Result {
     // The mod labels behind those rows, in the same order, so the caller can
     // find them in the list without picking a name back out of the text.
     QStringList scriptExtenderMods;
+    // Those of them with no Nexus page on the row. "Check for updates" cannot
+    // look at a mod it has no page for and never could, so the one thing the
+    // dialog must not do is offer to check and then quietly leave it out.
+    QStringList scriptExtenderUnlinked;
     // Why those rows are there, said once. Not counted and not a row: it is a
     // paragraph, and it goes in a label that wraps rather than in the
     // monospace list, which does not.
@@ -82,7 +86,12 @@ Result scan(const QList<ModEntry> &rows,
 // rather than in skse_check so the module stays pure and so every key stays a
 // literal T("...") the parity check can find. A verdict with nothing in it
 // adds nothing.
-void addScriptExtender(Result &into, const skse_check::Findings &findings);
+//
+// `rows` is the mod list, used for one question only: which of the named mods
+// have no Nexus page, and so cannot be checked for the update the dialog is
+// about to recommend. Omit it and that question goes unasked.
+void addScriptExtender(Result &into, const skse_check::Findings &findings,
+                       const QList<ModEntry> &rows = {});
 
 struct Choice {
     bool proceed;      // false → user picked Cancel

@@ -14,6 +14,7 @@
 #include "forbidden_mods.h"
 #include "modentry.h"
 #include "modroles.h"
+#include "translator.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -265,6 +266,105 @@ void testScriptExtenderRowsOnlyExistWithFindings()
     check("and leave no explainer", r.scriptExtenderExplain.isEmpty());
 }
 
+// Which paragraph goes above the list. Through T(), as the dialog composes it:
+// the choice is what is under test, not the English.
+void testTheExplainerNamesTheVersionThatChangedTheFormat()
+{
+    std::cout << "\n[script-extender explainer: the game's version or the format's]\n";
+
+    skse_check::Findings f;
+    f.game.major = 1; f.game.minor = 7; f.game.build = 104; f.game.valid = true;
+    f.databaseFormat = 5;
+    f.loaderFile     = QStringLiteral("skse64_1_7_104.dll");
+    skse_check::Stale s;
+    s.file  = QStringLiteral("MLO.dll");
+    s.mod   = QStringLiteral("Modern Lighting Overhaul 2 (MLO2)");
+    s.built = QDateTime(QDate(2026, 8, 14), QTime(12, 0)).toUTC();
+    f.stale << s;
+
+    // 1.7.104 kept the format 1.7.99 introduced: a build for 1.7.99 is what
+    // the mod needs, and another game update changes nothing.
+    f.formatSince.major = 1; f.formatSince.minor = 7; f.formatSince.build = 99;
+    f.formatSince.valid = true;
+    launch_warnings::Result inherited;
+    launch_warnings::addScriptExtender(inherited, f);
+    check("a format the game inherited names the version that brought it",
+          inherited.scriptExtenderExplain.contains(
+              T("launch_warn_skse_each_is_a_mod_since")
+                  .arg(QStringLiteral("1.7.99"), QStringLiteral("5"),
+                       QStringLiteral("1.7.104"))),
+          inherited.scriptExtenderExplain);
+    check("and one row is one row", inherited.scriptExtenderStale.size() == 1);
+
+    // The two outcomes, said once above the list.
+    {
+        skse_check::Findings two = f;
+        two.stopping = 1;
+        skse_check::Stale refused;
+        refused.file    = QStringLiteral("ImmersiveEquipmentDisplays.dll");
+        refused.mod     = QStringLiteral("Immersive Equipment Displays");
+        refused.built   = QDateTime(QDate(2023, 12, 10), QTime(12, 0)).toUTC();
+        refused.outcome = skse_check::Stale::Outcome::RefusedBySkse;
+        two.stale << refused;
+        two.refused = 1;
+
+        launch_warnings::Result r2;
+        launch_warnings::addScriptExtender(r2, two);
+        check("a refused row says the game runs without it",
+              r2.scriptExtenderStale.last().contains(
+                  T("launch_warn_skse_stale_refused")
+                      .arg(QStringLiteral("Immersive Equipment Displays"),
+                           QStringLiteral("ImmersiveEquipmentDisplays.dll"),
+                           QStringLiteral("2023-12-10"))),
+              r2.scriptExtenderStale.last());
+        check("and the split is explained above the list",
+              r2.scriptExtenderExplain.contains(
+                  T("launch_warn_skse_outcomes").arg(QStringLiteral("1"),
+                                                     QStringLiteral("5"),
+                                                     QStringLiteral("1"))),
+              r2.scriptExtenderExplain);
+    }
+
+    // A mod with no Nexus page cannot be part of the update check the dialog
+    // is about to offer, so it is named instead of being dropped in silence.
+    {
+        ModEntry row;
+        row.displayName = QStringLiteral("Modern Lighting Overhaul 2 (MLO2)");
+        row.itemType    = QStringLiteral("mod");
+        skse_check::Findings one = f;
+        one.stale.first().mod = row.displayName;
+        one.stopping = 1;
+
+        launch_warnings::Result linked;
+        ModEntry withPage = row;
+        withPage.nexusUrl = QStringLiteral("https://www.nexusmods.com/skyrimspecialedition/mods/160748");
+        launch_warnings::addScriptExtender(linked, one, { withPage });
+        check("a mod with a page is not called unlinked",
+              linked.scriptExtenderUnlinked.isEmpty());
+
+        launch_warnings::Result unlinked;
+        launch_warnings::addScriptExtender(unlinked, one, { row });
+        check("one without is named, with where to put the page",
+              unlinked.scriptExtenderUnlinked == QStringList{ row.displayName }
+                  && unlinked.scriptExtenderExplain.contains(
+                         T("launch_warn_skse_unlinked").arg(row.displayName)),
+              unlinked.scriptExtenderExplain);
+    }
+
+    // The version that introduced the format: the game is the line.
+    f.formatSince = f.game;
+    launch_warnings::Result own;
+    launch_warnings::addScriptExtender(own, f);
+    check("a format this version introduced is explained by the game version",
+          own.scriptExtenderExplain.contains(
+              T("launch_warn_skse_each_is_a_mod").arg(QStringLiteral("1.7.104")))
+              && !own.scriptExtenderExplain.contains(
+                     T("launch_warn_skse_each_is_a_mod_since")
+                         .arg(QStringLiteral("1.7.104"), QStringLiteral("5"),
+                              QStringLiteral("1.7.104"))),
+          own.scriptExtenderExplain);
+}
+
 // What Start looks like once it has been pressed. The widget half is not
 // testable - WindowShell exposes no toolbar action - so the decision was put
 // in launch_ui.h and this is it.
@@ -373,6 +473,7 @@ int main(int argc, char **argv)
     testHalfAnArchivePairIsNamed();
     testAPackageForAnExternalInstallerIsNamed();
     testScriptExtenderRowsOnlyExistWithFindings();
+    testTheExplainerNamesTheVersionThatChangedTheFormat();
     testTheStartButtonStandsDownWhileRunning();
     testTheRunningStateAlwaysEnds();
     testTheLauncherButtonSaysLaunching();

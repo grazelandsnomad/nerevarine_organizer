@@ -1811,6 +1811,16 @@ void MainWindow::onItemDoubleClicked(ModRow item)
         videoUrlEdit->setPlaceholderText("https://youtube.com/watch?v=...");
         form->addRow(T("mod_edit_video_url"), videoUrlEdit);
 
+        // A mod installed by hand has no Nexus page, and until now nothing
+        // could give it one: the page is written at install time or not at
+        // all. Every update check skips such a row silently, so a mod can sit
+        // in the list for a year, be "checked for updates" every week and
+        // never once be looked at.
+        auto *nexusUrlEdit = new QLineEdit(item->data(ModRole::NexusUrl).toString());
+        nexusUrlEdit->setPlaceholderText(
+            "https://www.nexusmods.com/skyrimspecialedition/mods/160748");
+        form->addRow(T("mod_edit_nexus_url"), nexusUrlEdit);
+
         layout->addLayout(form);
 
         QString nexusUrl = item->data(ModRole::NexusUrl).toString();
@@ -2025,6 +2035,18 @@ void MainWindow::onItemDoubleClicked(ModRow item)
             item->setData(ModRole::VideoUrl, videoUrl);
         else
             item->setData(ModRole::VideoUrl, QVariant());
+
+        // Cleared on purpose, kept when it parses as a mod page, and refused
+        // with a reason otherwise: a page the update check cannot read is
+        // worse than none, because the row then looks checkable and is not.
+        const QString typedNexusUrl = nexusUrlEdit->text().trimmed();
+        if (typedNexusUrl.isEmpty()) {
+            item->setData(ModRole::NexusUrl, QVariant());
+        } else if (parseNexusModUrl(typedNexusUrl)) {
+            item->setData(ModRole::NexusUrl, typedNexusUrl);
+        } else if (typedNexusUrl != nexusUrl) {
+            ui::info(this, T("mod_edit_title"), T("mod_edit_nexus_url_bad"));
+        }
 
         // Save updated dependency list
         QStringList newDeps;

@@ -2662,17 +2662,35 @@ void DeployFlow::refreshScriptExtenderFlags()
     const auto findings = skseFindingsFor(m_shell.dialogParent(), m_shell.currentGameId(),
                                           m_shell.modlistPath());
 
+    // Same split as the launch dialog: when the game kept a format an earlier
+    // version introduced, the build the mod needs is for that version, and
+    // the tooltip must not send anyone to update the game again.
+    const bool inherited = findings.formatSince.valid
+                        && !findings.formatSince.sameRuntime(findings.game);
+    const QString game  = findings.game.shortString();
+    const QString since = findings.formatSince.shortString();
+
     QHash<QString, QString> stale;   // mod label -> tooltip detail
     for (const skse_check::Stale &st : findings.stale) {
         if (st.mod.isEmpty()) continue;
         const QString when = st.built.toString(QStringLiteral("yyyy-MM-dd"));
-        stale.insert(st.mod,
-                     st.declaredFor.valid
-                         ? T("skse_row_detail_for").arg(st.file, when,
-                                                        st.declaredFor.shortString(),
-                                                        findings.game.shortString())
-                         : T("skse_row_detail").arg(st.file, when,
-                                                    findings.game.shortString()));
+        const bool refused = st.outcome == skse_check::Stale::Outcome::RefusedBySkse;
+        QString detail;
+        if (st.declaredFor.valid) {
+            const QString made = st.declaredFor.shortString();
+            detail = refused
+                ? T("skse_row_detail_for_refused").arg(st.file, when, made, game, since)
+                : inherited
+                      ? T("skse_row_detail_for_since").arg(st.file, when, made, since, game)
+                      : T("skse_row_detail_for").arg(st.file, when, made, game);
+        } else {
+            detail = refused
+                ? T("skse_row_detail_refused").arg(st.file, when, since)
+                : inherited
+                      ? T("skse_row_detail_since").arg(st.file, when, since, game)
+                      : T("skse_row_detail").arg(st.file, when, game);
+        }
+        stale.insert(st.mod, detail);
     }
 
     ModlistModel &model = m_shell.model();
@@ -2711,7 +2729,10 @@ void DeployFlow::refreshScriptExtenderFlags()
             << " loader=" << (findings.loaderFile.isEmpty()
                                   ? QStringLiteral("(none)") : findings.loaderFile)
             << " dbFormat=" << findings.databaseFormat
+            << " since=" << findings.formatSince.shortString()
+            << " anchor=" << findings.anchor.toString(Qt::ISODate)
             << " stale=" << findings.stale.size()
+            << " refused=" << findings.refused
             << " marked=" << stale.size();
 }
 
@@ -2731,9 +2752,12 @@ bool DeployFlow::confirmLaunchIfWarnings()
     auto warnings = launch_warnings::scan(m_shell.model().all(),
                                           m_shell.forbidden(), gameId, acknowledged);
 
-    // Script-extender plugins against the installed game.
+    // Script-extender plugins against the installed game. The rows go with it
+    // so the dialog can say which of the named mods have no Nexus page and so
+    // have never been part of an update check.
     launch_warnings::addScriptExtender(
-        warnings, skseFindingsFor(m_shell.dialogParent(), gameId, m_shell.modlistPath()));
+        warnings, skseFindingsFor(m_shell.dialogParent(), gameId, m_shell.modlistPath()),
+        m_shell.model().all());
 
     if (warnings.total() == 0) return true;
 

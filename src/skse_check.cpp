@@ -21,6 +21,18 @@ quint32 le32(const QByteArray &b, int at)
 // Anything past that is a format the older builds refuse.
 constexpr int kLastWidelyReadFormat = 2;
 
+// A file stamp before this is not a date (a DOS-stamped zip says 1980, an
+// empty one 1970) - the same gate pe_info puts on a linker stamp.
+constexpr qint64 kYear2000 = 946684800;      // 2000-01-01T00:00:00Z
+
+// SKSE's own cut-off, from skse64 PluginManager.cpp (2.3.1): an
+// address-library plugin that does not set kVersionIndependentEx_AddressLibraryV5
+// is refused outright when its linker stamp falls before this, and trusted
+// to read the new encoding when it falls after. Reproduced rather than
+// guessed at, so the report says what the script extender will do; a later
+// SKSE moving it means moving this.
+constexpr qint64 kSkseTrustsBuildsFrom = 1748217600;   // 2025-05-26T00:00:00Z
+
 } // namespace
 
 Database parseAddressLibraryHeader(const QByteArray &head, const QString &file)
@@ -89,13 +101,13 @@ Facts gather(const QString &gameExePath, const QString &gameRoot,
                                                 QDir::Files, QDir::Name)) {
         QFile f(plugins.filePath(bin));
         if (!f.open(QIODevice::ReadOnly)) continue;
-        const Database db = parseAddressLibraryHeader(f.read(20), bin);
+        Database db = parseAddressLibraryHeader(f.read(20), bin);
         if (!db.valid()) continue;
+        db.stamp = QFileInfo(f).lastModified();
         facts.databases.append(db);
-        const QDateTime when = QFileInfo(f).lastModified();
-        if (when.isValid()
-            && (!facts.newestDatabase.isValid() || when > facts.newestDatabase))
-            facts.newestDatabase = when;
+        if (db.stamp.isValid()
+            && (!facts.newestDatabase.isValid() || db.stamp > facts.newestDatabase))
+            facts.newestDatabase = db.stamp;
     }
 
     for (const QString &dll : plugins.entryList({ QStringLiteral("*.dll") },
@@ -150,31 +162,94 @@ Findings evaluate(const Facts &facts)
     // business and none of ours.
     if (db->format <= kLastWidelyReadFormat) return out;
 
+    // The first runtime this format shipped for, as far as the disk knows.
+    // Usually the game itself; after an update that kept the format, an older
+    // one - and then "built before the game" is the wrong question.
+    pe_info::Version since = facts.game;
+    for (const Database &d : facts.databases)
+        if (d.valid() && d.format == db->format && d.runtime.olderRuntime(since))
+            since = d.runtime;
+    out.formatSince = since;
+    const bool inherited = !since.sameRuntime(facts.game);
+
+    // The author saying the plugin reads this format: any declared runtime
+    // from `since` on. build == 0 is a placeholder, not a runtime: no Skyrim
+    // was ever 1.0.0, and several plugins park that value there once an
+    // independence flag makes the list advisory.
+    const auto readsThisFormat = [&since](const Plugin &p) {
+        for (const pe_info::Version &v : p.declared.compatibleVersions)
+            if (v.build > 0 && !v.olderRuntime(since)) return true;
+        return false;
+    };
+    // Not the V5 flag, deliberately. A binary patch can set that flag on a
+    // DLL without rebuilding it - the unofficial Immersive Equipment Displays
+    // patch does exactly that and keeps its 2023 linker stamp - so taking it
+    // as a date would put the format's arrival three years before it existed
+    // and leave the rule below with nothing to catch. A declared runtime is
+    // the honest witness: it names a version that had to exist at build time.
+    const auto datesThisFormat = [&readsThisFormat](const Plugin &p) {
+        return readsThisFormat(p);
+    };
+
     // Anchored on the game's own build stamp: a plugin compiled before the
     // game version existed was not compiled for it. The database file's stamp
     // stands in when the executable carries no usable one, since that file is
     // the thing the plugin has to read.
-    const QDateTime anchor =
+    QDateTime anchor =
         facts.gameBuilt.isValid() ? facts.gameBuilt : facts.newestDatabase;
+    if (inherited) {
+        // The format predates this executable, and "built before the game"
+        // would list every build from the gap. Pull the line back to the
+        // earliest date the format is known to have existed by - the
+        // same-format databases' own stamps, and the build of any plugin that
+        // declares a runtime of this format - and only ever back: a stamp
+        // from a copy says when it was copied, which is later.
+        for (const Database &d : facts.databases) {
+            if (d.format != db->format || !d.stamp.isValid()
+                || d.stamp.toSecsSinceEpoch() < kYear2000) continue;
+            if (!anchor.isValid() || d.stamp < anchor) anchor = d.stamp;
+        }
+        for (const Plugin &p : facts.plugins) {
+            if (!p.declared.usesAddressLibrary() || !datesThisFormat(p)
+                || !p.built.isValid()) continue;
+            if (!anchor.isValid() || p.built < anchor) anchor = p.built;
+        }
+    }
+    out.anchor = anchor;
     if (!anchor.isValid()) return out;
+
+    const auto record = [&out](const Plugin &p, Stale::Outcome outcome) {
+        Stale s;
+        s.mod     = p.mod;
+        s.file    = p.file;
+        s.built   = p.built;
+        s.outcome = outcome;
+        // Every real runtime left in the record is older than `since`; the
+        // first is the one quoted.
+        for (const pe_info::Version &v : p.declared.compatibleVersions)
+            if (v.build > 0) { s.declaredFor = v; break; }
+        out.stale.append(s);
+        if (outcome == Stale::Outcome::RefusedBySkse) ++out.refused;
+        else                                          ++out.stopping;
+    };
 
     for (const Plugin &p : facts.plugins) {
         if (!p.declared.usesAddressLibrary()) continue;
-        if (!p.built.isValid() || p.built >= anchor) continue;
+        // The script extender's own flag, and the author's own runtime list.
+        if (p.declared.readsAddressLibraryV5()) continue;
+        if (readsThisFormat(p)) continue;
 
-        Stale s;
-        s.mod   = p.mod;
-        s.file  = p.file;
-        s.built = p.built;
-        for (const pe_info::Version &v : p.declared.compatibleVersions) {
-            // build == 0 is a placeholder, not a runtime: no Skyrim was ever
-            // 1.0.0, and several plugins park that value there once an
-            // independence flag makes the list advisory.
-            if (v.build <= 0 || v.sameRuntime(facts.game)) continue;
-            s.declaredFor = v;
-            break;
+        // Built before the script extender's cut-off and not claiming the new
+        // encoding: it never gets as far as reading a database, whatever its
+        // own code could do with one.
+        if (p.built.isValid()
+            && p.built.toSecsSinceEpoch() < kSkseTrustsBuildsFrom) {
+            record(p, Stale::Outcome::RefusedBySkse);
+            continue;
         }
-        out.stale.append(s);
+
+        if (!p.built.isValid() || p.built >= anchor) continue;
+        record(p, Stale::Outcome::StopsTheGame);
     }
 
     std::sort(out.stale.begin(), out.stale.end(),
