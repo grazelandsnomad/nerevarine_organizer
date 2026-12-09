@@ -194,6 +194,7 @@ static QString     bethesdaGameRoot(const GameAdapter *adapter, const QString &d
 static QStringList bethesdaConfigureArchives(const QString &id, const GameAdapter *adapter, const QString &dataDir, const bethesda_deploy::Manifest &manifest);
 static QStringList bethesdaPrefixUserDirs(const GameAdapter *adapter, const QString &dataDir);
 static QString bethesdaResolveDataDir(QWidget *parent, const QString &id, const GameAdapter *adapter, bool allowPrompt);
+static QString resolveBethesdaIniDir(const QString &id, const GameAdapter *adapter, const QString &dataDir);
 static void bethesdaStatePaths(const QString &modlistFile, QString &manifestPath, QString &backupDir);
 static QString findScriptExtenderLoader(const GameAdapter *adapter, const QString &installDir);
 // What launchViaProton managed: NoCommand when no Proton command could be put
@@ -231,19 +232,23 @@ void DeployFlow::onTuneSkyrimIni()
     };
 
     if (!hasIni(iniDir)) {
-        // Probe the game's own Proton prefix + the plain $HOME layout before
-        // asking. Same My-Games variants the deploy path walks.
-        const QString appId  = adapter->steamAppId();
-        const QString folder = adapter->myGamesName();
-        QStringList candidates;
-        if (!appId.isEmpty() && !folder.isEmpty()) {
-            const QString prefixUser = proton::prefixUserDir(
-                QDir::homePath() + "/.local/share/Steam/steamapps/compatdata", appId);
-            candidates += proton::myGamesDirs(prefixUser, folder);
+        // The same resolver the deploy and launch paths use. This used to probe
+        // one hardcoded compatdata root under $HOME, so a game in any other
+        // Steam library - a second drive, the common case once a library fills
+        // up - was never found and the user got the folder picker for an ini
+        // the app could have named.
+        const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id,
+                                                       adapter, /*allowPrompt=*/false);
+        if (!dataDir.isEmpty()) {
+            const QString resolved = resolveBethesdaIniDir(id, adapter, dataDir);
+            if (hasIni(resolved)) iniDir = resolved;
         }
-        if (!folder.isEmpty())
-            candidates << QDir::homePath() + "/Documents/My Games/" + folder;
-        for (const QString &p : candidates) if (hasIni(p)) { iniDir = p; break; }
+        // The plain $HOME layout, for a copy that never ran under Proton.
+        if (!hasIni(iniDir) && !adapter->myGamesName().isEmpty()) {
+            const QString plain =
+                QDir::homePath() + "/Documents/My Games/" + adapter->myGamesName();
+            if (hasIni(plain)) iniDir = plain;
+        }
     }
 
     if (!hasIni(iniDir)) {
