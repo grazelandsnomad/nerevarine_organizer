@@ -122,6 +122,7 @@ set(CORE_SOURCES
     src/game_runtime.cpp
     src/game_detect.cpp
     src/skse_check.cpp
+    src/kid_check.cpp
     src/mod_aliases.cpp
     src/mod_match.cpp
     src/bain_hint.cpp

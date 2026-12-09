@@ -365,6 +365,50 @@ void testTheExplainerNamesTheVersionThatChangedTheFormat()
           own.scriptExtenderExplain);
 }
 
+// Configs the distributor stopped reading: rows, and the prose that names
+// the mods the game's own message does not.
+static void testStrayConfigRowsNameTheirMods()
+{
+    std::cout << "\n[stray configs: rows and the mods behind them]\n";
+
+    launch_warnings::Result empty;
+    launch_warnings::addStrayConfigs(empty, kid_check::Findings{});
+    check("empty findings add nothing",
+          empty.total() == 0 && empty.strayConfigExplain.isEmpty());
+
+    kid_check::Findings f;
+    f.plugin.major = 5; f.plugin.minor = 0; f.plugin.build = 1;
+    f.plugin.valid = true;
+    const QString mod = QStringLiteral("B.O.O.B.I.E.S (aka Immersive Icons)");
+    for (const char *file : { "BOOBIES_GENERAL_KID.ini", "BOOBIES_Skyrim_KID.ini" }) {
+        kid_check::Stray s;
+        s.file = QString::fromLatin1(file);
+        s.mod  = mod;
+        f.stray << s;
+    }
+
+    launch_warnings::Result r;
+    launch_warnings::addStrayConfigs(r, f);
+    check("one row per config", r.strayConfigs.size() == 2,
+          r.strayConfigs.join("; "));
+    check("and they count towards the dialog", r.total() == 2);
+    // Through T(), as the dialog composes it: what is under test is which
+    // values go where, not the English.
+    check("the row is the mod and the file, in that order",
+          r.strayConfigs.first()
+              == T("launch_warn_stray_kid_row")
+                     .arg(mod, QStringLiteral("BOOBIES_GENERAL_KID.ini")),
+          r.strayConfigs.first());
+    // The whole point: the game's own box names no mod, so this must - the
+    // distributor's version, the folder it reads, then the mods.
+    check("the explanation carries the version, the folder and the mods",
+          r.strayConfigExplain
+              == T("launch_warn_stray_kid_lead")
+                     .arg(QStringLiteral("5.0.1"),
+                          QString::fromUtf16(kid_check::kConfigFolder), mod),
+          r.strayConfigExplain);
+}
+
 // What Start looks like once it has been pressed. The widget half is not
 // testable - WindowShell exposes no toolbar action - so the decision was put
 // in launch_ui.h and this is it.
@@ -474,6 +518,7 @@ int main(int argc, char **argv)
     testAPackageForAnExternalInstallerIsNamed();
     testScriptExtenderRowsOnlyExistWithFindings();
     testTheExplainerNamesTheVersionThatChangedTheFormat();
+    testStrayConfigRowsNameTheirMods();
     testTheStartButtonStandsDownWhileRunning();
     testTheRunningStateAlwaysEnds();
     testTheLauncherButtonSaysLaunching();

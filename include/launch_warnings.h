@@ -1,6 +1,7 @@
 #ifndef LAUNCH_WARNINGS_H
 #define LAUNCH_WARNINGS_H
 
+#include "kid_check.h"
 #include "modentry.h"
 #include "skse_check.h"
 
@@ -51,12 +52,17 @@ struct Result {
     // paragraph, and it goes in a label that wraps rather than in the
     // monospace list, which does not.
     QString     scriptExtenderExplain;
+    // Configs a distributor no longer reads where the mod put them
+    // (kid_check). "Mod: BOOBIES_GENERAL_KID.ini".
+    QStringList strayConfigs;
+    // Said once above that list, same reasoning as scriptExtenderExplain.
+    QString     strayConfigExplain;
 
     int total() const {
         return missingDeps.size() + emptyInstalls.size() + forbiddenEnabled.size() +
                nativeRuntimeDlls.size() + unpairedArchives.size() +
                externalInstaller.size() + scriptExtenderNotes.size() +
-               scriptExtenderStale.size();
+               scriptExtenderStale.size() + strayConfigs.size();
     }
 };
 
@@ -92,6 +98,10 @@ Result scan(const QList<ModEntry> &rows,
 // about to recommend. Omit it and that question goes unasked.
 void addScriptExtender(Result &into, const skse_check::Findings &findings,
                        const QList<ModEntry> &rows = {});
+
+// The same, for configs a distributor stopped reading where the mod put them
+// (kid_check.h). A verdict with nothing in it adds nothing.
+void addStrayConfigs(Result &into, const kid_check::Findings &findings);
 
 struct Choice {
     bool proceed;      // false → user picked Cancel

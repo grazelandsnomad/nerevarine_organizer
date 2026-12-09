@@ -20,6 +20,7 @@
 #include "bethesda_deploy.h"
 #include "pe_info.h"
 #include "skse_check.h"
+#include "kid_check.h"
 #include "bethesda_loadorder.h"
 #include "bethesda_archives.h"
 #include "bethesda_custom_ini.h"
@@ -2613,6 +2614,21 @@ DeployFlow::GameData DeployFlow::gameData()
     return out;
 }
 
+// Which mod put each deployed file there, lowercased Data-relative path to
+// mod name, straight out of the deploy manifest. Empty when there is no
+// manifest, which means nothing in the game folder came from here.
+static QHash<QString, QString> manifestOwners(const QString &manifestPath)
+{
+    QHash<QString, QString> owners;
+    QFile mf(manifestPath);
+    if (!mf.open(QIODevice::ReadOnly)) return owners;
+    const auto man =
+        bethesda_deploy::manifestFromJson(QString::fromUtf8(mf.readAll()));
+    for (const auto &df : man.files)
+        owners.insert(df.rel.toLower(), df.sourceMod);
+    return owners;
+}
+
 // The paths for skse_check::gather, which does the reading. Only the "where"
 // lives here: which exe this profile launches, where its Data/ is, and which
 // mod put each file there according to the deploy manifest.
@@ -2628,34 +2644,59 @@ static skse_check::Facts gatherSkseFacts(const QString &id,
     // a game without one has no script extender plugins to check.
     const QString gameRoot = QFileInfo(dataDir).absolutePath();
 
-    QHash<QString, QString> owners;
-    QFile mf(manifestPath);
-    if (mf.open(QIODevice::ReadOnly)) {
-        const auto man =
-            bethesda_deploy::manifestFromJson(QString::fromUtf8(mf.readAll()));
-        for (const auto &df : man.files)
-            owners.insert(df.rel.toLower(), df.sourceMod);
-    }
-
     return skse_check::gather(exe, gameRoot,
-                              dataDir + QStringLiteral("/SKSE/Plugins"), owners);
+                              dataDir + QStringLiteral("/SKSE/Plugins"),
+                              manifestOwners(manifestPath));
 }
 
-// The script-extender verdict for one profile, or an empty one when the game
+// The version a named plugin declares about itself, out of records the
+// script-extender check has already read. Empty for a plugin that is not
+// installed, so the caller can stay quiet about it.
+static pe_info::Version declaredPluginVersion(const skse_check::Facts &facts,
+                                              const QString &pluginName)
+{
+    for (const skse_check::Plugin &p : facts.plugins)
+        if (p.declared.valid
+            && p.declared.name.compare(pluginName, Qt::CaseInsensitive) == 0)
+            return pe_info::decodeSkseVersion(p.declared.pluginVersion);
+    return {};
+}
+
+// Both deployed-Data verdicts for one profile, or empty ones when the game
 // does not deploy into a Data/ or has never been deployed - with no manifest
-// nothing in the game folder came from here.
+// nothing in the game folder came from here. One pass over the plugin
+// records serves both: reading every DLL twice is the kind of per-file work
+// this library cannot afford.
+static void deployedDataFindings(QWidget *parent, const QString &gameId,
+                                 const QString &modlistFile,
+                                 skse_check::Findings *skse,
+                                 kid_check::Findings *kid)
+{
+    const GameAdapter *adapter = GameAdapterRegistry::find(gameId);
+    if (!adapter || adapter->dataSubdir().isEmpty()) return;
+    QString manifestPath, backupDir;
+    bethesdaStatePaths(modlistFile, manifestPath, backupDir);
+    if (!QFileInfo::exists(manifestPath)) return;
+    const QString dataDir =
+        bethesdaResolveDataDir(parent, gameId, adapter, /*allowPrompt=*/false);
+    if (dataDir.isEmpty()) return;
+
+    const skse_check::Facts facts = gatherSkseFacts(gameId, dataDir, manifestPath);
+    if (skse) *skse = skse_check::evaluate(facts);
+    if (kid) {
+        const pe_info::Version v =
+            declaredPluginVersion(facts, QStringLiteral("Keyword Item Distributor"));
+        *kid = kid_check::evaluate(
+            kid_check::gather(dataDir, manifestOwners(manifestPath), v));
+    }
+}
+
 static skse_check::Findings skseFindingsFor(QWidget *parent, const QString &gameId,
                                             const QString &modlistFile)
 {
-    const GameAdapter *adapter = GameAdapterRegistry::find(gameId);
-    if (!adapter || adapter->dataSubdir().isEmpty()) return {};
-    QString manifestPath, backupDir;
-    bethesdaStatePaths(modlistFile, manifestPath, backupDir);
-    if (!QFileInfo::exists(manifestPath)) return {};
-    const QString dataDir =
-        bethesdaResolveDataDir(parent, gameId, adapter, /*allowPrompt=*/false);
-    if (dataDir.isEmpty()) return {};
-    return skse_check::evaluate(gatherSkseFacts(gameId, dataDir, manifestPath));
+    skse_check::Findings out;
+    deployedDataFindings(parent, gameId, modlistFile, &out, nullptr);
+    return out;
 }
 
 // Stamp the rows whose script-extender DLL cannot load against the installed
@@ -2757,12 +2798,17 @@ bool DeployFlow::confirmLaunchIfWarnings()
     auto warnings = launch_warnings::scan(m_shell.model().all(),
                                           m_shell.forbidden(), gameId, acknowledged);
 
-    // Script-extender plugins against the installed game. The rows go with it
-    // so the dialog can say which of the named mods have no Nexus page and so
-    // have never been part of an update check.
-    launch_warnings::addScriptExtender(
-        warnings, skseFindingsFor(m_shell.dialogParent(), gameId, m_shell.modlistPath()),
-        m_shell.model().all());
+    // What the deployed Data/ says: script-extender plugins against the
+    // installed game, and configs a distributor no longer reads where they
+    // sit. One pass for both. The rows go with the first so the dialog can
+    // say which of the named mods have no Nexus page and so have never been
+    // part of an update check.
+    skse_check::Findings skse;
+    kid_check::Findings  kid;
+    deployedDataFindings(m_shell.dialogParent(), gameId, m_shell.modlistPath(),
+                         &skse, &kid);
+    launch_warnings::addScriptExtender(warnings, skse, m_shell.model().all());
+    launch_warnings::addStrayConfigs(warnings, kid);
 
     if (warnings.total() == 0) return true;
 

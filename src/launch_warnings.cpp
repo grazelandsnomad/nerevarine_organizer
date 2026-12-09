@@ -302,6 +302,26 @@ void addScriptExtender(Result &into, const skse_check::Findings &f,
     into.scriptExtenderExplain = explain.join(QStringLiteral("\n\n"));
 }
 
+void addStrayConfigs(Result &into, const kid_check::Findings &f)
+{
+    if (f.empty()) return;
+
+    for (const kid_check::Stray &s : f.stray) {
+        const QString mod = s.mod.isEmpty() ? T("launch_warn_skse_no_mod") : s.mod;
+        into.strayConfigs << T("launch_warn_stray_kid_row").arg(mod, s.file);
+    }
+
+    // The mods are what the user acts on, and the game's own message names
+    // none of them - that is the whole reason this check exists.
+    const QStringList mods = f.mods();
+    into.strayConfigExplain =
+        T("launch_warn_stray_kid_lead")
+            .arg(f.plugin.shortString(),
+                 QString::fromUtf16(kid_check::kConfigFolder),
+                 mods.isEmpty() ? T("launch_warn_skse_no_mod")
+                                : mods.join(QStringLiteral(", ")));
+}
+
 Choice showDialog(QWidget *parent, const Result &warnings)
 {
     auto formatSection = [](const QString &heading, const QStringList &rows) {
@@ -323,6 +343,7 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     body += formatSection(T("launch_warn_section_nvrs"),      warnings.nativeRuntimeDlls);
     body += formatSection(T("launch_warn_section_unpaired"), warnings.unpairedArchives);
     body += formatSection(T("launch_warn_section_external"), warnings.externalInstaller);
+    body += formatSection(T("launch_warn_section_stray_kid"), warnings.strayConfigs);
     // Last, and closest to the buttons: it is the one that actually stops the
     // game rather than degrading it.
     body += formatSection(T("launch_warn_section_skse"),
@@ -339,6 +360,7 @@ Choice showDialog(QWidget *parent, const Result &warnings)
         warnings.missingDeps.isEmpty() && warnings.emptyInstalls.isEmpty() &&
         warnings.forbiddenEnabled.isEmpty() && warnings.nativeRuntimeDlls.isEmpty() &&
         warnings.unpairedArchives.isEmpty() && warnings.externalInstaller.isEmpty() &&
+        warnings.strayConfigs.isEmpty() &&
         !warnings.scriptExtenderStale.isEmpty();
     auto *header = new QLabel(onlySkse
                                   ? T("launch_warn_header_skse")
@@ -354,6 +376,8 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     QStringList prose = warnings.scriptExtenderNotes;
     if (!warnings.scriptExtenderExplain.isEmpty())
         prose << warnings.scriptExtenderExplain;
+    if (!warnings.strayConfigExplain.isEmpty())
+        prose << warnings.strayConfigExplain;
     if (!prose.isEmpty()) {
         auto *note = new QLabel(prose.join(QStringLiteral("\n\n")), &dlg);
         note->setWordWrap(true);
