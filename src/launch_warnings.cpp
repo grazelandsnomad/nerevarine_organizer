@@ -252,6 +252,13 @@ void addScriptExtender(Result &into, const skse_check::Findings &f,
                                f.game.shortString())
                     : T("launch_warn_skse_each_is_a_mod").arg(f.game.shortString()));
 
+    // Where the fix actually is. The button below asks each mod's OWN page,
+    // which is the one place an abandoned mod will never answer - and three
+    // of these in a row on one profile needed somebody else's rebuild,
+    // published as a separate mod, or had none at all. Said here rather than
+    // left for the button to imply.
+    explain << T("launch_warn_skse_rebuilds_are_separate_mods");
+
     // Two different things happen to the rows below, and one sentence for both
     // was wrong for half of them: the script extender refuses the oldest ones
     // itself, and the game then runs without them rather than stopping.

@@ -296,6 +296,14 @@ void testTheExplainerNamesTheVersionThatChangedTheFormat()
           inherited.scriptExtenderExplain);
     check("and one row is one row", inherited.scriptExtenderStale.size() == 1);
 
+    // The button asks each mod's own page; an abandoned mod's working build
+    // is somebody else's, published separately. Said whichever wording the
+    // paragraph above took.
+    check("where a rebuild actually lives is said too",
+          inherited.scriptExtenderExplain.contains(
+              T("launch_warn_skse_rebuilds_are_separate_mods")),
+          inherited.scriptExtenderExplain);
+
     // The two outcomes, said once above the list.
     {
         skse_check::Findings two = f;
