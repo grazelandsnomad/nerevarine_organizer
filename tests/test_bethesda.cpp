@@ -2438,6 +2438,58 @@ static void testMafiaSeriesClassification()
 // Kingdom Come: Deliverance and its sequel: the install folder is the deploy
 // folder, two up from the exe, and the one-folder-per-mod mapping in
 // kcd_mods.h is switched on for these two and nothing else.
+// Read off the real install on 2026-12-10, as the adapter's own comment
+// records: the bootstrap exe at the root, the Funcom launcher beside it,
+// paks gathered into ConanSandbox/Mods.
+static void testConanExilesClassification()
+{
+    std::cout << "\n[Conan Exiles]\n";
+    const QString      id = QStringLiteral("conanexiles");
+    const GameAdapter *a  = GameAdapterRegistry::find(id);
+    check("conanexiles: adapter exists", a != nullptr);
+    if (a) {
+        check("conanexiles: Steam app 440900, the original's id",
+              a->steamAppId() == QLatin1String("440900"), a->steamAppId());
+        check("conanexiles: Steam folder and the bootstrap exe at its root",
+              a->steamLayout().folder == QLatin1String("Conan Exiles") &&
+                  a->steamLayout().exe == QLatin1String("ConanSandbox.exe"),
+              a->steamLayout().folder + "/" + a->steamLayout().exe);
+        check("conanexiles: the Funcom launcher is a launcher",
+              a->hasLauncher() &&
+                  a->steamLayout().launcher == QLatin1String("Launcher/FuncomLauncher.exe"),
+              a->steamLayout().launcher);
+        // The exe sits at the install root, so the deploy root is the install
+        // folder with no hop at all - the arithmetic that catches a wrong depth.
+        const QString install = QStringLiteral("/games/Conan Exiles");
+        const QString exeDir  = QFileInfo(install + "/" + a->steamLayout().exe).path();
+        const QString dataDir = QDir::cleanPath(exeDir + "/" + a->dataSubdir());
+        check("conanexiles: deploys into the install folder",
+              dataDir == install &&
+                  QDir::cleanPath(dataDir + "/" + a->gameRootFromData()) == install,
+              dataDir);
+        check("conanexiles: overlaid, not hunted for a Data/ root", a->overlayDeploy());
+        check("conanexiles: paks gather into ConanSandbox/Mods",
+              a->pakModsSubdir() == QLatin1String("ConanSandbox/Mods"), a->pakModsSubdir());
+        check("conanexiles: the game's own folders are known",
+              a->gameFolders().contains(QStringLiteral("ConanSandbox")) &&
+                  a->gameFolders().contains(QStringLiteral("Engine")));
+        check("conanexiles: the load list is its own, not a plugins.txt",
+              a->isConanExiles() && a->loadOrderStyle() == LoadOrderStyle::Unknown &&
+                  a->scriptExtenderLoaders().isEmpty());
+        check("conanexiles: its Nexus section is its id, and resolves back",
+              a->nexusDomains() == QStringList({id}) &&
+                  GameAdapterRegistry::findByNexusDomain(id) == a);
+        check("conanexiles: not pinned, not in the first-run chooser",
+              !a->pinned() && !a->builtin());
+    }
+    // An exact set, like Kingdom Come's: a second game must not inherit the
+    // generated load list by accident.
+    QStringList others;
+    for (const GameAdapter *g : GameAdapterRegistry::all())
+        if (g->isConanExiles() && QString(g->id()) != id) others << g->id();
+    check("no other game writes modlist.txt", others.isEmpty(), others.join(','));
+}
+
 static void testKingdomComeClassification()
 {
     std::cout << "\n[Kingdom Come: Deliverance I and II]\n";
@@ -2662,6 +2714,7 @@ static void run_game_adapters()
     adapters_section::testMafia3ScriptHook();
     adapters_section::testMafiaSeriesClassification();
     adapters_section::testKingdomComeClassification();
+    adapters_section::testConanExilesClassification();
     adapters_section::testAdapterByNexusDomain();
     adapters_section::testArchiveConfigPerEngineFamily();
     adapters_section::testFallout4IsDiscoverable();

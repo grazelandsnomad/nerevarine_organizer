@@ -721,6 +721,51 @@ public:
     }
 };
 
+// Conan Exiles, in its Enhanced form - the free Unreal Engine 5 upgrade of
+// May 2026, which Steam sells under the original app id and installs to the
+// original folder. Read off a real install, 2026-12-10:
+//
+//   steamapps/common/Conan Exiles/
+//     ConanSandbox.exe                            a 331 KB bootstrap, the UE
+//                                                 convention - the game is
+//     ConanSandbox/Binaries/Win64/ConanSandbox-Win64-Shipping.exe
+//     Launcher/FuncomLauncher.exe                 Electron; what Steam starts
+//     ConanSandbox/Content/Paks/*.pak + .ucas + .utoc   UE5 IoStore triplets
+//     Engine/
+//
+// Mods are .pak files. The game loads only those named, one a line and top
+// first, in ConanSandbox/Mods/modlist.txt - a file a fresh install does not
+// have and the in-game Mods screen writes. Steam Workshop subscriptions land
+// in steamapps/workshop/content/440900/<id>/ and are named in that same
+// list. The game started as UE4 and most of its mods were built for that;
+// an Enhanced game dies on a UE4 pak at start.
+//
+// The bootstrap at the install root is the exe recorded here, so the deploy
+// root IS the install folder and paks gather into ConanSandbox/Mods/.
+// Unpinned until a real install has been through a deploy.
+class ConanExilesAdapter : public GameAdapter {
+public:
+    QString id() const override { return QStringLiteral("conanexiles"); }
+    QString displayName() const override { return QStringLiteral("Conan Exiles"); }
+    QString     steamAppId() const override { return QStringLiteral("440900"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Conan Exiles", "ConanSandbox.exe", "Launcher/FuncomLauncher.exe"};
+    }
+    QStringList lutrisTokens() const override { return {"conan-exiles"}; }
+    QString     dataSubdir() const override { return QStringLiteral("."); }
+    QString     gameRootFromData() const override { return QStringLiteral("."); }
+    QString     pakModsSubdir() const override
+    {
+        return QStringLiteral("ConanSandbox/Mods");
+    }
+    QStringList gameFolders() const override
+    {
+        return {"ConanSandbox", "Engine", "Launcher"};
+    }
+    bool isConanExiles() const override { return true; }
+};
+
 // -- Ubisoft (Dunia) ----------------------------------------------------
 // Far Cry runs on Dunia, which reads its content out of packed archive PAIRS
 // - <name>.fat, the index, beside <name>.dat, the data - from ONE folder of
@@ -1327,6 +1372,7 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<DarkSouls2SOTFSAdapter>());
         out->push_back(std::make_unique<DarkSouls3Adapter>());
         out->push_back(std::make_unique<MortalShellAdapter>());
+        out->push_back(std::make_unique<ConanExilesAdapter>());
         return out;
     }();
     return *list;

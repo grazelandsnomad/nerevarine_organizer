@@ -143,6 +143,12 @@ public:
     // equivalent of.
     virtual bool isKingdomCome() const { return false; }
 
+    // True for Conan Exiles: Unreal .pak mods that the game loads only when
+    // ConanSandbox/Mods/modlist.txt names them, one a line, top first - and
+    // Steam Workshop subscriptions that it reads from the Workshop folder by
+    // the same list. Gates the generated list in conan_mods.h.
+    virtual bool isConanExiles() const { return false; }
+
     // True when this game's mods can only be fetched by hand, so a downloads
     // watcher is worth running for it (see download_watch.h).
     //
