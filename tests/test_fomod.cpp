@@ -4392,6 +4392,52 @@ static void plan_testLegionaryPlacementGroup()
     }
 }
 
+// RS Children Overhaul's "Main Patches": an option named by the acronym, on a
+// list that spells the mod out. mod_aliases has carried USSEP ->  Unofficial
+// Skyrim Special Edition Patch from the start; the checkbox pass just never
+// asked it.
+static void plan_testAcronymOptionFindsTheSpelledOutMod()
+{
+    std::cout << "\n[planSelections: an option called USSEP, a row that is not]\n";
+    auto mk = [](const QString &name) {
+        FomodPlugin p; p.name = name; p.type = QStringLiteral("Optional"); return p;
+    };
+    FomodGroup g;
+    g.name = QStringLiteral("Main Patches");
+    g.type = QStringLiteral("SelectAny");
+    g.plugins = { mk(QStringLiteral("USSEP")), mk(QStringLiteral("Playable")) };
+    FomodStep st;
+    st.name = QStringLiteral("2. Patches");
+    st.groups = { g };
+
+    {   // The user's real rows, including the Spanish translation that must
+        // not be what answers for it.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {
+            QStringLiteral("Unofficial Skyrim Special Edition Patch"),
+            QStringLiteral("(Actualizado 4.3.8a) Unofficial SSE Patch - Spanish (Voces y Textos)"),
+            QStringLiteral("Open Animation Replacer"),
+        };
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        const fomod::OptionPlan &ussep = p[0][0].options[0];
+        check("the acronym finds the mod spelled out",
+              ussep.text.contains(QStringLiteral("✅")), ussep.text);
+        check("and it is ticked, being a patch for a mod that is there",
+              ussep.checked, ussep.text);
+        check("an ordinary option beside it is left alone",
+              !p[0][0].options[1].text.contains(QStringLiteral("✅")),
+              p[0][0].options[1].text);
+    }
+    {   // Without it, nothing is claimed.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = { QStringLiteral("Open Animation Replacer") };
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        check("with no such mod the option says nothing",
+              !p[0][0].options[0].text.contains(QStringLiteral("✅")),
+              p[0][0].options[0].text);
+    }
+}
+
 static void plan_testInstallerOwnPartIsNotAMod()
 {
     std::cout << "\n[planSelections: \"Core\" is not Core Impact Framework]\n";
@@ -4605,6 +4651,7 @@ static void run_fomod_wizard_ui()
     plan_testGenericInstallerWords();
     plan_testLegionaryPlacementGroup();
     plan_testInstallerOwnPartIsNotAMod();
+    plan_testAcronymOptionFindsTheSpelledOutMod();
     plan_testGroupsIdentifiedByTheModlistAndByCombination();
     wizardui_testCorpusCapture();
 

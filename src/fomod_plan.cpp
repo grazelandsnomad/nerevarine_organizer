@@ -640,15 +640,27 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                                 if (!matchedMod.isEmpty()) { pluginInstalled = true; break; }
                             }
                         } else {
-                        // Plugin name + aliases vs each mod name, by the one
-                        // rule in mod_match::needleMatchesName.
+                        // The aliases first, which this said it did and did
+                        // not: an option called "USSEP" never found a modlist
+                        // row called "Unofficial Skyrim Special Edition
+                        // Patch", though mod_aliases has carried that pair
+                        // from the start. needlesFor does not expand aliases
+                        // - installedUnderAnyName is the half that does.
+                        matchedMod =
+                            mod_match::installedUnderAnyName(pluginName, ctx.installedModNames);
+                        pluginInstalled = !matchedMod.isEmpty();
+                        // Then the name's own leading part, which aliases do
+                        // not cover: "Ashfall - Survival Sim" answers to
+                        // "Ashfall".
                         for (const QString &needle : needlesFor(pluginName)) {
+                            if (pluginInstalled) break;
                             for (const QString &modName : std::as_const(ctx.installedModNames)) {
                                 if (mod_match::needleMatchesName(needle, modName)) {
-                                    pluginInstalled = true; break;
+                                    pluginInstalled = true;
+                                    matchedMod      = modName;
+                                    break;
                                 }
                             }
-                            if (pluginInstalled) break;
                         }
                         }
 
