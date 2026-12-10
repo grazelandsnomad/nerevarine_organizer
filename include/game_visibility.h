@@ -1,0 +1,55 @@
+#ifndef GAME_VISIBILITY_H
+#define GAME_VISIBILITY_H
+
+// game_visibility - which of the games you added belong in the dropdown.
+//
+// Before 0.78 the game menu was a catalogue and a click on any entry created
+// that game's profile on the spot, so a config picked up games the user never
+// meant to add - Arcania and Mortal Shell in the one this was written for,
+// 29 entries of which 9 were installed. The menu is the user's own list now,
+// which does not help a list that was filled by accident a year ago.
+//
+// So a game the machine has been looked at for and does not have is left out
+// of the menu. Left out, not removed: the profile stays in the config and the
+// entry comes back by itself if the game turns up again. That matters because
+// re-adding is NOT the inverse of removing - createGameProfile builds a fresh
+// profile with a fresh modlist filename, and several older profiles point at
+// the legacy name, so a remove-and-re-add would orphan their mod list.
+//
+// Four things stop this hiding something it should not:
+//
+//   * Unknown is not Missing. Presence::Unknown is 0 and is what any absent
+//     or older cache entry reads back as, so "nobody has looked" must never
+//     read as "not installed" - the same default trap that once emptied a
+//     load order (see game_detect.h).
+//   * A game with mods in its folder stays, whatever the sweep says. The
+//     install may have moved or gone while the user's work has not, and
+//     game_detect records exactly this as Result::hasMods.
+//   * The current game stays, always. Hiding the one on screen would leave
+//     the window showing a game its own menu denies.
+//   * If the sweep found NOTHING installed, it is not evidence. An unplugged
+//     drive, a Steam library mid-update or a first run on a new machine makes
+//     every game read Missing at once, and the answer to that is to hide
+//     nothing rather than empty the menu.
+//
+// Pure: lists in, ids out, no filesystem and no settings.
+
+#include "game_detect.h"
+#include "game_profiles.h"
+
+#include <QHash>
+#include <QList>
+#include <QSet>
+#include <QString>
+
+namespace game_visibility {
+
+// The added games to leave out of the dropdown. `currentId` is never among
+// them. Empty whenever the detection results are not worth acting on.
+QSet<QString> hiddenIds(const QList<GameProfile> &added,
+                        const QHash<QString, game_detect::Result> &detected,
+                        const QString &currentId);
+
+} // namespace game_visibility
+
+#endif // GAME_VISIBILITY_H

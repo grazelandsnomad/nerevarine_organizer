@@ -165,6 +165,7 @@ set(CORE_SOURCES
     src/fommwizard.cpp
     src/kcd_mods.cpp
     src/mod_order_list.cpp
+    src/game_visibility.cpp
     src/store_scan.cpp
     src/download_watch.cpp
     src/proton_paths.cpp
@@ -350,6 +351,7 @@ set(CORE_SOURCES
     include/openmw_paths.h
     include/kcd_mods.h
     include/mod_order_list.h
+    include/game_visibility.h
     include/master_satisfaction.h
     include/bsareader.h
     include/safe_fs.h

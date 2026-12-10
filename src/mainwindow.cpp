@@ -484,7 +484,15 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_deployFlow, &DeployFlow::launchStarted,   this,
             [this] { setLaunchRunning(true, false); });
     connect(m_deployFlow, &DeployFlow::launchMonitored, this,
-            [this] { setLaunchRunning(true, true); });
+            [this] {
+                setLaunchRunning(true, true);
+                // The game is up and the window is idle, which is the one
+                // moment a sweep of every store costs the user nothing. It
+                // is what keeps the dropdown honest about games uninstalled
+                // since the last run (game_visibility.h); announce=false, so
+                // it says nothing and only the menu changes.
+                runGameDetectSweep(/*announce=*/false);
+            });
     connect(m_deployFlow, &DeployFlow::launchFinished,  this,
             [this] { setLaunchRunning(false, false); });
     // The Launcher button's own hold: "Launching…" while the launcher is up.

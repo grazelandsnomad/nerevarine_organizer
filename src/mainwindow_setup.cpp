@@ -38,6 +38,7 @@
 #include "game_profiles.h"
 #include "game_adapter.h"
 #include "game_detect.h"
+#include "game_visibility.h"
 #include "async_guarded.h"
 #include "conflict_inspector.h"
 #include "report_dialog.h"
@@ -1836,9 +1837,17 @@ void MainWindow::updateGameButton()
                                                       : m_profiles->current().displayName)
                        + "  ▾");
 
+    // Games this machine has been looked at for and does not have are left
+    // out - see game_visibility.h for the four things that stop that hiding
+    // something it should not. They are still in the config, still in Manage
+    // games, and come back by themselves if the game turns up again.
+    const QSet<QString> hidden =
+        game_visibility::hiddenIds(m_profiles->games(), m_gameDetect, curId);
+
     auto *menu = new QMenu(m_gameBtn);
     for (int i = 0; i < m_profiles->size(); ++i) {
         const GameProfile &g = m_profiles->games()[i];
+        if (hidden.contains(g.id)) continue;
         QString label = g.displayName;
         // The build number, for the editions only told apart by it (Skyrim SE
         // and AE): the last sweep's answer, when it has one.

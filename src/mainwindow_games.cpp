@@ -16,6 +16,7 @@
 #include "game_adapter.h"
 #include "game_detect.h"
 #include "game_profiles.h"
+#include "game_visibility.h"
 #include "prompts.h"
 #include "translator.h"
 
@@ -52,6 +53,12 @@ void MainWindow::onManageGames()
     yours->setSelectionMode(QAbstractItemView::SingleSelection);
     vlay->addWidget(yours, 2);
 
+    auto *hiddenLbl = new QLabel(&dlg);
+    hiddenLbl->setWordWrap(true);
+    hiddenLbl->setForegroundRole(QPalette::PlaceholderText);
+    hiddenLbl->setVisible(false);
+    vlay->addWidget(hiddenLbl);
+
     auto *yoursBtns = new QHBoxLayout;
     auto *upBtn     = new QPushButton(T("games_dialog_up"), &dlg);
     auto *downBtn   = new QPushButton(T("games_dialog_down"), &dlg);
@@ -87,16 +94,27 @@ void MainWindow::onManageGames()
     // add, a sweep landing - ends in the same two calls. `filling` keeps the
     // rebuild's own inserts from reading as a drop (below).
     bool filling = false;
-    auto fillYours = [this, yours, &filling]() {
+    auto fillYours = [this, yours, hiddenLbl, &filling]() {
         filling = true;
         const QString keep = yours->currentItem()
             ? yours->currentItem()->data(Qt::UserRole).toString() : QString();
         yours->clear();
         const int curIdx = m_profiles->currentIndex();
+        // The dropdown leaves these out; this list never does, or they would
+        // be unreachable. Marked instead, with the reason.
+        const QSet<QString> hidden = game_visibility::hiddenIds(
+            m_profiles->games(), m_gameDetect,
+            m_profiles->isEmpty() ? QString() : m_profiles->current().id);
         for (int i = 0; i < m_profiles->size(); ++i) {
             const GameProfile &gp = m_profiles->games()[i];
-            auto *row = new QListWidgetItem(gp.displayName, yours);
+            QString label = gp.displayName;
+            if (hidden.contains(gp.id))
+                label += QStringLiteral("   — ") + T("games_dialog_not_here");
+            else if (m_gameDetect.value(gp.id).installed())
+                label += QStringLiteral("   — ") + T("games_dialog_found");
+            auto *row = new QListWidgetItem(label, yours);
             row->setData(Qt::UserRole, gp.id);
+            if (hidden.contains(gp.id)) row->setForeground(QPalette().placeholderText());
             if (i == curIdx) {
                 QFont f = row->font();
                 f.setBold(true);
@@ -104,6 +122,12 @@ void MainWindow::onManageGames()
             }
             if (gp.id == keep) yours->setCurrentItem(row);
         }
+        // Said once, under the list: the dropdown being shorter than this is
+        // a decision, not a fault, and this is where it is explained.
+        hiddenLbl->setText(hidden.isEmpty()
+                               ? QString()
+                               : T("games_dialog_hidden_note").arg(hidden.size()));
+        hiddenLbl->setVisible(!hidden.isEmpty());
         filling = false;
     };
     auto fillAvail = [this, avail]() {

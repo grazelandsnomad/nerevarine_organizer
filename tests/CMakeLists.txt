@@ -26,6 +26,7 @@ endfunction()
 #   test_store_scan             Heroic/GOG/Steam detection, title normalisation
 #   test_skse                   script-extender plugins against the installed game
 #   test_kid                    configs a distributor no longer reads in Data/
+#   test_game_visibility        which added games the dropdown leaves out
 #   test_download_watch         catching a manual download
 #   test_modlist                modlist io, serializer, ModEntry, sync guard
 #   test_profiles               ModlistModel signals, game + modlist profiles
@@ -68,6 +69,7 @@ set(UNIT_TESTS
     test_store_scan
     test_skse
     test_kid
+    test_game_visibility
     test_download_watch
     test_modlist
     test_profiles
