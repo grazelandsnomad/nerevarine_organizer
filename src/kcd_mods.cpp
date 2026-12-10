@@ -1,4 +1,5 @@
 #include "kcd_mods.h"
+#include "mod_order_list.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -270,23 +271,9 @@ QByteArray buildManifest(const QString &name, const QString &modid)
 QStringList modOrder(const QStringList *existing, const QStringList &workshop,
                      const QStringList &byHand, const QStringList &ours)
 {
-    QStringList   out;
-    QSet<QString> seen; // case-folded: the game's ids are a Windows program's
-    for (const QString &id : ours) seen.insert(id.toCaseFolded());
-    const QStringList before = existing ? *existing : workshop + byHand;
-    for (const QString &line : before) {
-        const QString id = line.trimmed();
-        if (id.isEmpty() || seen.contains(id.toCaseFolded())) continue;
-        seen.insert(id.toCaseFolded());
-        out << id;
-    }
-    seen.clear();
-    for (const QString &id : ours) {
-        if (seen.contains(id.toCaseFolded())) continue;
-        seen.insert(id.toCaseFolded());
-        out << id;
-    }
-    return out;
+    // The merge is the one Conan Exiles' list needs too, so it lives in
+    // mod_order_list; this keeps the name the tests and the generator use.
+    return mod_order::merge(existing, workshop, byHand, ours);
 }
 
 Generated withGenerated(const QList<bethesda_deploy::DeploySource> &sources,
