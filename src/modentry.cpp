@@ -188,6 +188,14 @@ const QList<int> &ModEntry::roles()
     return all;
 }
 
+int deployableModCount(const QList<ModEntry> &rows)
+{
+    int n = 0;
+    for (const ModEntry &row : rows)
+        if (row.isMod() && row.checked && row.isInstalled()) ++n;
+    return n;
+}
+
 bool lessByDisplayName(const ModEntry &a, const ModEntry &b)
 {
     // Separators always trail mods.  Relative order among separators is

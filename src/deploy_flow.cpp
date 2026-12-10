@@ -1834,15 +1834,7 @@ void DeployFlow::updateDeployHint()
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
     if (!adapter || adapter->dataSubdir().isEmpty()) { clear(); return; }
 
-    int pending = 0;
-    const QList<ModEntry> modRows = m_shell.model().all();
-    for (int i = 0; i < modRows.size(); ++i) {
-        const ModEntry &it = modRows.at(i);
-        if (!it.isMod()) continue;
-        if (!it.checked) continue;
-        if (!it.isInstalled()) continue;
-        ++pending;
-    }
+    const int pending = deployableModCount(m_shell.model().all());
     if (pending == 0) { clear(); return; }
 
     // Two things to warn about, not one.
@@ -2284,11 +2276,18 @@ void DeployFlow::onUndeployBethesda()
     emit gameFolderChanged();
 }
 
-// Deploy-on-launch: if this Bethesda profile has been deployed before (a
-// manifest exists), re-sync Data/ to the current enabled-mods list right before
-// the game starts.  Best-effort and silent - it must never block a launch, and
-// only fires when a manifest exists so it never surprises a user who hasn't
-// opted into deployment.
+// Deploy-on-launch: re-sync Data/ to the current enabled-mods list right
+// before the game starts. Best-effort - it must never block a launch.
+//
+// A profile already deployed once is re-synced silently: the user has opted
+// into deployment and the status bar says what happened afterwards.
+//
+// A profile that has NEVER been deployed used to be left alone here, on the
+// grounds that writing into the game folder uninvited would be a surprise.
+// The surprise was the other one: enabled mods, Start pressed, and the
+// vanilla game starts with nothing said but a banner the user had already
+// read past. So it asks - once, because after a yes there is a manifest and
+// every later launch takes the silent path above - and a no still launches.
 void DeployFlow::maybeDeployBeforeLaunch(const QString &id, std::function<void()> then)
 {
     const auto go = [&then] { if (then) then(); };
@@ -2302,6 +2301,9 @@ void DeployFlow::maybeDeployBeforeLaunch(const QString &id, std::function<void()
     if (!m_shell.installStatusSettled()) {
         qCInfo(logging::lcLaunch)
             << "maybeDeployBeforeLaunch skipped: install status not settled";
+        // Said, not just logged: the game is about to start on whatever was
+        // deployed last, which is not what the list on screen says.
+        m_shell.showStatus(T("deploy_relaunch_not_settled"), 8000);
         go();
         return;
     }
@@ -2309,9 +2311,23 @@ void DeployFlow::maybeDeployBeforeLaunch(const QString &id, std::function<void()
     if (!adapter || adapter->dataSubdir().isEmpty()) { go(); return; }
     QString manifestPath, backupDir;
     bethesdaStatePaths(m_shell.modlistPath(), manifestPath, backupDir);
-    if (!QFileInfo::exists(manifestPath)) { go(); return; }
     const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/false);
     if (dataDir.isEmpty()) { go(); return; }
+    if (!QFileInfo::exists(manifestPath)) {
+        // Never deployed. Only worth asking about if there is something to
+        // deploy: the same rows the banner counts.
+        const int pending = deployableModCount(m_shell.model().all());
+        if (pending == 0) { go(); return; }
+        if (!ui::confirm(m_shell.dialogParent(), T("deploy_first_launch_title"),
+                         deployText(adapter, "deploy_first_launch_body")
+                             .arg(pending)
+                             .arg(QDir::toNativeSeparators(dataDir)))) {
+            qCInfo(logging::lcLaunch)
+                << "first-launch deploy declined; starting the game as it is";
+            go();
+            return;
+        }
+    }
     // Creations the game downloaded move into the library first, behind a
     // progress dialog (a copy across devices takes a while), and the re-sync
     // that follows links them back before the game starts.
@@ -3199,16 +3215,29 @@ void DeployFlow::launchWhenSteamReady(const QString &appId, const QString &loade
 
 void DeployFlow::onLaunchSteamLauncher()
 {
-    const QString id     = m_shell.currentGameId();
+    const QString id = m_shell.currentGameId();
+
+    // Stand the button down from the click: REDprelauncher takes a while to
+    // show under Proton, and every click in that gap started another one.
+    emit launcherStarted();
+
+    // The same re-sync Start does. A launcher is a way into the game - the
+    // Bethesda one has a Play button, Funcom's starts it outright - so
+    // leaving this out meant Launcher played the set deployed last time
+    // while Start played the current one, with nothing saying why they
+    // differed.
+    maybeDeployBeforeLaunch(id, [this, id] { launchLauncherNow(id); });
+}
+
+void DeployFlow::launchLauncherNow(const QString &id)
+{
     const QString appId  = GameProfileRegistry::steamAppId(id);
     qCInfo(logging::lcLaunch).nospace()
         << "launch launcher: game=" << id << " appId=" << appId;
 
-    // Stand the button down from the click: REDprelauncher takes a while to
-    // show under Proton, and every click in that gap started another one.
     // Every path out of here that does not arm a watch on the launcher
-    // releases it again - the guard launchGameNow uses, so no return forgets.
-    emit launcherStarted();
+    // releases the button again - the guard launchGameNow uses, so no return
+    // forgets.
     bool handedOff = false;
     const auto release = qScopeGuard([this, &handedOff] {
         if (!handedOff) emit launcherFinished();

@@ -1212,6 +1212,34 @@ static void run_modentry()
         check("differing annotation breaks eq", !(a == b));
     }
 
+    // deployableModCount: what a deploy would actually put into the game.
+    // The banner counts these, and the pre-launch deploy asks about a
+    // never-deployed profile only when there is at least one - so a profile
+    // of unticked or still-installing rows is one Start says nothing about.
+    {
+        const auto row = [](const char *name, bool checked, InstallStatus st) {
+            ModEntry e = mod(name);
+            e.checked       = checked;
+            e.installStatus = int(st);
+            return e;
+        };
+        QList<ModEntry> rows = {
+            row("Enabled and installed",  true,  InstallStatus::Installed),
+            row("Enabled, still coming",  true,  InstallStatus::Installing),
+            row("Installed but unticked", false, InstallStatus::Installed),
+            row("Second one that counts", true,  InstallStatus::Installed),
+        };
+        ModEntry sep    = separator("---- UI ----");
+        sep.checked     = true;
+        rows << sep;
+        check("only enabled, installed mods count", deployableModCount(rows) == 2,
+              QString::number(deployableModCount(rows)));
+        check("an empty list has nothing to deploy", deployableModCount({}) == 0);
+
+        QList<ModEntry> none = { row("Unticked", false, InstallStatus::Installed) };
+        check("so does a list with nothing enabled", deployableModCount(none) == 0);
+    }
+
     // lessByDisplayName: case-insensitive asc, separators last.
     {
         std::vector<ModEntry> v = {

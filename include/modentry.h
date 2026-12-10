@@ -186,6 +186,16 @@ struct ModEntry {
     friend bool operator==(const ModEntry &, const ModEntry &) = default;
 };
 
+// How many rows a deploy would actually put into the game: enabled mods that
+// are installed on disk. Separators, unticked rows and rows still installing
+// are not among them.
+//
+// One rule, two readers that must agree: the banner counting what is "not in
+// the game yet", and the pre-launch deploy deciding whether a profile that
+// has never been deployed has anything worth asking about. A profile where
+// this is zero is one Start has nothing to offer for.
+int deployableModCount(const QList<ModEntry> &rows);
+
 // Sort predicates. Separators and missing/zero keys always sort last.
 
 // Case-insensitive ascending on effectiveName().

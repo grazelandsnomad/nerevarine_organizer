@@ -151,6 +151,9 @@ private:
                              const QString &dataDir, const AdoptionReport &adopted);
     // onLaunchGame after the pre-launch re-sync.
     void launchGameNow(const QString &id);
+    // onLaunchSteamLauncher after the same pre-launch re-sync: a launcher is
+    // a way into the game, so it plays the current list too.
+    void launchLauncherNow(const QString &id);
     // Block launch on a pending kernel reboot (true = abort). Arch pacman wipes
     // /usr/lib/modules/<running-kernel> on kernel upgrade, so DRM/input module
     // loads fail and OpenMW dies with no clear error.
