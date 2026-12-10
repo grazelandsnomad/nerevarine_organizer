@@ -230,10 +230,28 @@ struct FrameworkChoice {
 
 // Decide an exclusive group whose options name alternative frameworks.
 //
-// Only acts on options it can identify as mods (via mod_aliases), which is the
-// positive evidence that makes a missing one meaningful - the same rule the
-// requirement passes turn on. A group with no identifiable option is left
-// entirely alone.
+// Only acts on options it can identify as mods, which is the positive evidence
+// that makes a missing one meaningful - the same rule the requirement passes
+// turn on. A group with no identifiable option is left entirely alone. Three
+// things identify one:
+//
+//   * the alias table (mod_aliases) - the frameworks this was written for;
+//   * the modlist itself - an option whose name finds a mod the user has IS
+//     that mod, the rule Pass C already applies to checkbox groups. Why I
+//     Came to Skyrim asks "Alternate Start / Realm of Lorkhan / Alternate
+//     Perspective / Ninguno", and a list holding Alternate Start - Live
+//     Another Life answers it;
+//   * a combination option naming its own siblings - "Ambos (Ascend + Leaps
+//     of Faith)" beside "Ascend - Hidden Peaks of Skyrim" and "Leaps of
+//     Faith". The installer is saying those two are independent things you
+//     can have together, which no texture-size group ever says. The parts
+//     are identified by it, and it is installed only when every part is -
+//     and then it is the pick, since it covers the lot.
+//
+// A sibling none of those three reaches stays unknown and unbadged, even in
+// a group one of them has identified: "Realm of Lorkhan" beside an installed
+// Alternate Start is almost certainly a mod, but "almost" is a guess, and a
+// wrong "not installed" on a texture variant costs more than a missing one.
 //
 // Picks an installed framework when there is one, breaking a tie by
 // mod_aliases::frameworkPreference(); otherwise the opt-out option
@@ -252,6 +270,15 @@ struct FrameworkChoice {
 // explanation ("None - install none of these") and can strip it itself; the
 // anchoring must stay strict here, since chooseFrameworkOption leans on it.
 bool isOptOutLabel(const QString &name);
+
+// The sibling options a combination option names, by index into `siblings`,
+// or empty when it is not one. "Ambos (Ascend + Leaps of Faith)" against
+// {"Ambos (...)", "Ascend - Hidden Peaks of Skyrim", "Leaps of Faith",
+// "Ninguno"} -> {1, 2}. A part names a sibling when it equals it or is the
+// sibling's own leading name (mod_match::needlesFor), case-insensitive.
+// Every part has to resolve, there have to be at least two, and the option
+// never names itself - "Both Hands" names nothing.
+QList<int> combinationOf(const QString &name, const QStringList &siblings, int self);
 
 // True when an option means the BASE GAME's own version of something, which by
 // definition needs no mod installed.

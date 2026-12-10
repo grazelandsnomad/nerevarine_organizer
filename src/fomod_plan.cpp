@@ -917,9 +917,14 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     // nothing on its own.
                     const QString full  = choice.fullNames.value(pi);
                     const QString blurb = blurbFor(full);
+                    // Spelled out on its own when the option already says it,
+                    // or when it is the modlist's longer spelling of the same
+                    // name ("Alternate Start" found as "Alternate Start - Live
+                    // Another Life"); "PRP = Previs Repair Pack" otherwise.
                     const QString what =
                         full.isEmpty() ? QString()
                         : (names[pi].contains(full, Qt::CaseInsensitive)
+                           || full.startsWith(names[pi].trimmed(), Qt::CaseInsensitive)
                                ? full
                                : QStringLiteral("%1 = %2")
                                      .arg(names[pi].section(QLatin1Char(' '), 0, 0),
@@ -1192,6 +1197,17 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
 
                     Option *btn = buttons[si][gi][pi];
                     if (!btn || !btn->isEnabled()) continue;
+
+                    // Pass G may already have said this: an option the
+                    // modlist identified wears its ✅ or ⚠️ from there, and the
+                    // same verdict a second time adds a second badge and
+                    // nothing else. A DIFFERENT verdict still goes on - an
+                    // installed mod's option can need some other mod.
+                    {
+                        const QString already = btn->text();
+                        if (present && already.contains(QStringLiteral("✅"))) continue;
+                        if (!present && already.contains(QStringLiteral("⚠"))) continue;
+                    }
 
                     const quint64 key = (quint64(si) << 32) | (quint64(gi) << 16)
                                       | quint64(pi);

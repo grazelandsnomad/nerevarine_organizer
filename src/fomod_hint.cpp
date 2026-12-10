@@ -502,33 +502,98 @@ namespace {
 
 bool isOptOut(const QString &name)
 {
+    // English, then the languages translated installers are written in: a
+    // Spanish translation's FOMOD says "Ninguno" where the original said
+    // "None", and the option is the same option. Only spellings that are
+    // certain; the anchoring stays strict either way.
     static const QRegularExpression re(
         QStringLiteral("^\\s*(?:don'?t\\s+install|do\\s+not\\s+install|none|no|skip|"
-                       "not\\s+installed|disabled?)\\s*$"),
+                       "not\\s+installed|disabled?|"
+                       "ninguno|ninguna|nada|no\\s+instalar|"          // es
+                       "aucun|aucune|"                                  // fr
+                       "keine|keiner|keines|nichts|"                    // de
+                       "nessuno|nessuna|"                               // it
+                       "nenhum|nenhuma)\\s*$"),                         // pt
         QRegularExpression::CaseInsensitiveOption);
     return re.match(name).hasMatch();
+}
+
+// "Both (A + B)", "Ambos (Ascend + Leaps of Faith)", or a bare "A + B": an
+// option that is the combination of two others in its group. The parts are
+// resolved against the sibling names by the caller; this only splits.
+QStringList combinationParts(const QString &name)
+{
+    static const QRegularExpression kBothWord(
+        QStringLiteral("^\\s*(?:both|ambos|ambas|beide|les\\s+deux|entrambi|entrambe)\\b"
+                       "\\s*[:\\-]?\\s*(?:\\((.*)\\)|(.*))\\s*$"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression kJoin(
+        QStringLiteral("\\s*\\+\\s*|\\s*&\\s*|\\s+(?:and|y|e|und|et)\\s+"),
+        QRegularExpression::CaseInsensitiveOption);
+
+    QString body = name;
+    if (const auto m = kBothWord.match(name); m.hasMatch())
+        body = !m.captured(1).isEmpty() ? m.captured(1) : m.captured(2);
+    else if (!name.contains(QLatin1Char('+')) && !name.contains(QLatin1Char('&'))
+             && !kJoin.match(name).hasMatch())
+        return {};
+
+    QStringList parts;
+    for (const QString &p : body.split(kJoin, Qt::SkipEmptyParts)) {
+        const QString t = p.trimmed();
+        if (!t.isEmpty()) parts << t;
+    }
+    return parts.size() >= 2 ? parts : QStringList();
 }
 
 } // namespace
 
 bool isOptOutLabel(const QString &name) { return isOptOut(name.trimmed()); }
 
-namespace {
+QList<int> combinationOf(const QString &name, const QStringList &siblings, int self)
+{
+    const QStringList parts = combinationParts(name.trimmed());
+    if (parts.isEmpty()) return {};
 
-} // namespace
+    QList<int> out;
+    for (const QString &part : parts) {
+        int found = -1;
+        for (int i = 0; i < siblings.size() && found < 0; ++i) {
+            if (i == self) continue;
+            const QString s = siblings[i].trimmed();
+            if (s.compare(part, Qt::CaseInsensitive) == 0) { found = i; break; }
+            // "Ascend" names "Ascend - Hidden Peaks of Skyrim": the sibling's
+            // own leading name, by the same rule the modlist is searched with.
+            for (const QString &needle : mod_match::needlesFor(s))
+                if (needle.compare(part, Qt::CaseInsensitive) == 0) { found = i; break; }
+        }
+        // Every part has to be a sibling, and a different one each time:
+        // "Spears and Shield on Back" splits, but names nothing in its group.
+        if (found < 0 || out.contains(found)) return {};
+        out << found;
+    }
+    return out;
+}
 
 FrameworkChoice chooseFrameworkOption(const QStringList &optionNames,
                                       const QStringList &installedModNames)
 {
+    using St = FrameworkChoice::State;
     FrameworkChoice out;
-    out.states.reserve(optionNames.size());
+    const int count = optionNames.size();
+    out.states.reserve(count);
+    out.fullNames.reserve(count);
 
     int optOutIdx = -1, baselineIdx = -1;
-    QList<int> named;          // options identified as mods
-    for (int i = 0; i < optionNames.size(); ++i) {
+    QList<int>  named;                 // options identified as mods
+    QList<bool> negated(count, false); // never a part of a combination
+    QList<bool> combination(count, false);
+
+    // Each option on its own.
+    for (int i = 0; i < count; ++i) {
         const QString n = optionNames[i].trimmed();
         if (isOptOut(n)) {
-            out.states << FrameworkChoice::State::OptOut;
+            out.states << St::OptOut;
             out.fullNames << QString();
             if (optOutIdx < 0) optOutIdx = i;
             continue;
@@ -537,7 +602,7 @@ FrameworkChoice chooseFrameworkOption(const QStringList &optionNames,
         // and never counts towards `named` - the guard below still requires a
         // real framework to have been identified before this group is ours.
         if (isVanillaBaseline(n)) {
-            out.states << FrameworkChoice::State::Baseline;
+            out.states << St::Baseline;
             out.fullNames << QString();
             if (baselineIdx < 0) baselineIdx = i;
             continue;
@@ -550,13 +615,12 @@ FrameworkChoice chooseFrameworkOption(const QStringList &optionNames,
         // Variant pairs belong to chooseFrameworkVariant; this group walks
         // away from them entirely.
         if (!negatedModIn(n).isEmpty()) {
-            out.states << FrameworkChoice::State::Unknown;
+            negated[i] = true;
+            out.states << St::Unknown;
             out.fullNames << QString();
             continue;
         }
-        // Identifiable as a mod only via the alias table. Without that a bare
-        // option name is not evidence of anything - the rule that keeps
-        // "Normal Maps" quiet elsewhere.
+        // First the alias table: the frameworks this was written for.
         //
         // The name it goes by, which is not always the whole label: "PRP v81
         // Previs" carries a version and a category word around the acronym,
@@ -569,34 +633,94 @@ FrameworkChoice chooseFrameworkOption(const QStringList &optionNames,
         else
             lookup = mod_aliases::knownModIn(n);
 
-        if (lookup.isEmpty()) {
-            out.states << FrameworkChoice::State::Unknown;
-            out.fullNames << QString();
+        if (!lookup.isEmpty()) {
+            named << i;
+            // The LONG form of what the lookup resolved: "PRP" answers to
+            // "Previs Repair Pack", and the visible note wants that spelling.
+            QString full = lookup;
+            for (const QString &a : mod_aliases::aliasesFor(lookup))
+                if (a.size() > full.size()) full = a;
+            out.fullNames << full;
+            const bool have =
+                !mod_match::installedUnderAnyName(lookup, installedModNames).isEmpty();
+            if (have) out.anyInstalled = true;
+            out.states << (have ? St::Installed : St::Missing);
             continue;
         }
+
+        // Then the modlist itself. An option whose name finds a mod the user
+        // has IS that mod - the rule Pass C applies to checkbox groups, with
+        // its guards: too short a name matches too much, and the installer's
+        // own vocabulary ("Core") is nobody's mod. A miss here says nothing;
+        // only a hit is evidence.
+        QString inList;
+        if (n.size() >= 4 && !isGenericInstallerWord(n)) {
+            for (const QString &needle : mod_match::needlesFor(n)) {
+                for (const QString &mod : installedModNames)
+                    if (mod_match::needleMatchesName(needle, mod)) { inList = mod; break; }
+                if (!inList.isEmpty()) break;
+            }
+        }
+        if (!inList.isEmpty()) {
+            named << i;
+            out.fullNames << inList;   // the modlist's own spelling
+            out.states << St::Installed;
+            out.anyInstalled = true;
+            continue;
+        }
+
+        out.states << St::Unknown;
+        out.fullNames << QString();
+    }
+
+    // Then the combinations: "Ambos (Ascend + Leaps of Faith)" names two
+    // siblings, which identifies all three. A part the loop above found in
+    // the modlist stays installed; one it did not is missing, since a mod
+    // that was there would have been found. The combination itself is
+    // installed only when every part is.
+    for (int i = 0; i < count; ++i) {
+        if (out.states[i] != St::Unknown || negated[i]) continue;
+        const QList<int> parts = combinationOf(optionNames[i], optionNames, i);
+        if (parts.isEmpty()) continue;
+        bool usable = true;
+        for (int p : parts)
+            if (negated[p] || out.states[p] == St::OptOut || out.states[p] == St::Baseline)
+                usable = false;
+        if (!usable) continue;
+
+        bool all = true;
+        QStringList partNames;
+        for (int p : parts) {
+            if (out.states[p] == St::Unknown) {
+                out.states[p]    = St::Missing;
+                out.fullNames[p] = optionNames[p].trimmed();
+                named << p;
+            }
+            if (out.states[p] != St::Installed) all = false;
+            partNames << optionNames[p].trimmed();
+        }
         named << i;
-        // The LONG form of what the lookup resolved: "PRP" answers to
-        // "Previs Repair Pack", and the visible note wants that spelling.
-        QString full = lookup;
-        for (const QString &a : mod_aliases::aliasesFor(lookup))
-            if (a.size() > full.size()) full = a;
-        out.fullNames << full;
-        const bool have =
-            !mod_match::installedUnderAnyName(lookup, installedModNames).isEmpty();
-        if (have) out.anyInstalled = true;
-        out.states << (have ? FrameworkChoice::State::Installed
-                            : FrameworkChoice::State::Missing);
+        combination[i]   = true;
+        out.fullNames[i] = partNames.join(QStringLiteral(" + "));
+        out.states[i]    = all ? St::Installed : St::Missing;
+        if (all) out.anyInstalled = true;
     }
 
     // No option we can identify: not our group.
-    if (named.isEmpty()) { out.states.clear(); return out; }
+    if (named.isEmpty()) { out.states.clear(); out.fullNames.clear(); return out; }
 
     if (out.anyInstalled) {
         // Prefer an installed one. With several, the documented order breaks
         // the tie - see mod_aliases::frameworkPreference.
         QList<int> installedIdx;
         for (int i : named)
-            if (out.states[i] == FrameworkChoice::State::Installed) installedIdx << i;
+            if (out.states[i] == St::Installed && !installedIdx.contains(i))
+                installedIdx << i;
+
+        // A combination with every part installed covers the lot: it is the
+        // pick, and no tie was broken to get there.
+        for (int i : installedIdx)
+            if (combination[i]) { out.index = i; return out; }
 
         out.index = installedIdx.first();
         if (installedIdx.size() > 1) {

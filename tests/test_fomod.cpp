@@ -4366,11 +4366,13 @@ static void plan_testLegionaryPlacementGroup()
         const fomod::OptionPlan &ied        = p[0][0].options[1];
 
         check("the option named after an installed mod says so",
-              ied.text.contains(QStringLiteral("✅ Immersive Equipment Displays ✓")),
-              ied.text);
-        // Exclusive group: unticking means picking something else, which is
-        // not this pass's call.
-        check("and its tick is left alone", !ied.checked, ied.text);
+              ied.text.contains(QStringLiteral("✅")), ied.text);
+        // Identified from the modlist, it is the one placement the user can
+        // actually use, so it is picked - and badged once, not by every pass
+        // that noticed.
+        check("and, being the installed one, it is picked", ied.checked, ied.text);
+        check("with a single tick on it",
+              ied.text.count(QStringLiteral("✅")) == 1, ied.text);
         check("the option needing a mod that is absent says THAT mod",
               standalone.text.contains(QStringLiteral("XPMSSE"))
                   && !standalone.text.contains(QStringLiteral("✅")),
@@ -4413,6 +4415,158 @@ static void plan_testInstallerOwnPartIsNotAMod()
           p[0][0].options[0].text);
 }
 
+// Why I Came to Skyrim - Spanish Translation, read out of its own
+// ModuleConfig.xml: two exclusive groups of the same shape with opposite
+// answers on this user's list. Neither names a mod the alias table knows.
+static void plan_testGroupsIdentifiedByTheModlistAndByCombination()
+{
+    using St = fomod::FrameworkChoice::State;
+    // The user's rows that matter, with their real spellings.
+    const QStringList installed = {
+        QStringLiteral("Alternate Start - Live Another Life"),
+        QStringLiteral("Alternate Start - Live Another Life - Castellano con voces - Spanish"),
+        QStringLiteral("Open Animation Replacer"),
+        QStringLiteral("Immersive Equipment Displays"),
+    };
+
+    std::cout << "\n[isOptOutLabel: the word for none in the installer's language]\n";
+    for (const char *w : { "Ninguno", "ninguna", "Nada", "No instalar", "Aucun",
+                           "Keine", "Nessuno", "Nenhum" })
+        check(w, fomod::isOptOutLabel(QString::fromUtf8(w)));
+    check("but not a label that merely starts with one",
+          !fomod::isOptOutLabel(QStringLiteral("Ninguno de los anteriores (ver nota)")));
+
+    std::cout << "\n[combinationOf: an option that is two of its siblings]\n";
+    const QStringList complementos = {
+        QStringLiteral("Ambos (Ascend + Leaps of Faith)"),
+        QStringLiteral("Ascend - Hidden Peaks of Skyrim"),
+        QStringLiteral("Leaps of Faith"),
+        QStringLiteral("Ninguno"),
+    };
+    check("Ambos names its two siblings, one by its leading name",
+          fomod::combinationOf(complementos[0], complementos, 0) == QList<int>{1, 2});
+    check("an English both-word with a bare pair",
+          fomod::combinationOf(QStringLiteral("Both"),
+                               { QStringLiteral("Both"), QStringLiteral("A"), QStringLiteral("B") }, 0)
+              .isEmpty()
+          && fomod::combinationOf(QStringLiteral("Both (Alpha and Beta)"),
+                                  { QStringLiteral("Both (Alpha and Beta)"),
+                                    QStringLiteral("Alpha"), QStringLiteral("Beta") }, 0)
+                 == QList<int>{1, 2});
+    check("a bare 'A + B' counts too",
+          fomod::combinationOf(QStringLiteral("Alpha + Beta"),
+                               { QStringLiteral("Alpha"), QStringLiteral("Beta"),
+                                 QStringLiteral("Alpha + Beta") }, 2)
+              == QList<int>{0, 1});
+    check("a name that only splits names nothing",
+          fomod::combinationOf(QStringLiteral("Spears and Shield on Back"),
+                               { QStringLiteral("Spears on Back"),
+                                 QStringLiteral("Spears and Shield on Back") }, 1)
+              .isEmpty());
+    check("and 'Both Hands' is not a combination",
+          fomod::combinationOf(QStringLiteral("Both Hands"),
+                               { QStringLiteral("Both Hands"), QStringLiteral("Left"),
+                                 QStringLiteral("Right") }, 0)
+              .isEmpty());
+
+    std::cout << "\n[chooseFrameworkOption: Complementos - nothing installed]\n";
+    {
+        const auto c = fomod::chooseFrameworkOption(complementos, installed);
+        check("the group is ours, by the combination",
+              !c.states.isEmpty(), QString::number(c.states.size()));
+        check("Ninguno is the pick", c.index == 3, QString::number(c.index));
+        check("the two mods are missing",
+              c.states.value(1) == St::Missing && c.states.value(2) == St::Missing);
+        check("and so is the combination of them", c.states.value(0) == St::Missing);
+        check("nothing is claimed installed", !c.anyInstalled);
+    }
+    {   // One of the two installed: that one, not the combination.
+        const auto c = fomod::chooseFrameworkOption(
+            complementos, installed + QStringList{ QStringLiteral("Leaps of Faith") });
+        check("the installed part is the pick", c.index == 2, QString::number(c.index));
+        check("the combination is still missing", c.states.value(0) == St::Missing);
+        check("and no tie was broken", !c.brokeTie);
+    }
+    {   // Both installed: the combination covers both, so it is the pick.
+        const auto c = fomod::chooseFrameworkOption(
+            complementos, installed + QStringList{ QStringLiteral("Leaps of Faith"),
+                                                   QStringLiteral("Ascend - Hidden Peaks of Skyrim") });
+        check("with every part installed the combination is the pick",
+              c.index == 0 && c.states.value(0) == St::Installed, QString::number(c.index));
+        check("without calling it a tiebreak", !c.brokeTie);
+    }
+
+    std::cout << "\n[chooseFrameworkOption: alt-start - one is installed]\n";
+    const QStringList altStart = {
+        QStringLiteral("Alternate Start"),
+        QStringLiteral("Realm of Lorkhan"),
+        QStringLiteral("Alternate Perspective"),
+        QStringLiteral("Ninguno"),
+    };
+    {
+        const auto c = fomod::chooseFrameworkOption(altStart, installed);
+        check("the modlist identifies the group", !c.states.isEmpty());
+        check("Alternate Start is the pick", c.index == 0, QString::number(c.index));
+        check("under the modlist's own spelling",
+              c.fullNames.value(0) == QStringLiteral("Alternate Start - Live Another Life"),
+              c.fullNames.value(0));
+        // Not proven to be mods, so not called missing: a guess either way.
+        check("the siblings nothing identified are left unknown",
+              c.states.value(1) == St::Unknown && c.states.value(2) == St::Unknown);
+        check("and Ninguno is the opt-out, not the pick",
+              c.states.value(3) == St::OptOut && c.index != 3);
+    }
+
+    std::cout << "\n[what must stay quiet]\n";
+    {
+        const auto c = fomod::chooseFrameworkOption(
+            { QStringLiteral("2K Textures"), QStringLiteral("4K Textures"),
+              QStringLiteral("None") },
+            installed);
+        check("a texture-size group with an opt-out is not ours",
+              c.states.isEmpty() && c.index == -1);
+    }
+    {   // The installer's own vocabulary never matches a mod.
+        const auto c = fomod::chooseFrameworkOption(
+            { QStringLiteral("Core"), QStringLiteral("Optional"), QStringLiteral("None") },
+            { QStringLiteral("Core Impact Framework (CIF)") });
+        check("Core is not Core Impact Framework here either",
+              c.states.isEmpty() && c.index == -1);
+    }
+
+    std::cout << "\n[planSelections: the two Spanish groups end to end]\n";
+    auto mk = [](const QString &name, const char *type) {
+        FomodPlugin p; p.name = name; p.type = QString::fromLatin1(type); return p;
+    };
+    FomodGroup g1;
+    g1.name = QStringLiteral("Mods de inicio alternativo");
+    g1.type = QStringLiteral("SelectExactlyOne");
+    g1.plugins = { mk(altStart[0], "Recommended"), mk(altStart[1], "Recommended"),
+                   mk(altStart[2], "Recommended"), mk(altStart[3], "Optional") };
+    FomodGroup g2;
+    g2.name = QStringLiteral("Complementos");
+    g2.type = QStringLiteral("SelectExactlyOne");
+    g2.plugins = { mk(complementos[0], "Recommended"), mk(complementos[1], "Recommended"),
+                   mk(complementos[2], "Recommended"), mk(complementos[3], "Optional") };
+    FomodStep s1; s1.name = QStringLiteral("Instalación");         s1.groups = { g1 };
+    FomodStep s2; s2.name = QStringLiteral("Historias adicionales"); s2.groups = { g2 };
+
+    fomod::PlanContext ctx;
+    ctx.installedModNames = installed;
+    const fomod::Plan p = fomod::planSelections({ s1, s2 }, ctx);
+    check("step 1 picks Alternate Start",
+          p[0][0].options[0].checked && !p[0][0].options[3].checked);
+    check("and marks it installed",
+          p[0][0].options[0].text.contains(QStringLiteral("✅")), p[0][0].options[0].text);
+    check("step 2 picks Ninguno",
+          p[1][0].options[3].checked && !p[1][0].options[0].checked);
+    check("and marks the three mod options missing",
+          p[1][0].options[0].text.contains(QStringLiteral("not installed"))
+              && p[1][0].options[1].text.contains(QStringLiteral("not installed"))
+              && p[1][0].options[2].text.contains(QStringLiteral("not installed")),
+          p[1][0].options[0].text);
+}
+
 // NRV_FOMOD_CORPUS: the wizard keeps what it opens, once, and only when asked.
 static void wizardui_testCorpusCapture()
 {
@@ -4451,6 +4605,7 @@ static void run_fomod_wizard_ui()
     plan_testGenericInstallerWords();
     plan_testLegionaryPlacementGroup();
     plan_testInstallerOwnPartIsNotAMod();
+    plan_testGroupsIdentifiedByTheModlistAndByCombination();
     wizardui_testCorpusCapture();
 
     // The real F4SE group from Necessity - Nexus Essentials Merged, on the
