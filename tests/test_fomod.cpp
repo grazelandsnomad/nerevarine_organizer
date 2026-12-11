@@ -5905,6 +5905,152 @@ static void conditions_testPlan()
           u[2][0].options[0].text.contains("not installed"), u[2][0].options[0].text);
 }
 
+// SWIFT SE's "Parches de Mods": six patches, each declaring the master it is
+// for, and none of the six masters installed. Only one of them said so - the
+// one whose description happened to carry a Nexus link, which is all Pass E
+// can see - so five identical cases read as "these are fine". The installer
+// had stated the dependency for every one of them and Pass I had already
+// worked it out; it was writing it into a tooltip nobody opens.
+//
+// Shape and filenames verbatim from the real ModuleConfig.xml: a SelectAny
+// group whose options each carry one Or pattern, "file Active or file
+// Inactive -> Recommended", over a default of Optional.
+static void conditions_testPatchesForMissingMasters()
+{
+    std::cout << "\n[planSelections: every patch says which master it lacks]\n";
+
+    struct Patch { const char *name; const char *file; };
+    static const QList<Patch> kPatches = {
+        {"Beyond Reach",           "arnima.esm"},
+        {"Bruma",                  "BSHeartland.esm"},
+        {"Falskaar",               "Falskaar.esm"},
+        {"Gray Cowl of Nocturnal", "Gray Fox Cowl.esm"},
+        {"Moonpath to Elswyr",     "moonpath.esp"},
+        {"Wyrmstooth",             "Wyrmstooth.esp"},
+    };
+    auto patchGroup = [] {
+        QList<FomodPlugin> plugins;
+        for (const Patch &p : kPatches) {
+            const FomodCondition present =
+                cond_any({cond_file(p.file, "Active"), cond_file(p.file, "Inactive")});
+            plugins << cond_plugin(QString::fromUtf8(p.name), QStringLiteral("Optional"),
+                                   {{present, QStringLiteral("Recommended")}});
+        }
+        FomodStep s;
+        s.name   = QStringLiteral("AddOn");
+        s.groups = { cond_group("Parches de Mods", "SelectAny", plugins) };
+        return QList<FomodStep>{s};
+    };
+
+    {   // None of the masters installed: all six say which file they want.
+        fomod::PlanContext ctx;
+        ctx.gameId    = "skyrimanniversaryedition";
+        ctx.fileState = cond_have({});
+        const fomod::Plan p = fomod::planSelections(patchGroup(), ctx);
+
+        int flagged = 0, named = 0;
+        for (int i = 0; i < kPatches.size(); ++i) {
+            const QString &t = p[0][0].options[i].text;
+            if (t.contains(QStringLiteral("⚠"))) ++flagged;
+            if (t.contains(QString::fromUtf8(kPatches[i].file))) ++named;
+        }
+        check("all six are flagged, not one of six",
+              flagged == kPatches.size(), QString::number(flagged));
+        check("and each names its own master",
+              named == kPatches.size(), QString::number(named));
+        check("the wording is the one the other passes use",
+              p[0][0].options[0].text.endsWith(QStringLiteral("⚠️ needs arnima.esm")),
+              p[0][0].options[0].text);
+        check("the tooltip still says it in full",
+              p[0][0].options[1].toolTip.contains("BSHeartland.esm"),
+              p[0][0].options[1].toolTip);
+        bool anyTicked = false;
+        for (const fomod::OptionPlan &o : p[0][0].options) anyTicked = anyTicked || o.checked;
+        check("and nothing is ticked, as the installer intended", !anyTicked);
+    }
+
+    {   // Two of the masters present: those two are recommended and silent,
+        // the rest still say what they need. A warning that cannot go away
+        // is not a warning.
+        fomod::PlanContext ctx;
+        ctx.gameId    = "skyrimanniversaryedition";
+        ctx.fileState = cond_have({"Falskaar.esm", "Wyrmstooth.esp"});
+        const fomod::Plan p = fomod::planSelections(patchGroup(), ctx);
+
+        const fomod::OptionPlan &falskaar = p[0][0].options[2];
+        const fomod::OptionPlan &bruma    = p[0][0].options[1];
+        check("the one whose master is there is recommended",
+              falskaar.checked && falskaar.text.contains(QStringLiteral("✅")),
+              falskaar.text);
+        check("and says nothing about missing files",
+              !falskaar.text.contains(QStringLiteral("⚠")), falskaar.text);
+        check("while the others still do",
+              bruma.text.contains(QStringLiteral("needs BSHeartland.esm")), bruma.text);
+    }
+
+    {   // An exclusive group keeps the note it has always had, and gains no
+        // label badge - that path is untouched.
+        QList<FomodPlugin> plugins;
+        for (int i = 0; i < 2; ++i) {
+            const FomodCondition present = cond_any({cond_file(kPatches[i].file, "Active")});
+            plugins << cond_plugin(QString::fromUtf8(kPatches[i].name),
+                                   QStringLiteral("Optional"),
+                                   {{present, QStringLiteral("Recommended")}});
+        }
+        FomodStep s;
+        s.name   = QStringLiteral("AddOn");
+        s.groups = { cond_group("Parches de Mods", "SelectAtMostOne", plugins) };
+        fomod::PlanContext ctx;
+        ctx.gameId    = "skyrimanniversaryedition";
+        ctx.fileState = cond_have({});
+        const fomod::Plan p = fomod::planSelections({s}, ctx);
+        check("an exclusive group still answers in a note",
+              p[0][0].options[0].notes.join(' ').contains("Needs arnima.esm"),
+              p[0][0].options[0].notes.join(" | "));
+        check("and puts no badge on the label",
+              !p[0][0].options[0].text.contains(QStringLiteral("⚠")),
+              p[0][0].options[0].text);
+    }
+
+    {   // Moonpath's real shape: a dependency AND a Nexus link in the prose,
+        // so Pass E has already warned by the time this pass runs. One
+        // warning, not two stacked on one label.
+        const FomodCondition present =
+            cond_any({cond_file("moonpath.esp", "Active"),
+                      cond_file("moonpath.esp", "Inactive")});
+        FomodPlugin moon = cond_plugin(QStringLiteral("Moonpath to Elswyr"),
+                                       QStringLiteral("Optional"),
+                                       {{present, QStringLiteral("Recommended")}});
+        moon.description = QStringLiteral(
+            "Este parche puede que no se selecione, necesita del moonpath.esp "
+            "que es del mod \"https://www.nexusmods.com/skyrimspecialedition/"
+            "mods/4341\" - \"Moonpath to Elsweyr SSE\".");
+        FomodStep s;
+        s.name   = QStringLiteral("AddOn");
+        s.groups = { cond_group("Parches de Mods", "SelectAny", {moon}) };
+        fomod::PlanContext ctx;
+        ctx.gameId    = "skyrimanniversaryedition";
+        ctx.fileState = cond_have({});
+        const QString t = fomod::planSelections({s}, ctx)[0][0].options[0].text;
+        check("a cited mod is warned about exactly once",
+              t.count(QStringLiteral("⚠")) == 1, t);
+    }
+
+    {   // The silence contract: an option that declares no dependency is
+        // still not judged. Nothing here may start guessing from a name.
+        const QList<FomodStep> plain = wizardui_oneGroup(wizardui_mkGroup("SelectAny", {
+            wizardui_mkPlugin("Normal Maps"), wizardui_mkPlugin("Parallax")}));
+        fomod::PlanContext ctx;
+        ctx.gameId    = "skyrimanniversaryedition";
+        ctx.fileState = cond_have({});
+        const fomod::Plan p = fomod::planSelections(plain, ctx);
+        check("an option that declares nothing is left alone",
+              !p[0][0].options[0].text.contains(QStringLiteral("⚠"))
+                  && !p[0][0].options[1].text.contains(QStringLiteral("⚠")),
+              p[0][0].options[0].text + " | " + p[0][0].options[1].text);
+    }
+}
+
 // An installer with plain types picks a version for a mod that is not there,
 // and offers no way out of its own: the wizard's "None" is one.
 static void conditions_testNoneFallback()
@@ -6032,6 +6178,7 @@ static void run_fomod_conditions()
     conditions_testResolveType();
     conditions_testFacts();
     conditions_testPlan();
+    conditions_testPatchesForMissingMasters();
     conditions_testNoneFallback();
     conditions_testInstall();
 }

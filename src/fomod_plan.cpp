@@ -1313,6 +1313,21 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                         if (gp.exclusive) {
                             o.notes << QStringLiteral("Needs %1 - not installed.").arg(files);
                         } else {
+                            // On the label, not only in the tooltip. SWIFT's
+                            // "Parches de Mods" offers six patches, each
+                            // declaring the master it is for, and none of the
+                            // six masters was installed - yet only the one
+                            // option whose description happened to carry a
+                            // Nexus link said so, because that is all Pass E
+                            // can see. Five identical cases in the same group
+                            // read as "these are fine". The installer stated
+                            // the dependency for every one of them; this is
+                            // the pass that already knows it, so it says it.
+                            //
+                            // Same wording as passes F and H, which have said
+                            // "needs X" on a label for a while.
+                            if (!o.text.contains(QStringLiteral("⚠")))
+                                o.text += QStringLiteral(" ⚠️ needs %1").arg(files);
                             o.toolTip = (o.toolTip.isEmpty()
                                              ? QString()
                                              : o.toolTip + QStringLiteral("\n\n"))
