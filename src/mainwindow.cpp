@@ -4173,6 +4173,12 @@ void MainWindow::onTranslationsScanned(
 
 void MainWindow::refreshNameTranslationPairs()
 {
+    // applyTranslationToolsVisibility() calls this, and it runs while the
+    // menus are built - two hundred lines before the mod list widget exists.
+    // Nothing is lost by returning: loadModList calls this again once there
+    // is a list to mark.
+    if (!m_modList) return;
+
     m_namePairs.clear();
 
     // View > Translation tools is the one switch that turns the whole family
@@ -4207,6 +4213,10 @@ void MainWindow::refreshNameTranslationPairs()
 
 void MainWindow::applyTranslationPairs()
 {
+    // Same reason as refreshNameTranslationPairs: reachable from the menu
+    // setup, which runs before the list widget is built.
+    if (!m_modList) return;
+
     // Path -> the name the user sees, so the caption can name the partner the
     // way the list does rather than by folder.
     QHash<QString, QString> nameByPath;
