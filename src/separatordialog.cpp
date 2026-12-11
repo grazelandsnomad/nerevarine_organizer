@@ -13,6 +13,7 @@
 #include <QColorDialog>
 #include <QAction>
 #include <QMenu>
+#include <QtGlobal>          // qEnvironmentVariableIsEmpty, not pulled in by the widgets
 
 struct Preset { QString emoji, key; QColor bg, fg; };
 static const QList<Preset> PRESETS = {
@@ -177,12 +178,23 @@ void SeparatorDialog::populatePresets()
         return QSet<QString>(stored.begin(), stored.end());
     }();
 
+    // No emoji in the AppImage. It ships Qt 6.4, which has no emoji handling
+    // and walks at most 255 fallback families, so on a host with hundreds of
+    // fonts the bundled emoji font is never reached and 36 of these 40 glyphs
+    // draw as an empty box - see the note in main.cpp. A box in front of every
+    // category is worse than no glyph at all, and the label is what gets
+    // copied into the separator's name, so the box would be saved into the
+    // mod list too.
+    //
+    // The plain build renders them, so it keeps them.
+    const bool noGlyphs = !qEnvironmentVariableIsEmpty("APPIMAGE");
+
     m_presetList->clear();
     QFont bold = m_presetList->font();
     bold.setBold(true);
     for (const auto &p : PRESETS) {
         if (hidden.contains(p.key)) continue;
-        QString label = p.emoji + "  " + T(p.key);
+        QString label = noGlyphs ? T(p.key) : p.emoji + "  " + T(p.key);
         auto *item = new QListWidgetItem(label);
         item->setData(Qt::UserRole,     label);
         item->setData(Qt::UserRole + 1, p.key);
