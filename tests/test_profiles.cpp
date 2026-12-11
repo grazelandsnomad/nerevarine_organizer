@@ -773,7 +773,12 @@ static game_detect::Roots mp_fakeSteam(const QString &root, const QString &appId
         acf.close();
     }
     if (!exe.isEmpty()) {
-        QFile f(common + "/" + installDir + "/" + exe);
+        // The exe is not always at the install's top level - Gothic II keeps
+        // its under system/, as several other games do - so its folder has to
+        // exist before the file can be written into it.
+        const QString path = common + "/" + installDir + "/" + exe;
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile f(path);
         if (f.open(QIODevice::WriteOnly)) { f.write("MZ"); f.close(); }
     }
     game_detect::Roots r;
@@ -840,6 +845,59 @@ static void mp_testGameDetectPrefersRecordedPath()
 
 // The whole point of the feature: one Skyrim install must not make both
 // Skyrim entries claim to be installed.
+// OpenGothic records the engine as its "exe" and Gothic II as its data dir.
+// The engine is built from source and kept wherever it was built, so it
+// outlives the game: a profile here still had a 277 MB Gothic2Notr in an
+// OpenGothic build folder long after the game was deleted, and that alone
+// made Gothic II read as installed.
+static void mp_testGameDetectEngineIsNotTheGothicGame()
+{
+    std::cout << "\n[game_detect: OpenGothic's engine is not the game]\n";
+    mp_clearHarness();
+    QTemporaryDir engineDir, gameDir, lib;
+
+    const GameAdapter *g2 = GameAdapterRegistry::find("gothic2");
+    check("the adapter exists and is OpenGothic", g2 && g2->isOpenGothic());
+    if (!g2) return;
+
+    // The engine binary, present and irrelevant.
+    const QString engine = engineDir.path() + "/Gothic2Notr";
+    { QFile f(engine); if (f.open(QIODevice::WriteOnly)) { f.write("ELF"); f.close(); } }
+    Settings::setGameExePath("gothic2", engine);
+
+    const game_detect::Roots empty;
+    {
+        const game_detect::Result r = game_detect::probe(g2, empty);
+        check("the engine alone does not make the game installed",
+              r.presence == game_detect::Presence::Missing, r.exePath);
+        check("and Missing is what the menu demotes", !r.detected());
+    }
+    {   // The game root recorded and present: that is the game.
+        const QString root = gameDir.path() + "/Gothic 2 Gold";
+        QDir().mkpath(root);
+        Settings::setDataDir("gothic2", root);
+        const game_detect::Result r = game_detect::probe(g2, empty);
+        check("the recorded game root is what answers",
+              r.presence == game_detect::Presence::Installed, r.exePath);
+
+        // The game deleted, the engine left behind - the reported case.
+        QDir(root).removeRecursively();
+        const game_detect::Result gone = game_detect::probe(g2, empty);
+        check("deleting the game uninstalls it, engine or no engine",
+              gone.presence == game_detect::Presence::Missing, gone.exePath);
+    }
+    {   // A real Steam copy is still found with nothing recorded at all.
+        Settings::setGameExePath("gothic2", QString());
+        Settings::setDataDir("gothic2", QString());
+        const game_detect::Roots roots =
+            mp_fakeSteam(lib.path(), "39510", "Gothic II", "system/Gothic2.exe");
+        const game_detect::Result r = game_detect::probe(g2, roots);
+        check("a Steam install is still found",
+              r.presence == game_detect::Presence::Installed
+                  && r.exePath.endsWith("/Gothic II/system/Gothic2.exe"), r.exePath);
+    }
+}
+
 static void mp_testGameDetectSplitsSkyrimEditions()
 {
     std::cout << "\n[game_detect: one Skyrim install, one Skyrim entry]\n";
@@ -1030,6 +1088,7 @@ static void run_modlist_profiles()
     mp_testRenameCarriesTranslationLanguage();
     mp_testGameDetectFindsSteamInstall();
     mp_testGameDetectPrefersRecordedPath();
+    mp_testGameDetectEngineIsNotTheGothicGame();
     mp_testGameDetectSplitsSkyrimEditions();
     mp_testGameDetectCacheRoundTrip();
     mp_testReorderAndRemoveGames();

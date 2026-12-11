@@ -101,6 +101,52 @@ void testTheProfileThatReportedThis()
               && !hidden.contains(QStringLiteral("masseffectandromeda")));
 }
 
+// An install that is there and is not this game. Skyrim SE and AE are one
+// Steam app, one folder and one SkyrimSE.exe; at 1.7.104 that install is
+// AE's, and detection says so with editionMatches=false while presence stays
+// Installed. Asking "installed?" keeps SE in the menu; asking "is this game
+// here?" does not.
+void testAnInstallThatIsNotThisGame()
+{
+    std::cout << "\n[game_visibility: present on disk, still not this game]\n";
+    Fixture f = realProfile();
+    f.added << game("skyrimspecialedition");
+    Result se;
+    se.presence       = Presence::Installed;
+    se.editionMatches = false;      // the install found is AE's
+    se.hasMods        = false;
+    f.detected.insert(QStringLiteral("skyrimspecialedition"), se);
+
+    const QSet<QString> hidden =
+        game_visibility::hiddenIds(f.added, f.detected, kCurrent);
+    check("the sibling edition's install does not keep it",
+          hidden.contains(QStringLiteral("skyrimspecialedition")));
+    check("and the edition that IS installed stays", !hidden.contains(kCurrent));
+
+    // Same shape, the other axis: a game played through a separate engine
+    // the machine does not have.
+    Fixture g = realProfile();
+    g.added << game("falloutnewvegasnvrs");
+    Result noEngine;
+    noEngine.presence       = Presence::Installed;
+    noEngine.runtimePresent = false;
+    g.detected.insert(QStringLiteral("falloutnewvegasnvrs"), noEngine);
+    check("a game whose engine is missing is not here either",
+          game_visibility::hiddenIds(g.added, g.detected, kCurrent)
+              .contains(QStringLiteral("falloutnewvegasnvrs")));
+
+    // A wrong-edition hit is not proof the sweep worked, so it cannot be the
+    // one "installed" game that licenses hiding everything else.
+    QList<GameProfile>     only = { game("skyrimspecialedition"), game("arcania"),
+                                    game("mortalshell") };
+    QHash<QString, Result> det;
+    det.insert(QStringLiteral("skyrimspecialedition"), se);
+    det.insert(QStringLiteral("arcania"),     seen(Presence::Missing));
+    det.insert(QStringLiteral("mortalshell"), seen(Presence::Missing));
+    check("a sweep whose only hit is the wrong edition hides nothing",
+          game_visibility::hiddenIds(only, det, QString()).isEmpty());
+}
+
 void testWhatMustNeverBeHidden()
 {
     std::cout << "\n[game_visibility: what no answer may hide]\n";
@@ -142,6 +188,7 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
 
     testTheProfileThatReportedThis();
+    testAnInstallThatIsNotThisGame();
     testWhatMustNeverBeHidden();
 
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";

@@ -21,7 +21,11 @@
 //   * Unknown is not Missing. Presence::Unknown is 0 and is what any absent
 //     or older cache entry reads back as, so "nobody has looked" must never
 //     read as "not installed" - the same default trap that once emptied a
-//     load order (see game_detect.h).
+//     load order (see game_detect.h). Result::detected() is the test, and it
+//     is true for Unknown by design; it is also what tells an install apart
+//     from THIS game's install, which "installed" alone cannot: Skyrim SE
+//     and AE share one app, one folder and one exe, so an SE profile on a
+//     1.7 install is present on disk and still not that game.
 //   * A game with mods in its folder stays, whatever the sweep says. The
 //     install may have moved or gone while the user's work has not, and
 //     game_detect records exactly this as Result::hasMods.

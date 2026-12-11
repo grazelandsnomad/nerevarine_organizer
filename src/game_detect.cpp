@@ -208,7 +208,30 @@ Result probe(const GameAdapter *a, const Roots &roots)
 
     out.hasMods = profileHasMods(a->id());
 
-    QString exe = recordedExe(a);
+    // An OpenGothic profile records TWO paths, and only one of them is the
+    // game: the "exe" is the engine, which the user builds from source and
+    // keeps wherever they built it, and the data dir is Gothic II itself.
+    // The engine outlives the game and says nothing about it - a profile
+    // here had a 277 MB Gothic2Notr sitting in an OpenGothic build folder
+    // long after /mnt/.../Gothic 2 Gold was deleted, and the game read as
+    // installed on the strength of it. So the recorded exe does not answer
+    // for these, the recorded game root does, and when neither is there the
+    // store search below still runs: Gothic II has a Steam app and three GOG
+    // layouts, and a real copy is found exactly as before.
+    //
+    // The mirror of Result::runtimePresent, which tracks the same split for
+    // nv-rs with the two the other way round.
+    //
+    // exePath then names the game root rather than a program, which is what
+    // recordedExe already returns for OpenMW and the Unreal titles (there is
+    // no exe to name), and nothing outside the Skyrim version read uses it.
+    QString exe;
+    if (a->isOpenGothic()) {
+        const QString root = Settings::dataDir(a->id());
+        if (!root.isEmpty() && QFileInfo::exists(root)) exe = root;
+    } else {
+        exe = recordedExe(a);
+    }
     if (exe.isEmpty()) exe = steamExe(a, roots);
     if (exe.isEmpty()) exe = gogExe(a, roots);
     // Lutris keeps its own ymls and is cheap next to the GOG grid, but it is
