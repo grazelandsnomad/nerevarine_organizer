@@ -77,6 +77,17 @@ static const QList<Preset> PRESETS = {
     // puts it 122 from the nearest neighbour and still reads as overcast.
     // 7.38:1.
     {"🌧", "sep_preset_weather",      QColor("#AEB9C6"), QColor("#1B2A36")},
+    // Temples: weathered stone violet under pale candlelight. The dark end of
+    // the table is crowded, so this was picked for distance rather than for
+    // the obvious stone grey - 55 from Cities, its nearest neighbour, where
+    // an indigo or a copper green both landed inside 40. 7.61:1.
+    {"🏛", "sep_preset_temples",      QColor("#4A3F6B"), QColor("#EFE6CC")},
+    // Religion: gilded, dark on a gold ground. Temples above is the building,
+    // this is the worship - so they sit apart deliberately rather than as two
+    // shades of one colour. Gold as a BACKGROUND is unused, which is why it
+    // clears its nearest neighbour (NPCs) by 67 where a crimson or a bronze
+    // came within 31 of Collectibles and Interiors. 6.63:1.
+    {"🙏", "sep_preset_religion",     QColor("#C8A24A"), QColor("#2E1F06")},
 };
 
 SeparatorDialog::SeparatorDialog(QWidget *parent)
