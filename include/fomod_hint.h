@@ -220,12 +220,27 @@ struct FrameworkChoice {
     // long form: the whole reason a visible note exists is that the short
     // one is not obvious to everyone.
     QStringList fullNames;
+    // Index-parallel again: the SHORT name that resolved - the "PRP" in "PRP
+    // v81 Previs", the "USSEP" in "I have USSEP". Empty where nothing
+    // resolved, or where the short and long names are the same thing.
+    //
+    // It exists because the note reads "<short> = <long>", and that left-hand
+    // side used to be the label's first word. For an option written in the
+    // first person - "I have USSEP" - the first word is "I", so the note read
+    // "I = Unofficial Skyrim Special Edition Patch". The acronym the lookup
+    // actually matched on is the only honest thing to print there.
+    QStringList shortNames;
     // True when at least one named framework is installed, so the group can
     // actually do something.
     bool anyInstalled = false;
     // Set when more than one was installed and the preference order broke the
     // tie, so the UI can say that is what happened.
     bool brokeTie = false;
+    // Set when `index` points at an option that NEGATES a mod - "I DON'T have
+    // USSEP" - and was chosen because that mod really is absent. Carries the
+    // mod's full name, so the note can say which one it is. Empty otherwise,
+    // including when a negated option was simply left alone.
+    QString absentName;
 };
 
 // Decide an exclusive group whose options name alternative frameworks.
@@ -350,6 +365,24 @@ LanguageTag classifyLanguageOption(const QString &optionName);
 // The framework an option name declares itself to be WITHOUT - "(No BOS)",
 // "No-BOS", "Non-BOS", "without BOS" - resolved to its full name, or "".
 QString negatedModIn(const QString &optionName);
+
+// Does `label` say the user does NOT have the mod it mentions as `token`?
+//
+// negatedModIn answers a narrower question and must keep answering it: it
+// resolves through mod_aliases::frameworkForToken, whose whole world is BOS,
+// CDF and SkyPatcher, because Pass H's variant pairing depends on exactly
+// that. So it cannot speak for a mod like USSEP, and its vocabulary is only
+// no / non / without.
+//
+// This one takes the mod as given - the caller has already resolved it - and
+// asks only whether the words in front of it deny it. That is what lets
+// "I DON'T have USSEP" stop being read as "USSEP is installed, use it", which
+// is what it was read as, in the same green tick its positive sibling wore.
+//
+// Only the three words before the mention are considered, and a mention at
+// the very start of the label is never negated - otherwise a mod genuinely
+// called "No Grass In Objects" would deny itself.
+bool mentionIsNegated(const QString &label, const QString &token);
 
 struct FrameworkVariantChoice {
     int     positiveIdx = -1;     // the variant that uses the framework

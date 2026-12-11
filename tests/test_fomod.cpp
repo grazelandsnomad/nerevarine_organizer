@@ -1871,6 +1871,84 @@ static void run_fomod_framework_variant()
           mod_aliases::frameworkForToken(QStringLiteral("Clutter")).isEmpty());
 }
 
+// -- An option that denies the mod it names --------------------------------
+//
+// Pandorable's NPCs asks "I have USSEP" / "I DON'T have USSEP", and both wore
+// the green tick reading "Installed in your mod list, so this option will use
+// it". negatedModIn could not catch it twice over: "DON'T" is not in its
+// vocabulary, and it resolves only frameworks, which USSEP is not.
+static void run_fomod_denied_mention()
+{
+    std::cout << "=== fomod_hint (an option that denies its own mention) ===\n";
+    const auto neg = &fomod::mentionIsNegated;
+
+    std::cout << "\n[the words in front of the mention]\n";
+    check("DON'T have", neg(QStringLiteral("I DON'T have USSEP"),
+                           QStringLiteral("USSEP")));
+    check("don't have, lower case", neg(QStringLiteral("i don't have ussep"),
+                                        QStringLiteral("USSEP")));
+    check("do not have", neg(QStringLiteral("I do not have USSEP"),
+                             QStringLiteral("USSEP")));
+    check("the positive sibling is not negated",
+          !neg(QStringLiteral("I have USSEP"), QStringLiteral("USSEP")));
+    check("bracketed No, the shape negatedModIn already knew",
+          neg(QStringLiteral("Vehicle Overhaul Continued (No BOS) [v1.2.2]"),
+              QStringLiteral("BOS")));
+    check("hyphenated Non-", neg(QStringLiteral("Foo Non-BOS Edition"),
+                                 QStringLiteral("BOS")));
+    check("without", neg(QStringLiteral("Foo without SkyUI"), QStringLiteral("SkyUI")));
+    check("and in the installer's own language",
+          neg(QStringLiteral("Parche sin USSEP"), QStringLiteral("USSEP")));
+
+    std::cout << "\n[what must NOT read as a denial]\n";
+    // A mod whose own name opens with the negation word. Nothing precedes the
+    // mention, so there is nothing to deny it.
+    check("a mod called No Grass In Objects does not deny itself",
+          !neg(QStringLiteral("No Grass In Objects"),
+               QStringLiteral("No Grass In Objects")));
+    check("nor when something is said about it",
+          !neg(QStringLiteral("Patch for No Grass In Objects"),
+               QStringLiteral("No Grass In Objects")));
+    check("a denial far away from the mention does not reach it",
+          !neg(QStringLiteral("No ENB - compatibility patch for USSEP"),
+               QStringLiteral("USSEP")));
+    check("a mention that is not there is not negated",
+          !neg(QStringLiteral("I DON'T have anything"), QStringLiteral("USSEP")));
+    check("whole words only",
+          !neg(QStringLiteral("No BOSS sorting"), QStringLiteral("BOS")));
+
+    std::cout << "\n[the group it was reported from]\n";
+    const QStringList pair{ QStringLiteral("I have USSEP"),
+                            QStringLiteral("I DON'T have USSEP") };
+    const QStringList haveIt{ QStringLiteral("Unofficial Skyrim Special Edition Patch (USSEP)") };
+    using St = fomod::FrameworkChoice::State;
+    {
+        const auto c = fomod::chooseFrameworkOption(pair, haveIt);
+        check("only the positive option is judged",
+              c.states.value(0) == St::Installed && c.states.value(1) == St::Unknown);
+        check("and it is the pick", c.index == 0, QString::number(c.index));
+        check("with no tie to break", !c.brokeTie);
+        check("the short name is the acronym, not the first word",
+              c.shortNames.value(0) == QStringLiteral("USSEP"), c.shortNames.value(0));
+        check("and the long name is spelled out",
+              c.fullNames.value(0)
+                  == QStringLiteral("Unofficial Skyrim Special Edition Patch"),
+              c.fullNames.value(0));
+        check("the three parallel lists stay in step",
+              c.states.size() == c.fullNames.size()
+                  && c.states.size() == c.shortNames.size());
+        check("nothing is called absent", c.absentName.isEmpty());
+    }
+    {   // The other half of the question, which nothing used to answer.
+        const auto c = fomod::chooseFrameworkOption(pair, { QStringLiteral("Lawless") });
+        check("without the mod, the denial is the pick",
+              c.index == 1, QString::number(c.index));
+        check("and it says which mod you lack",
+              c.absentName == QStringLiteral("Unofficial Skyrim Special Edition Patch"),
+              c.absentName);
+    }
+}
+
 // -- Which game build is installed -----------------------------------------
 //
 // Skyrim answers from the profile, because AE and SE are separate game ids.
@@ -4498,6 +4576,71 @@ static void plan_testAcronymOptionFindsTheSpelledOutMod()
     }
 }
 
+// Pandorable's NPCs - Males, step 6 of 6: the same acronym in both options of
+// an exclusive pair, one of them denying it. Both were ticked green and both
+// said "Installed in your mod list, so this option will use it", under a note
+// that began "I = " - the label's first word, which the acronym slice assumed
+// would be the acronym.
+static void plan_testHaveAndDontHavePair()
+{
+    auto mk = [](const QString &name) {
+        FomodPlugin p; p.name = name; p.type = QStringLiteral("Optional"); return p;
+    };
+    FomodGroup g;
+    g.name    = QStringLiteral("USSEP");
+    g.type    = QStringLiteral("SelectExactlyOne");
+    g.plugins = { mk(QStringLiteral("I have USSEP")),
+                  mk(QStringLiteral("I DON'T have USSEP")) };
+    FomodStep st;
+    st.name   = QStringLiteral("USSEP");
+    st.groups = { g };
+
+    {
+        std::cout << "\n[planSelections: I have / I DON'T have, on a list that has it]\n";
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {
+            QStringLiteral("Unofficial Skyrim Special Edition Patch (USSEP)"),
+            QStringLiteral("Lawless - A Bandit Overhaul"),
+        };
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        const fomod::OptionPlan &have   = p[0][0].options[0];
+        const fomod::OptionPlan &havent = p[0][0].options[1];
+
+        check("the positive option is ticked and marked",
+              have.checked && have.text.contains(QStringLiteral("✅")), have.text);
+        check("the note names the acronym, not the first word",
+              have.notes.join(' ').contains(
+                  QStringLiteral("USSEP = Unofficial Skyrim Special Edition Patch")),
+              have.notes.join(" | "));
+        check("and never \"I = \"",
+              !have.notes.join(' ').contains(QStringLiteral("I = ")),
+              have.notes.join(" | "));
+        check("the denial is not ticked", !havent.checked, havent.text);
+        check("carries no green tick",
+              !havent.text.contains(QStringLiteral("✅")), havent.text);
+        check("and does not claim the mod is installed",
+              !havent.notes.join(' ').contains(QStringLiteral("Installed in your mod list")),
+              havent.notes.join(" | "));
+    }
+    {
+        std::cout << "\n[planSelections: the same pair, on a list without it]\n";
+        fomod::PlanContext ctx;
+        ctx.installedModNames = { QStringLiteral("Lawless - A Bandit Overhaul") };
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        const fomod::OptionPlan &have   = p[0][0].options[0];
+        const fomod::OptionPlan &havent = p[0][0].options[1];
+
+        check("the denial is the one picked", havent.checked, havent.text);
+        check("and says which mod you lack",
+              havent.notes.join(' ').contains(
+                  QStringLiteral("Unofficial Skyrim Special Edition Patch is not in "
+                                 "your mod list")),
+              havent.notes.join(" | "));
+        check("the positive option warns instead",
+              !have.checked && have.text.contains(QStringLiteral("⚠")), have.text);
+    }
+}
+
 static void plan_testInstallerOwnPartIsNotAMod()
 {
     std::cout << "\n[planSelections: \"Core\" is not Core Impact Framework]\n";
@@ -4712,6 +4855,7 @@ static void run_fomod_wizard_ui()
     plan_testLegionaryPlacementGroup();
     plan_testInstallerOwnPartIsNotAMod();
     plan_testAcronymOptionFindsTheSpelledOutMod();
+    plan_testHaveAndDontHavePair();
     plan_testGroupsIdentifiedByTheModlistAndByCombination();
     wizardui_testCorpusCapture();
 
@@ -6290,6 +6434,7 @@ int main(int argc, char **argv)
     run_fomod_patch_targets();
     run_fomod_previs_baseline();
     run_fomod_framework_variant();
+    run_fomod_denied_mention();
     run_fomod_fallout4_runtime();
     run_game_runtime_probe();
     run_fomod_image_preview();

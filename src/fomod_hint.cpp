@@ -588,6 +588,13 @@ FrameworkChoice chooseFrameworkOption(const QStringList &optionNames,
     QList<int>  named;                 // options identified as mods
     QList<bool> negated(count, false); // never a part of a combination
     QList<bool> combination(count, false);
+    // Indexed by option, not appended to, so it cannot fall out of step with
+    // states/fullNames however many branches above it `continue`. Copied into
+    // out.shortNames once, at the end.
+    QStringList shorts(count);
+    // The mod a negated option denies, by full name, for the have/don't-have
+    // pair below.
+    QStringList deniedFull(count);
 
     // Each option on its own.
     for (int i = 0; i < count; ++i) {
@@ -634,12 +641,29 @@ FrameworkChoice chooseFrameworkOption(const QStringList &optionNames,
             lookup = mod_aliases::knownModIn(n);
 
         if (!lookup.isEmpty()) {
-            named << i;
             // The LONG form of what the lookup resolved: "PRP" answers to
             // "Previs Repair Pack", and the visible note wants that spelling.
             QString full = lookup;
             for (const QString &a : mod_aliases::aliasesFor(lookup))
                 if (a.size() > full.size()) full = a;
+
+            // ...unless the label DENIES it. knownModIn reads mentioned
+            // words, and "I DON'T have USSEP" mentions USSEP exactly as its
+            // positive sibling does - so both wore the tick and both said
+            // "installed in your mod list, so this option will use it". The
+            // guard above this catches "(No BOS)", but only for a framework
+            // and only for no/non/without; this catches the mod being denied
+            // in words, whatever the mod.
+            if (mentionIsNegated(n, lookup)) {
+                negated[i]    = true;
+                deniedFull[i] = full;
+                out.states    << St::Unknown;
+                out.fullNames << QString();
+                continue;
+            }
+
+            named << i;
+            shorts[i] = lookup;
             out.fullNames << full;
             const bool have =
                 !mod_match::installedUnderAnyName(lookup, installedModNames).isEmpty();
@@ -708,6 +732,30 @@ FrameworkChoice chooseFrameworkOption(const QStringList &optionNames,
 
     // No option we can identify: not our group.
     if (named.isEmpty()) { out.states.clear(); out.fullNames.clear(); return out; }
+    out.shortNames = shorts;
+
+    // A have / don't-have pair: one option naming a mod, one denying the same
+    // mod, and nothing else to choose between. The installer is asking a
+    // question the modlist can answer, exactly as a Yes/No group does - and
+    // unlike a Yes/No group it says which mod in the option itself. Picking
+    // the positive when the mod is there already falls out of the code below;
+    // this is the other half, which nothing answered before.
+    if (!out.anyInstalled && named.size() == 1) {
+        const int pos = named.first();
+        int deniedIdx = -1;
+        int deniedCount = 0;
+        for (int i = 0; i < count; ++i) {
+            if (!negated[i] || deniedFull[i].isEmpty()) continue;
+            ++deniedCount;
+            if (deniedFull[i].compare(out.fullNames[pos], Qt::CaseInsensitive) == 0)
+                deniedIdx = i;
+        }
+        if (deniedIdx >= 0 && deniedCount == 1 && out.states[pos] == St::Missing) {
+            out.index      = deniedIdx;
+            out.absentName = out.fullNames[pos];
+            return out;
+        }
+    }
 
     if (out.anyInstalled) {
         // Prefer an installed one. With several, the documented order breaks
@@ -1039,6 +1087,49 @@ QString negatedModIn(const QString &optionName)
         }
     }
     return {};
+}
+
+bool mentionIsNegated(const QString &label, const QString &token)
+{
+    if (label.isEmpty() || token.isEmpty()) return false;
+
+    // Where the mod is mentioned. Whole word, so "BOS" does not fire inside
+    // "BOSS", and the FIRST mention decides: a label that denies a mod and
+    // then names it again is still denying it.
+    const QRegularExpression at(
+        QStringLiteral("\\b") + QRegularExpression::escape(token) + QStringLiteral("\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto m = at.match(label);
+    if (!m.hasMatch() || m.capturedStart() == 0) return false;
+
+    // The three words in front of it, lower-cased, with the punctuation an
+    // author puts between them dropped - "(No BOS)" and "No-BOS" both leave
+    // "no" sitting right before the mention. The apostrophe stays, so
+    // "don't" survives as one word.
+    static const QRegularExpression kSplit(QStringLiteral("[^\\p{L}\\p{N}']+"));
+    QStringList before = label.left(m.capturedStart())
+                             .toLower()
+                             .split(kSplit, Qt::SkipEmptyParts);
+    while (before.size() > 3) before.removeFirst();
+    if (before.isEmpty()) return false;
+
+    static const QSet<QString> kDeny = {
+        QStringLiteral("no"),      QStringLiteral("non"),
+        QStringLiteral("without"), QStringLiteral("don't"),
+        QStringLiteral("dont"),    QStringLiteral("doesn't"),
+        QStringLiteral("doesnt"),  QStringLiteral("haven't"),
+        QStringLiteral("havent"),  QStringLiteral("hasn't"),
+        QStringLiteral("hasnt"),   QStringLiteral("not"),
+        QStringLiteral("lack"),    QStringLiteral("lacks"),
+        QStringLiteral("lacking"), QStringLiteral("missing"),
+        QStringLiteral("sin"),     // es
+        QStringLiteral("sans"),    // fr
+        QStringLiteral("ohne"),    // de
+        QStringLiteral("senza"),   // it
+    };
+    for (const QString &w : std::as_const(before))
+        if (kDeny.contains(w)) return true;
+    return false;
 }
 
 FrameworkVariantChoice

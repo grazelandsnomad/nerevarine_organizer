@@ -951,14 +951,22 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     // or when it is the modlist's longer spelling of the same
                     // name ("Alternate Start" found as "Alternate Start - Live
                     // Another Life"); "PRP = Previs Repair Pack" otherwise.
+                    //
+                    // The short side is the name the lookup actually matched
+                    // on, NOT the label's first word. It was the first word
+                    // until "I have USSEP" made the note read "I = Unofficial
+                    // Skyrim Special Edition Patch": that slice was written
+                    // for "PRP v81 Previs", where the acronym happens to lead
+                    // the label, and nothing said it had to.
+                    const QString shortName = choice.shortNames.value(pi);
                     const QString what =
                         full.isEmpty() ? QString()
                         : (names[pi].contains(full, Qt::CaseInsensitive)
                            || full.startsWith(names[pi].trimmed(), Qt::CaseInsensitive)
+                           || shortName.isEmpty()
+                           || shortName.compare(full, Qt::CaseInsensitive) == 0
                                ? full
-                               : QStringLiteral("%1 = %2")
-                                     .arg(names[pi].section(QLatin1Char(' '), 0, 0),
-                                          full))
+                               : QStringLiteral("%1 = %2").arg(shortName, full))
                           + (blurb.isEmpty() ? QString()
                                              : QStringLiteral(" \u2014 %1").arg(blurb));
 
@@ -1014,6 +1022,18 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     Option *pick = buttons[si][gi][choice.index];
                     if (pick && pick->isEnabled()) {
                         pick->setChecked(true);
+                        // The "I DON'T have X" half of a have/don't-have
+                        // pair, picked because X really is absent. It carries
+                        // no state of its own - a negated option is never
+                        // judged - so the badge is said here, where the pair
+                        // is known.
+                        if (!choice.absentName.isEmpty()) {
+                            pick->setText(pick->text() + QStringLiteral(" ✅"));
+                            addNoteUnder(pick,
+                                QStringLiteral("%1 is not in your mod list, so this "
+                                               "is the option that fits.")
+                                    .arg(choice.absentName));
+                        }
                         if (choice.brokeTie)
                             pick->setToolTip(pick->toolTip()
                                 + QStringLiteral("\n\nMore than one of these "
