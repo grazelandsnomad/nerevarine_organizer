@@ -29,6 +29,7 @@
 #include <QApplication>
 #include <QSet>
 #include <QStackedWidget>
+#include <QStringDecoder>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QScreen>
@@ -80,6 +81,46 @@ QStringList FomodWizard::scriptedFomodOptions(const QString &root)
         out << sub;
     }
     return out;
+}
+
+// A ModuleConfig.xml decoded by what its bytes ARE, never by what its
+// declaration says they are.
+//
+// Hidden Hideouts of Skyrim SE ships `<?xml version="1.0" encoding="UTF-16"?>`
+// over bytes that are plain ASCII. Handed raw bytes, QXmlStreamReader believes
+// the declaration, decodes ASCII as UTF-16 and stops on "Start tag expected" -
+// so a well-formed installer with three options read as malformed and the user
+// was offered a raw unpack of all three folders at once. (Python's parser
+// refuses the same file for the same reason, so this is the author's tool
+// being wrong, not Qt.)
+//
+// With text already decoded the reader ignores the declaration, which is the
+// whole trick. The BOM decides, then the shape of the bytes; a real UTF-16
+// file still reads correctly, which a blanket fromUtf8 would have broken.
+static QString decodedXml(const QByteArray &raw)
+{
+    auto utf16 = [&raw](QStringConverter::Encoding enc) {
+        QStringDecoder dec(enc);
+        return QString(dec.decode(raw));
+    };
+
+    if (raw.startsWith("\xEF\xBB\xBF")) return QString::fromUtf8(raw.mid(3));
+    if (raw.startsWith("\xFF\xFE"))     return utf16(QStringConverter::Utf16LE);
+    if (raw.startsWith("\xFE\xFF"))     return utf16(QStringConverter::Utf16BE);
+
+    // No BOM. This format is almost all ASCII, so a UTF-16 copy of it has a
+    // NUL in every other byte and a UTF-8 one has none at all - a far more
+    // reliable signal than the declaration.
+    const int probe = qMin<int>(raw.size(), 512);
+    int nuls = 0;
+    for (int i = 0; i < probe; ++i)
+        if (raw.at(i) == '\0') ++nuls;
+    if (nuls > probe / 4) {
+        // Which half the NULs fall on says which way round it is.
+        const bool bigEndian = !raw.isEmpty() && raw.at(0) == '\0';
+        return utf16(bigEndian ? QStringConverter::Utf16BE : QStringConverter::Utf16LE);
+    }
+    return QString::fromUtf8(raw);
 }
 
 QString FomodWizard::findModuleConfig(const QString &archiveRoot)
@@ -565,7 +606,9 @@ bool FomodWizard::parse()
     QFile file(configPath);
     if (!file.open(QIODevice::ReadOnly)) return false;
 
-    QXmlStreamReader xml(&file);
+    // Decoded first, deliberately - see decodedXml().
+    const QString   text = decodedXml(file.readAll());
+    QXmlStreamReader xml(text);
 
     auto nameIs = [&](const char *s) {
         return xml.name().compare(QLatin1String(s), Qt::CaseInsensitive) == 0;

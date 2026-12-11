@@ -2519,6 +2519,18 @@ static void run_fomod_hint()
 
 // Friend hook into buildUi() and the private button tree.
 struct FomodWizardTestHook {
+    // Parse a real ModuleConfig.xml off disk, which is the only way to reach
+    // the decoding step - build() below starts from steps already parsed.
+    static bool parseFile(const QString &archiveRoot, QList<FomodStep> *steps,
+                          QString *modName)
+    {
+        FomodWizard w(archiveRoot);
+        const bool ok = w.parse();
+        if (steps)   *steps   = w.m_steps;
+        if (modName) *modName = w.m_modName;
+        return ok;
+    }
+
     static FomodWizard *build(const QList<FomodStep> &steps,
                               const QString &prior = {},
                               const QStringList &installed = {},
@@ -5976,6 +5988,96 @@ static void run_fomod_conditions()
     conditions_testInstall();
 }
 
+// An installer whose XML declaration lies about its own encoding.
+//
+// Hidden Hideouts of Skyrim SE (Nexus 2625) declares UTF-16 over plain ASCII.
+// QXmlStreamReader believes a declaration when it is handed raw bytes, so it
+// decoded ASCII as UTF-16, stopped at "Start tag expected", and the user got
+// "ModuleConfig.xml may be malformed" and an offer to unpack all three option
+// folders at once - on an installer that is perfectly well formed.
+static void run_fomod_lying_encoding()
+{
+    std::cout << "=== fomod: an encoding declaration that is wrong ===\n";
+
+    // Verbatim shape of the real file: the false declaration, CRLF, tabs,
+    // CDATA descriptions.
+    const QByteArray body =
+        "<config xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\r\n"
+        "\t<moduleName>Hidden Hideouts of Skyrim - Merged NavMeshed</moduleName>\r\n"
+        "\t<installSteps order=\"Explicit\">\r\n"
+        "\t\t<installStep name=\"Hidden Hideouts\">\r\n"
+        "\t\t\t<optionalFileGroups order=\"Explicit\">\r\n"
+        "\t\t\t\t<group name=\"Hidden Hideouts\" type=\"SelectExactlyOne\">\r\n"
+        "\t\t\t\t\t<plugins order=\"Explicit\">\r\n"
+        "\t\t\t\t\t\t<plugin name=\"Standard\">\r\n"
+        "\t\t\t\t\t\t\t<description><![CDATA[All merged.]]></description>\r\n"
+        "\t\t\t\t\t\t\t<files><folder source=\"Standard\" destination=\"\"/></files>\r\n"
+        "\t\t\t\t\t\t\t<typeDescriptor><type name=\"Optional\"/></typeDescriptor>\r\n"
+        "\t\t\t\t\t\t</plugin>\r\n"
+        "\t\t\t\t\t\t<plugin name=\"No Map Markers\">\r\n"
+        "\t\t\t\t\t\t\t<description><![CDATA[No markers.]]></description>\r\n"
+        "\t\t\t\t\t\t\t<files><folder source=\"NoMarkers\" destination=\"\"/></files>\r\n"
+        "\t\t\t\t\t\t\t<typeDescriptor><type name=\"Optional\"/></typeDescriptor>\r\n"
+        "\t\t\t\t\t\t</plugin>\r\n"
+        "\t\t\t\t\t\t<plugin name=\"Deep Immersion\">\r\n"
+        "\t\t\t\t\t\t\t<description><![CDATA[Nothing marked.]]></description>\r\n"
+        "\t\t\t\t\t\t\t<files><folder source=\"Deep\" destination=\"\"/></files>\r\n"
+        "\t\t\t\t\t\t\t<typeDescriptor><type name=\"Optional\"/></typeDescriptor>\r\n"
+        "\t\t\t\t\t\t</plugin>\r\n"
+        "\t\t\t\t\t</plugins>\r\n"
+        "\t\t\t\t</group>\r\n"
+        "\t\t\t</optionalFileGroups>\r\n"
+        "\t\t</installStep>\r\n"
+        "\t</installSteps>\r\n"
+        "</config>\r\n";
+
+    auto parseWith = [&](const QByteArray &raw, QList<FomodStep> *steps,
+                         QString *name) {
+        QTemporaryDir dir;
+        if (!dir.isValid()) return false;
+        QDir().mkpath(dir.path() + "/fomod");
+        QFile f(dir.path() + "/fomod/ModuleConfig.xml");
+        if (!f.open(QIODevice::WriteOnly)) return false;
+        f.write(raw);
+        f.close();
+        return FomodWizardTestHook::parseFile(dir.path(), steps, name);
+    };
+
+    {   // The reported file: says UTF-16, is ASCII.
+        QList<FomodStep> steps;
+        QString          name;
+        const bool ok = parseWith("<?xml version=\"1.0\" encoding=\"UTF-16\" ?>\r\n" + body,
+                                  &steps, &name);
+        check("an ASCII file claiming UTF-16 still parses", ok);
+        check("and all three options survive",
+              steps.size() == 1 && steps[0].groups.size() == 1
+                  && steps[0].groups[0].plugins.size() == 3,
+              QString::number(steps.isEmpty() ? 0 : steps[0].groups.value(0).plugins.size()));
+        check("with the mod's own name",
+              name == QStringLiteral("Hidden Hideouts of Skyrim - Merged NavMeshed"), name);
+    }
+    {   // The ordinary case must not regress.
+        QList<FomodStep> steps;
+        const bool ok = parseWith("<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\r\n" + body,
+                                  &steps, nullptr);
+        check("a plain UTF-8 installer is unaffected",
+              ok && steps.size() == 1 && steps[0].groups.value(0).plugins.size() == 3);
+    }
+    {   // And a file that really IS UTF-16 must still be read: a blanket
+        // fromUtf8 would have "fixed" the bug by breaking these.
+        const QString   whole = QString::fromUtf8(
+            "<?xml version=\"1.0\" encoding=\"UTF-16\" ?>\r\n" + body);
+        QStringEncoder  enc(QStringConverter::Utf16LE);
+        QByteArray      utf16 = QByteArray("\xFF\xFE", 2) + QByteArray(enc.encode(whole));
+        QList<FomodStep> steps;
+        QString          name;
+        check("a genuine UTF-16 installer still parses",
+              parseWith(utf16, &steps, &name)
+                  && steps.size() == 1
+                  && steps[0].groups.value(0).plugins.size() == 3, name);
+    }
+}
+
 int main(int argc, char **argv)
 {
     // Wizard section needs Widgets; run headless via offscreen QPA.
@@ -6007,6 +6109,7 @@ int main(int argc, char **argv)
     run_fomod_wizard_ui();
     run_fomod_wizard_engine();
     run_fomod_conditions();
+    run_fomod_lying_encoding();
     run_bain_wizard_ui();
 
     std::cout << s_passed << " passed, " << s_failed << " failed\n";
