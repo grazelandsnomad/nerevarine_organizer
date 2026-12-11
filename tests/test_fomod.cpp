@@ -37,6 +37,7 @@
 #include <QRadioButton>
 #include <QSet>
 #include <QString>
+#include <QStringConverter>   // QStringEncoder: not pulled in transitively on GCC 14
 #include <QTemporaryDir>
 #include <QWidget>
 #include <QXmlStreamReader>
