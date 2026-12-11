@@ -65,6 +65,12 @@ static const QList<Preset> PRESETS = {
     // distinguishable at a glance. 6.03:1, well clear of the 3:1 bar
     // separator_theme.h enforces.
     {"🩸", "sep_preset_blood_gore",   QColor("#2B0A0A"), QColor("#FF5C5C")},
+    // Collectibles: gold on deep wine-plum. The dark-plus-gold shape was
+    // already taken twice - Utility (#2C2F3A slate) and Magic only (#3D2952
+    // violet) - so this goes wine rather than blue-violet and sits at least 51
+    // (sum of the channel differences) from every other dark preset. 8.89:1,
+    // well clear of the 3:1 bar separator_theme.h enforces.
+    {"🏆", "sep_preset_collectibles", QColor("#4A1030"), QColor("#F2C14E")},
 };
 
 SeparatorDialog::SeparatorDialog(QWidget *parent)
