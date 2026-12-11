@@ -70,6 +70,66 @@ int hits(const QStringList &samples, const Markers &m)
     return n;
 }
 
+// A marker written in a script with no spaces between words - 日本語, 한국어,
+// ไทย - has no word boundary to anchor to, so it is matched as a substring.
+// A two or three character run in one of those scripts cannot turn up inside
+// a Latin mod name by accident, which is what \b was protecting against.
+bool scriptHasNoWordBreaks(const QString &w)
+{
+    for (const QChar c : w) {
+        switch (c.script()) {
+        case QChar::Script_Han:
+        case QChar::Script_Hiragana:
+        case QChar::Script_Katakana:
+        case QChar::Script_Hangul:
+        case QChar::Script_Thai:
+            return true;
+        default:
+            break;
+        }
+    }
+    return false;
+}
+
+// `foldedName` is already folded and lowercased, and so is every marker, so
+// no case option is needed here.
+bool wordIn(const QString &foldedName, const QString &word)
+{
+    if (word.isEmpty()) return false;
+    if (scriptHasNoWordBreaks(word)) return foldedName.contains(word);
+
+    // UseUnicodePropertiesOption is not optional: without it \b is defined on
+    // ASCII word characters alone, so "русский" and "ελληνικα" would never
+    // match their own boundaries. term_protect.cpp:329-330 learned this first.
+    const QRegularExpression re(
+        QStringLiteral("\\b") + QRegularExpression::escape(word) + QStringLiteral("\\b"),
+        QRegularExpression::UseUnicodePropertiesOption);
+    return re.match(foldedName).hasMatch();
+}
+
+// The ISO code, under the only shape that is a language claim rather than an
+// abbreviation of something else: bracketed, at the end. "Siege at Icemoth
+// (ES)", "Something [es]".
+//
+// A bare trailing code was tried and dropped. "Mod Name - DE" is Definitive
+// Edition in far more lists than it is German, "- TR" is Tamriel Rebuilt, and
+// not one of the 26 translated mods this was measured against writes its code
+// without brackets - so the rule bought nothing and cost a whole class of
+// false positive. Even bracketed, a code is weak: "(TR)" on a Turkish user's
+// list is the same trap, which is why this only ever lowers the bar for the
+// text test and why callers ask about one language, never all of them.
+bool isoClaimed(const QString &modName, const QString &token)
+{
+    const QString iso = target_language::isoCode(token);
+    if (iso.isEmpty()) return false;
+
+    const QRegularExpression bracketed(
+        QStringLiteral("[(\\[]\\s*") + QRegularExpression::escape(iso)
+            + QStringLiteral("\\s*[)\\]]\\s*$"),
+        QRegularExpression::CaseInsensitiveOption);
+    return bracketed.match(modName.trimmed()).hasMatch();
+}
+
 } // namespace
 
 bool textLooksLike(const QStringList &samples, const QString &token)
@@ -94,15 +154,18 @@ bool textLooksLike(const QStringList &samples, const QString &token)
 
 bool nameSuggestsLanguage(const QString &modName, const QString &token)
 {
-    const QString display = target_language::displayName(token);
-    if (display.isEmpty()) return false;
+    // English names no language - see the header, and nameWords() itself,
+    // which returns nothing for it on purpose.
+    const QStringList names = target_language::nameWords(token);
+    if (names.isEmpty()) return false;
 
-    // Whole word, so "Spanish" does not fire inside some longer word, and
-    // case-insensitive because mod names are typed by hand.
-    const QRegularExpression re(
-        QStringLiteral("\\b") + QRegularExpression::escape(display) + QStringLiteral("\\b"),
-        QRegularExpression::CaseInsensitiveOption);
-    return re.match(modName).hasMatch();
+    const QString folded = target_language::foldForMatch(modName);
+    if (folded.isEmpty()) return false;
+
+    for (const QString &w : names + target_language::translationWords(token))
+        if (wordIn(folded, w)) return true;
+
+    return isoClaimed(modName, token);
 }
 
 bool alreadyInLanguage(const QString &modName, const QStringList &samples,

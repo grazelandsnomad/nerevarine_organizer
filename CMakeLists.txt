@@ -154,6 +154,7 @@ set(CORE_SOURCES
     src/plugin_strings.cpp
     src/vanilla_text.cpp
     src/translation_coverage.cpp
+    src/translation_names.cpp
     src/scan_overlay.cpp
     src/variant_picker.cpp
     src/firstrunwizard.cpp
@@ -278,6 +279,7 @@ set(CORE_SOURCES
     include/plugin_text.h
     include/target_language.h
     include/language_guess.h
+    include/translation_names.h
     include/lore_overrides.h
     include/mod_package.h
     include/term_protect.h

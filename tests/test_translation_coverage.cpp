@@ -276,6 +276,19 @@ void testThePairNamesItsTranslation()
           verdictFor(translation_coverage::judge(
                          lonely, {}, {QStringLiteral("Solo")}, "spanish"), 0)
               .partnerModIdx == -1);
+
+    // The name half of the direction test used to read the English word
+    // "Spanish" and nothing else, so a mod labelled the way its own
+    // translator labelled it went undirected. Both of these are real names
+    // off the list that reported it.
+    for (const QString &named : {QStringLiteral("Padre Mateo - traduccion espanol"),
+                                 QStringLiteral("Padre Mateo (ES)")}) {
+        const QStringList endonym{QStringLiteral("Padre Mateo - A Quest Mod"), named};
+        const auto side = verdictFor(
+            translation_coverage::judge(entries, {}, endonym, "spanish"), 1);
+        check(qPrintable(QStringLiteral("'%1' reads as the translation").arg(named)),
+              side.readsAsTarget);
+    }
 }
 
 // -- The protections that must survive it ----------------------------------

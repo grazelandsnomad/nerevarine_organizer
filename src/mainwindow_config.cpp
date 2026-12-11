@@ -1859,6 +1859,13 @@ void MainWindow::loadModList(const QString &path,
     updateModCount();
     m_modListLoaded = true;
 
+    // Mark the translations in this list. Every way a different list arrives
+    // - startup, a profile switch, a game switch, a restored backup, an
+    // import - comes through here, and the pass opens no file, so it is done
+    // now rather than waiting for the first edit. Called directly and not
+    // through the timer: that is built after the first load.
+    refreshNameTranslationPairs();
+
     qCInfo(logging::lcModList).nospace()
         << "loadModList ms total=" << loadTotal.elapsed()
         << " rows=" << ms_rows

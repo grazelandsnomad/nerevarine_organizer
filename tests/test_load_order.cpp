@@ -2342,6 +2342,75 @@ static void testSilenceWhenUnsure()
               {"Iron Sword", "Bandit Chief", "Guard"}, "spanish"));
 }
 
+// An author writes the language IN that language, which is how two pairs on
+// the list this was reported from went unrecognised: reading the English
+// exonym alone saw "Olenveld Spanish" and missed "Siege at Icemoth (ES)" and
+// "SkyTEST ... - traduccion espanol".
+static void testTheNameInItsOwnLanguage()
+{
+    std::cout << "\n[a name that announces its language, in that language]\n";
+    const auto suggests = [](const char *name, const char *token) {
+        return language_guess::nameSuggestsLanguage(QString::fromUtf8(name), token);
+    };
+
+    check("the English exonym still counts", suggests("Olenveld Spanish", "spanish"));
+    check("the endonym counts",
+          suggests("SkyTEST - Realistic Animals and Predators SE - traduccion espanol",
+                   "spanish"));
+    check("accents fold both ways",
+          suggests("Olenveld Traducción", "spanish")
+              && suggests("Olenveld Español", "spanish")
+              && suggests("Olenveld Castellano", "spanish"));
+    check("a bracketed ISO code counts", suggests("Siege at Icemoth (ES)", "spanish"));
+    check("a script with no word breaks is matched whole",
+          suggests("Some Mod 日本語", "japanese") && suggests("Some Mod 한국어", "korean"));
+    check("and so is one that needs Unicode word boundaries",
+          suggests("Some Mod Русский", "russian"));
+    check("a plain name claims nothing", !suggests("Siege at Icemoth", "spanish"));
+}
+
+// Every one of these is a real abbreviation that is not a language, and the
+// reason the ISO rule is as narrow as it is.
+static void testTheIsoCodeTrap()
+{
+    std::cout << "\n[two letters that are not a language]\n";
+    const auto suggests = [](const char *name, const char *token) {
+        return language_guess::nameSuggestsLanguage(QString::fromUtf8(name), token);
+    };
+
+    check("a bare trailing code is never a claim",
+          !suggests("Mafia II DE", "german")       // Definitive Edition
+              && !suggests("Mod Name - ES", "spanish")
+              && !suggests("Something CS", "czech"));   // Construction Set
+    check("nor is one in the middle of a name",
+          !suggests("DE Vault Overhaul", "german"));
+    check("a lower-case code is just a word", !suggests("Lo que es", "spanish"));
+    check("a code only ever answers for its own language",
+          !suggests("Siege at Icemoth (ES)", "german"));
+
+    // The one case the brackets cannot save, kept here so it is a known
+    // limit rather than a surprise: on a Turkish list "(TR)" reads as Turkish
+    // though it is Tamriel Rebuilt. alreadyInLanguage still demands text.
+    check("a bracketed code is believed, which is why text is still required",
+          suggests("Patch for Purists (TR)", "turkish")
+              && !language_guess::alreadyInLanguage(
+                     "Patch for Purists (TR)",
+                     {"Iron Sword", "Bandit Chief", "Guard"}, "turkish"));
+}
+
+static void testEnglishNamesNoLanguage()
+{
+    std::cout << "\n[English is the default state, not a finding]\n";
+    check("a mod labelled English is not a translation of anything",
+          !language_guess::nameSuggestsLanguage("Bonemold Weapons - English", "english"));
+    check("nor does the word 'Translation' make one",
+          !language_guess::nameSuggestsLanguage("Olenveld - Spanish Translation",
+                                                "english"));
+    check("while the same name does answer for Spanish",
+          language_guess::nameSuggestsLanguage("Olenveld - Spanish Translation",
+                                               "spanish"));
+}
+
 } // namespace lg_test
 
 // ---- lore_overrides ----
@@ -3178,6 +3247,9 @@ static void run_text_and_language()
     lg_test::testEnglishIsNeverSilenced();
     lg_test::testMojibakedCyrillicIsNotSpanish();
     lg_test::testSilenceWhenUnsure();
+    lg_test::testTheNameInItsOwnLanguage();
+    lg_test::testTheIsoCodeTrap();
+    lg_test::testEnglishNamesNoLanguage();
     lo_test::testCanonicalNames();
     std::cout << "\n";
 }

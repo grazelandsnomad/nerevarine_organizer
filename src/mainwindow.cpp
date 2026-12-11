@@ -13,7 +13,9 @@
 #include "modroles.h"
 #include "root_routes.h"
 #include "translation_mod.h"
+#include "translation_names.h"
 #include "translation_progress.h"
+#include "target_language.h"
 #include "translator.h"
 #include "post_install.h"
 #include "placeholder_state.h"
@@ -554,6 +556,18 @@ MainWindow::MainWindow(QWidget *parent)
             this, &MainWindow::runTranslationScan);
     // First scan for a user who left the toggle on last session.
     scheduleTranslationScan();
+
+    // The free pass has nothing to debounce against - it opens no file - so
+    // its interval is zero and it exists only to coalesce: it is started from
+    // inside itemChanged, and saving a list touches every row.
+    m_namePairTimer = new QTimer(this);
+    m_namePairTimer->setSingleShot(true);
+    m_namePairTimer->setInterval(0);
+    connect(m_namePairTimer, &QTimer::timeout,
+            this, &MainWindow::refreshNameTranslationPairs);
+    // No first pass needed here: loadModList ran above and marked the list
+    // itself, and the one path where it returns early leaves the previous
+    // list - already marked - standing.
     // And tell a Bethesda profile straight away if its list has never reached
     // the game - that is true from the moment the window opens, not only once
     // something is edited.
@@ -3897,6 +3911,9 @@ void MainWindow::scheduleConflictScan()
     // the two from drifting apart when a new mutation site is added. It
     // no-ops while the toggle is off, and runs on a longer debounce.
     scheduleTranslationScan();
+    // The name-based pairing rides the same edge for the same reason, minus
+    // the toggle: it costs nothing, so it is always wanted.
+    if (m_namePairTimer) m_namePairTimer->start();
     // It has to track exactly the same edges - enabling a mod is what
     // creates something to deploy - but not at the same rate: a save calls
     // setData on every row, each of which lands here through itemChanged.
@@ -4053,7 +4070,8 @@ void MainWindow::onTranslationsScanned(
         if (m_translationOverlay) m_translationOverlay->finish();
         return;
     }
-    applyTranslationPairs(pairs);
+    m_scanPairs = pairs;
+    applyTranslationPairs();
 
     int flagged = 0, noTranslation = 0, inProgress = 0;
     for (int i = 0; i < m_modList->count(); ++i) {
@@ -4153,7 +4171,41 @@ void MainWindow::onTranslationsScanned(
     m_translationOverlay->showResult(msg);
 }
 
-void MainWindow::applyTranslationPairs(const QHash<QString, QString> &pairs)
+void MainWindow::refreshNameTranslationPairs()
+{
+    m_namePairs.clear();
+
+    // View > Translation tools is the one switch that turns the whole family
+    // off, this included - the toolbar toggle gates the scan, not this.
+    if (Settings::translationToolsVisible()) {
+        QList<translation_names::Row> rows;
+        QStringList                   paths;
+        const QList<ModEntry>         all = m_model.all();
+        rows.reserve(all.size());
+        paths.reserve(all.size());
+        for (const ModEntry &e : all) {
+            rows  << translation_names::Row{e.effectiveName(), e.isMod()};
+            paths << e.modPath;
+        }
+
+        // The user's own target language, and failing that the system's. It
+        // is read here for one purpose only - deciding whether a bracketed
+        // two-letter code is a language - and is never written anywhere.
+        QString lang = translationLanguage();
+        if (lang.isEmpty())
+            lang = target_language::fromLocale(QLocale::system().name());
+
+        for (const translation_names::Pair &p : translation_names::pairs(rows, lang)) {
+            const QString from = paths.value(p.translation);
+            const QString to   = paths.value(p.source);
+            if (from.isEmpty() || to.isEmpty()) continue;
+            m_namePairs.insert(from, to);
+        }
+    }
+    applyTranslationPairs();
+}
+
+void MainWindow::applyTranslationPairs()
 {
     // Path -> the name the user sees, so the caption can name the partner the
     // way the list does rather than by folder.
@@ -4168,6 +4220,10 @@ void MainWindow::applyTranslationPairs(const QHash<QString, QString> &pairs)
         nameByPath.insert(path, custom.isEmpty() ? it.displayName.trimmed() : custom);
     }
 
+    // A save sets a role on every row, and each one comes back here through
+    // itemChanged; one blocked pass is cheaper than the round trip.
+    const QSignalBlocker block(m_modList);
+
     for (int i = 0; i < m_modList->count(); ++i) {
         ModRow it = m_modList->item(i);
         if (!mod_row::isMod(it)) continue;
@@ -4176,11 +4232,23 @@ void MainWindow::applyTranslationPairs(const QHash<QString, QString> &pairs)
         // "this translates that" outranks anything inferred, and is how a
         // wrong guess gets corrected.
         QString partnerPath = it->data(ModRole::TranslationOf).toString();
-        if (partnerPath.isEmpty())
-            partnerPath = pairs.value(it->data(ModRole::ModPath).toString());
+        const bool refused  = partnerPath == kNotATranslation;
+        if (refused) {
+            // "Not a translation of another mod", said by hand. Before the
+            // names were read this was simply an empty field, which the next
+            // pass would have filled straight back in.
+            it->setData(ModRole::TranslationPartner,   QVariant());
+            it->setData(ModRole::IsTranslationOfOther, false);
+            continue;
+        }
+        const QString ownPath = it->data(ModRole::ModPath).toString();
+        if (partnerPath.isEmpty()) partnerPath = m_scanPairs.value(ownPath);
+        // Last, and only where neither of the two above said anything: the
+        // scan overrides a guess where it spoke, not where it never looked.
+        if (partnerPath.isEmpty()) partnerPath = m_namePairs.value(ownPath);
 
-        // The scan's map is DIRECTED - only the translation side is a key -
-        // so being in it at all is the claim. A partner that is not in the
+        // Both maps are DIRECTED - only the translation side is a key - so
+        // being in one at all is the claim. A partner that is not in the
         // list any more names nothing worth painting.
         const QString partnerName = nameByPath.value(partnerPath);
         if (partnerPath.isEmpty() || partnerName.isEmpty()) {
@@ -4191,18 +4259,25 @@ void MainWindow::applyTranslationPairs(const QHash<QString, QString> &pairs)
         it->setData(ModRole::TranslationPartner,   partnerName);
         it->setData(ModRole::IsTranslationOfOther, true);
     }
+    // Signals were blocked for the loop, so ask for the repaint directly.
+    m_modList->viewport()->update();
 }
 
 void MainWindow::clearTranslationMarks()
 {
+    // Everything the scan produced goes, including the scan's own pairings -
+    // the toggle going off means its verdicts are no longer on screen.
+    m_scanPairs.clear();
     for (int i = 0; i < m_modList->count(); ++i) {
         m_modList->item(i)->setData(ModRole::TranslationState,  0);
         m_modList->item(i)->setData(ModRole::TranslationDetail, QStringList());
         m_modList->item(i)->setData(ModRole::TranslationInProgress, 0);
-        m_modList->item(i)->setData(ModRole::TranslationPartner,   QVariant());
-        m_modList->item(i)->setData(ModRole::IsTranslationOfOther, false);
     }
-    m_modList->viewport()->update();
+    // But the pair itself is not the scan's to take away: it is read off two
+    // mod names and is as true with the toggle off as with it on. Re-stamp
+    // from the hand-set links and the names, which also puts back a pairing
+    // the scan had been overriding.
+    applyTranslationPairs();
 }
 
 // Paint the selected mod's conflict partners in place: the rows it overwrites

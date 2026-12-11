@@ -821,11 +821,20 @@ private:
     void onTranslationsScanned(const QHash<QString, TranslationCoverage> &byModPath,
                                int modsWithoutPlugins,
                                const QHash<QString, QString> &pairs);
-    // Paint "translation of X" on the row that IS the translation. `pairs` is
-    // what the scan worked out; a hand-set ModRole::TranslationOf outranks it.
-    void applyTranslationPairs(const QHash<QString, QString> &pairs);
+    // Paint "translation of X" on the row that IS the translation, from the
+    // three sources below in that order of authority:
+    //   1. a hand-set ModRole::TranslationOf - a person's answer outranks
+    //      anything inferred, and "-" in that field means "not a translation",
+    //      which must survive a guess that disagrees;
+    //   2. m_scanPairs, what the coverage scan read out of the plugins;
+    //   3. m_namePairs, what the two mod names alone support.
+    void applyTranslationPairs();
+    // Rebuild m_namePairs and re-stamp. Free - it reads mod names and opens
+    // nothing - so it runs on every list change rather than on request.
+    void refreshNameTranslationPairs();
     // Wipe the roles when the toggle goes off, so a stale verdict can't be
-    // left painted on a row.
+    // left painted on a row. Leaves the pair alone: that one does not come
+    // from the scan and does not go away with it.
     void clearTranslationMarks();
 
     // Plugin load-order, decoupled from the visual mod list. loadOrderRef() is
@@ -1209,6 +1218,18 @@ private:
     // Translation coverage. Longer debounce than the conflict scan (this one
     // reads record bodies), and only armed while the toggle is on.
     QTimer      *m_translationTimer   = nullptr;
+    // The free name-based pass, which has no scan to wait for. Zero interval:
+    // it is reached from inside itemChanged, where a save touches every row,
+    // so it coalesces a whole batch into one pass at the end of the turn.
+    QTimer      *m_namePairTimer      = nullptr;
+    // Both directed, translation path -> source path, exactly as the scan's
+    // own map is. Kept apart so the scan can override a guess where it has an
+    // opinion without erasing the guesses it never looked at: it only reads
+    // enabled, installed mods with plugins, and it drops its Ok verdicts, so
+    // "examined and found nothing" and "never opened" look identical coming
+    // out of it.
+    QHash<QString, QString> m_namePairs;
+    QHash<QString, QString> m_scanPairs;
     // Progress panel over the mod list while that scan runs. Reading every
     // plugin takes long enough that a still window reads as a hung one, and a
     // status-bar line in the far corner does not fix that.

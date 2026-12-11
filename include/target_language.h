@@ -54,6 +54,36 @@ QString isoCode(const QString &token);
 // whitespace-insensitive, like every other lookup here.
 bool isKnown(const QString &token);
 
+// -- How a mod NAME says what language it is in -----------------------
+//
+// Separate from displayName() because an author writes the language in the
+// language: "Siege at Icemoth (ES)", "SkyTEST ... - traduccion espanol",
+// "Olenveld Spanish". Reading only the English exonym saw the third and
+// missed the first two.
+//
+// Both lists come back already folded (see foldForMatch), so a caller folds
+// the name it is testing and compares directly - which is what makes
+// "traduccion" and "traducción" one entry rather than two.
+
+// What the language calls itself, plus the English name: "spanish" ->
+// {"spanish", "espanol", "castellano"}. English returns an EMPTY list on
+// purpose: "already English" is the default state, not a finding (the rule
+// language_guess has always followed), and it keeps "Bonemold Weapons -
+// English" from reading as a translation of something.
+QStringList nameWords(const QString &token);
+
+// The word for "translation" in that language: "spanish" -> {"traduccion",
+// "traducido"}. Kept apart from nameWords because it claims "this IS a
+// translation" rather than naming a language - "Spanish Translation" needs
+// English's word and Spanish's name in the same pass, so English keeps its
+// words here even though it has no nameWords.
+QStringList translationWords(const QString &token);
+
+// NFD, non-spacing marks dropped, lowercased: "Traducción" -> "traduccion".
+// The spelling convention the two lists above are written in, exported so
+// every matcher folds its input the same way.
+QString foldForMatch(const QString &s);
+
 // The effective language: a modlist profile's own override when it has set
 // one, otherwise the shared default. Empty when neither is set, which is the
 // "never been asked" state - callers must treat it as unknown, not as English.

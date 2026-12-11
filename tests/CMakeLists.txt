@@ -45,6 +45,7 @@ endfunction()
 #   test_extract                archive magic, extractor errors, InstallController
 #   test_loadorder_controller   the scan workers' lifecycle
 #   test_translation_coverage   the "no translation" verdict
+#   test_translation_names      pairing a translation with its mod, by name
 #   test_qt_strings             Qt's own dialog strings follow the app's language
 #   test_launch_warnings        the launch-blocking rules
 #   test_launch_watch           did the game Start launched actually run
@@ -87,6 +88,7 @@ set(UNIT_TESTS
     test_extract
     test_loadorder_controller
     test_translation_coverage
+    test_translation_names
     test_launch_warnings
     test_launch_watch
     test_queues

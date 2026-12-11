@@ -2,6 +2,11 @@
 #define MODROLES_H
 
 #include <Qt>
+#include <QLatin1String>
+
+// The value ModRole::TranslationOf carries to mean "not a translation of
+// anything" - see that role for why it is a sentinel and not a new field.
+inline constexpr QLatin1String kNotATranslation("-");
 
 namespace ModRole {
     constexpr int ItemType      = Qt::UserRole + 1;  // "mod" or "separator"
@@ -42,7 +47,16 @@ namespace ModRole {
     // Persisted, and it OUTRANKS whatever the scan worked out - a person
     // saying so is better evidence than any heuristic, and it is how a wrong
     // guess gets corrected.
-    constexpr int TranslationOf     = Qt::UserRole + 55; // QString mod path
+    //
+    // One value in it is not a path: "-" means "this is NOT a translation of
+    // anything", said by hand through the row menu. Before the names were
+    // read, saying that only cleared the field, which was enough while
+    // nothing but the scan ever filled it - the guess would now put the
+    // caption straight back. A sentinel rather than a new persisted field
+    // because this app has already destroyed a load order by adding one
+    // whose default meant something, and a single character cannot collide
+    // with a path.
+    constexpr int TranslationOf     = Qt::UserRole + 55; // QString mod path, or "-"
     // Resolved for painting, not persisted: the partner's display name, and
     // whether THIS row is the translation (rather than the source).
     constexpr int TranslationPartner   = Qt::UserRole + 56; // QString

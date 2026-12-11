@@ -31,7 +31,12 @@
 namespace row_caption {
 
 // Everything the choice reads, as the ModRoles hold it. A notices flag that is
-// off silences its whole family, as the menu toggles do.
+// off silences its family - with one exception, stated here because it is the
+// kind of thing a reader would otherwise call a bug: `translationNotices` off
+// silences the three verdicts the coverage scan produces, but NOT "translation
+// of X". That pair is known from two mod names, costs nothing to work out and
+// is filled in whether the scan has run or not, so hiding it behind the scan's
+// own toggle only meant a user never saw it.
 struct Inputs {
     bool        conflictNotices = false;
     QStringList overwrites;      // ModRole::ConflictOverwrites: "mod\t..." entries

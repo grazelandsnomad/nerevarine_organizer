@@ -10,6 +10,11 @@ struct Entry {
     const char *token;    // Bethesda's Strings/ suffix, lowercased
     const char *name;     // shown in menus and dialogs
     const char *iso;      // ISO 639-1, for machine translation
+    // How a mod NAME says it is in this language, already folded: the
+    // endonym(s), then the word for "translation". Space separated, because a
+    // table of QStringLists in a static initializer reads far worse than this.
+    const char *endonyms;
+    const char *translated;
 };
 
 // Display order, not alphabetical by token: the languages Bethesda actually
@@ -17,30 +22,57 @@ struct Entry {
 const QList<Entry> &table()
 {
     static const QList<Entry> kTable = {
-        {"english",    "English",              "en"},
-        {"french",     "French",               "fr"},
-        {"german",     "German",               "de"},
-        {"italian",    "Italian",              "it"},
-        {"spanish",    "Spanish",              "es"},
-        {"polish",     "Polish",               "pl"},
-        {"portuguese", "Portuguese",           "pt"},
-        {"russian",    "Russian",              "ru"},
-        {"czech",      "Czech",                "cs"},
-        {"japanese",   "Japanese",             "ja"},
-        {"korean",     "Korean",               "ko"},
-        {"chinese",    "Chinese",              "zh"},
+        // endonyms is deliberately EMPTY for English - see nameWords().
+        {"english",    "English",              "en", "",
+                                                     "translation translated"},
+        {"french",     "French",               "fr", "francais",
+                                                     "traduction traduit"},
+        {"german",     "German",               "de", "deutsch",
+                                                     "ubersetzung ubersetzt"},
+        {"italian",    "Italian",              "it", "italiano",
+                                                     "traduzione tradotto"},
+        {"spanish",    "Spanish",              "es", "espanol castellano",
+                                                     "traduccion traducido"},
+        {"polish",     "Polish",               "pl", "polski",
+                                                     "tlumaczenie spolszczenie"},
+        // "ptbr" is the tag Brazilian pages actually use; "pt" alone is left
+        // to the ISO rule, which needs it bracketed or upper case.
+        {"portuguese", "Portuguese",           "pt", "portugues brasileiro ptbr",
+                                                     "traducao traduzido"},
+        {"russian",    "Russian",              "ru", "russkiy русский",
+                                                     "перевод русификатор"},
+        {"czech",      "Czech",                "cs", "cestina",
+                                                     "preklad"},
+        {"japanese",   "Japanese",             "ja", "日本語",
+                                                     "翻訳"},
+        {"korean",     "Korean",               "ko", "한국어",
+                                                     "번역"},
+        {"chinese",    "Chinese",              "zh", "中文 简体中文",
+                                                     "汉化 翻译"},
         // No Bethesda string table uses these, but a mod can still be
         // translated into them, and the app has interface translations for
         // several - so a user who reads the app in Catalan can target it too.
-        {"catalan",    "Catalan",              "ca"},
-        {"dutch",      "Dutch",                "nl"},
-        {"greek",      "Greek",                "el"},
-        {"hungarian",  "Hungarian",            "hu"},
-        {"swedish",    "Swedish",              "sv"},
-        {"turkish",    "Turkish",              "tr"},
-        {"ukrainian",  "Ukrainian",            "uk"},
-        {"arabic",     "Arabic",               "ar"},
-        {"thai",       "Thai",                 "th"},
+        {"catalan",    "Catalan",              "ca", "catala",
+                                                     "traduccio"},
+        {"dutch",      "Dutch",                "nl", "nederlands",
+                                                     "vertaling"},
+        {"greek",      "Greek",                "el", "ελληνικα",
+                                                     "μεταφραση"},
+        {"hungarian",  "Hungarian",            "hu", "magyar",
+                                                     "forditas"},
+        {"swedish",    "Swedish",              "sv", "svenska",
+                                                     "oversattning"},
+        // Never the bare code for this one: "TR" in a mod name is Tamriel
+        // Rebuilt far more often than Turkish. The ISO rule below only lets
+        // a code through for the user's own target language.
+        {"turkish",    "Turkish",              "tr", "turkce",
+                                                     "ceviri"},
+        {"ukrainian",  "Ukrainian",            "uk", "ukrainska українська",
+                                                     "переклад"},
+        {"arabic",     "Arabic",               "ar", "العربية",
+                                                     "ترجمة"},
+        {"thai",       "Thai",                 "th", "ไทย",
+                                                     "การแปล"},
     };
     return kTable;
 }
@@ -79,6 +111,56 @@ QString isoCode(const QString &token)
 }
 
 bool isKnown(const QString &token) { return find(token) != nullptr; }
+
+QString foldForMatch(const QString &s)
+{
+    const QString d = s.normalized(QString::NormalizationForm_D);
+    QString out;
+    out.reserve(d.size());
+    for (const QChar c : d)
+        if (c.category() != QChar::Mark_NonSpacing) out.append(c);
+    return out.toLower();
+}
+
+// Fold every word on the way out rather than trusting the table to be written
+// pre-folded. Hand-folding looks easy and is not: NFD decomposes Cyrillic "й"
+// into "и" plus a combining breve, which this then strips, so a table written
+// with the natural spelling would never match its own folded form. Letting the
+// one function decide keeps the table readable and the two sides in step.
+static QStringList foldedWords(const char *packed)
+{
+    QStringList out;
+    const QStringList raw = QString::fromUtf8(packed)
+                                .split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    out.reserve(raw.size());
+    for (const QString &w : raw) out << foldForMatch(w);
+    return out;
+}
+
+QStringList nameWords(const QString &token)
+{
+    const Entry *e = find(token);
+    if (!e) return {};
+
+    // English names no language: a mod called "... - English" is the original
+    // saying so, not a translation of anything, and "EN" in a name is almost
+    // never a language. language_guess has refused to call English a finding
+    // since it was written; this keeps that true one layer down.
+    QStringList out = foldedWords(e->endonyms);
+    if (out.isEmpty()) return out;
+
+    // The English exonym too: most translations on Nexus are labelled in
+    // English ("Olenveld Spanish").
+    out << foldForMatch(QString::fromLatin1(e->name));
+    return out;
+}
+
+QStringList translationWords(const QString &token)
+{
+    const Entry *e = find(token);
+    if (!e) return {};
+    return foldedWords(e->translated);
+}
 
 QString resolve(const QString &profileOverride, const QString &fallback)
 {

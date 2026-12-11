@@ -29,6 +29,12 @@ public:
     // "no translation" / "N of M strings untranslated" caption, from the
     // on-demand translation scan. Same deal: off draws nothing and suppresses
     // the tooltip. Toolbar toggle, persisted in Settings.
+    //
+    // It does NOT gate "translation of X" and its violet wash. That pair is
+    // read off two mod names rather than out of the plugins, so it is known
+    // without the scan - and gating it here meant nobody saw it until they
+    // pressed a button they had no reason to press. View > Translation tools
+    // is the switch that turns that one off.
     void setUntranslatedNoticesVisible(bool v) { m_untranslatedNotices = v; }
 
 signals:

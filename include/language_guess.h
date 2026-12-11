@@ -40,9 +40,24 @@ namespace language_guess {
 bool textLooksLike(const QStringList &samples, const QString &token);
 
 // True when a mod's own name announces the language - "Better Crowd Citizens
-// Spanish", "USSEP - Traduccion al Espanol". Mod authors put it there on
-// purpose, so it is good evidence, but on its own it is only a name: used to
-// lower the bar for the text test, never to decide alone.
+// Spanish", "USSEP - Traduccion al Espanol", "Siege at Icemoth (ES)",
+// "SkyTEST ... - traduccion espanol". Mod authors put it there on purpose, so
+// it is good evidence, but on its own it is only a name: used to lower the bar
+// for the text test, never to decide alone.
+//
+// The spellings come from target_language::nameWords/translationWords, so an
+// author writing the language IN that language counts - which is the usual
+// case and was missed while this read the English exonym alone. Accents are
+// folded, so "traduccion" and "traducción" are one answer.
+//
+// The ISO code is a trap and is treated as one. "DE" in a mod name is
+// Definitive Edition, "TR" is Tamriel Rebuilt, "CS" is the Construction Set.
+// So a code counts only when bracketed at the end - "(ES)" - and only ever
+// for `token`'s own code. Since the scan asks about the user's one target
+// language, exactly one code is ever live.
+//
+// English always answers false: "already English" is the default state, not a
+// finding (see target_language::nameWords).
 bool nameSuggestsLanguage(const QString &modName, const QString &token);
 
 // The question the scan actually asks. Combines both signals: strong text

@@ -37,31 +37,38 @@ Caption choose(const Inputs &in)
             c.loseKind = LoseKind::SameRecords;
         }
     }
-    if (!in.translationNotices) return c;
-
-    // Work the user has already started outranks either verdict. "No
-    // translation" is true and unhelpful once they are four hundred strings
-    // into translating it themselves; what they want is where they got to.
-    if (in.translationInProgress > 0) {
-        c.lose     = T("caption_translation_in_progress");
-        c.loseKind = LoseKind::InProgress;
-        return c;
-    }
-    // Coverage takes the half outright when it has something to say: a mod
-    // flagged here is nearly always in a conflict with its own translation,
-    // and "no translation" is the actionable way to say it.
-    if (in.translationState == 1) {
-        c.lose     = T("caption_no_translation");
-        c.loseKind = LoseKind::NoTranslation;
-        return c;
-    }
-    if (in.translationState != 0) {
-        // "N of M" rather than a bare count: 40 untranslated strings means
-        // something different in a 60-string mod than in a 6000-string one.
-        const QStringList head = in.translationDetail.value(0).split('\t');
-        c.lose     = T("caption_partly_translated").arg(head.value(2), head.value(3));
-        c.loseKind = LoseKind::PartlyTranslated;
-        return c;
+    // The three verdicts below are the coverage scan's, and only the scan can
+    // know them: they cost a read and an inflate of every plugin, which is
+    // what the toggle is gating. The pair caption after them is not - two
+    // names are enough for it - so it is outside this block and shows whether
+    // the scan has run or not.
+    if (in.translationNotices) {
+        // Work the user has already started outranks either verdict. "No
+        // translation" is true and unhelpful once they are four hundred
+        // strings into translating it themselves; what they want is where
+        // they got to.
+        if (in.translationInProgress > 0) {
+            c.lose     = T("caption_translation_in_progress");
+            c.loseKind = LoseKind::InProgress;
+            return c;
+        }
+        // Coverage takes the half outright when it has something to say: a
+        // mod flagged here is nearly always in a conflict with its own
+        // translation, and "no translation" is the actionable way to say it.
+        if (in.translationState == 1) {
+            c.lose     = T("caption_no_translation");
+            c.loseKind = LoseKind::NoTranslation;
+            return c;
+        }
+        if (in.translationState != 0) {
+            // "N of M" rather than a bare count: 40 untranslated strings
+            // means something different in a 60-string mod than in a
+            // 6000-string one.
+            const QStringList head = in.translationDetail.value(0).split('\t');
+            c.lose     = T("caption_partly_translated").arg(head.value(2), head.value(3));
+            c.loseKind = LoseKind::PartlyTranslated;
+            return c;
+        }
     }
     // Good news never takes the slot from a warning: a translation nearly
     // always overwrites its source's files, and "overwritten by" is the half

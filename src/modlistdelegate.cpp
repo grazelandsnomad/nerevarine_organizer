@@ -249,11 +249,14 @@ void ModListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
         ci.sameRecords   = index.data(ModRole::ConflictSameRecords).toStringList();
     }
     ci.translationNotices = m_untranslatedNotices;
+    // The pair is worked out from two names and costs nothing, so it is read
+    // whatever the toggle says - see row_caption.h. The three below are the
+    // scan's, and are only there to read once it has run.
+    ci.isTranslationOfOther  = index.data(ModRole::IsTranslationOfOther).toBool();
+    ci.translationPartner    = index.data(ModRole::TranslationPartner).toString();
     if (m_untranslatedNotices) {
         ci.translationState      = index.data(ModRole::TranslationState).toInt();
         ci.translationInProgress = index.data(ModRole::TranslationInProgress).toInt();
-        ci.isTranslationOfOther  = index.data(ModRole::IsTranslationOfOther).toBool();
-        ci.translationPartner    = index.data(ModRole::TranslationPartner).toString();
         ci.translationDetail     = index.data(ModRole::TranslationDetail).toStringList();
     }
     const row_caption::Caption caption = row_caption::choose(ci);
@@ -448,7 +451,13 @@ void ModListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     // Good news washes last and washes lightest. A completed pair must never
     // colour over a conflict, an untranslated warning or a selection - those
     // are all things to act on, and this is a thing to notice.
-    const bool pairHl = m_untranslatedNotices && hlRole == 0 && conflictHl == 0
+    //
+    // Not gated on the toggle: the pair is read off two mod names, so it is
+    // known from the moment the translation is installed, and waiting for a
+    // scan the user has to ask for meant it was never seen. The two reads
+    // above already yield 0 while the toggle is off, so the order below still
+    // holds exactly as written.
+    const bool pairHl = hlRole == 0 && conflictHl == 0
                      && translationHl == 0 && startedHl == 0
                      && index.data(ModRole::IsTranslationOfOther).toBool();
     if (pairHl)

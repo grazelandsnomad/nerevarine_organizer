@@ -1492,6 +1492,43 @@ static void testRowCaptionPrecedence()
     });
     check("notices off say nothing",
           quiet.win.isEmpty() && quiet.lose.isEmpty() && quiet.loseKind == LoseKind::None);
+
+    // ...with one exception, and it is the whole reason the pair caption was
+    // moved out of that gate: it is read off two mod names, so it is known
+    // without the scan, and hiding it behind the scan's toggle meant nobody
+    // ever saw it.
+    const auto pairOnly = with([](auto &in) {
+        in.conflictNotices      = false;
+        in.translationNotices   = false;
+        in.isTranslationOfOther = true;
+        in.translationPartner   = QStringLiteral("Olenveld");
+    });
+    check("a pair still says so with the notices off",
+          pairOnly.lose == T("caption_translation_of").arg(QStringLiteral("Olenveld"))
+              && pairOnly.loseKind == LoseKind::TranslationOf, pairOnly.lose);
+
+    // The scan's own three verdicts must stay behind the toggle, because
+    // only the scan can know them.
+    const auto scanOnly = with([](auto &in) {
+        in.translationNotices   = false;
+        in.translationState     = 1;
+        in.translationInProgress = 2;
+        in.isTranslationOfOther = true;
+        in.translationPartner   = QStringLiteral("Olenveld");
+    });
+    check("while red and in-progress still wait for it",
+          scanOnly.loseKind == LoseKind::TranslationOf, scanOnly.lose);
+
+    // And good news still never displaces a warning, toggle or no toggle.
+    const auto pairLoses = with([](auto &in) {
+        in.conflictNotices      = true;
+        in.translationNotices   = false;
+        in.overwrittenBy        = {"Big Overhaul\tx"};
+        in.isTranslationOfOther = true;
+        in.translationPartner   = QStringLiteral("Olenveld");
+    });
+    check("an overwrite still takes the slot from it",
+          pairLoses.loseKind == LoseKind::OverwrittenBy, pairLoses.lose);
 }
 
 // -- mod_row: the typed view of ItemType and InstallStatus -----------------

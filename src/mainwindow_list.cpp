@@ -211,6 +211,10 @@ void MainWindow::applyTranslationToolsVisibility()
     if (m_actTranslateProvider) m_actTranslateProvider->setVisible(on);
     if (m_actUntranslatedToggle) m_actUntranslatedToggle->setVisible(on);
     if (!on) resetUntranslatedNotices();
+    // This switch owns the "translation of X" caption too, which the toolbar
+    // toggle no longer gates: refreshing either clears the pairs or puts
+    // them back, depending on which way it just went.
+    refreshNameTranslationPairs();
 }
 
 void MainWindow::onToggleUntranslatedNotices()
@@ -1326,16 +1330,35 @@ void MainWindow::onContextMenu(const QPoint &pos)
                     // shipped under a name nothing matches, or a pairing it read
                     // backwards. Persisted, and it wins over the scan.
                     menu.addSeparator();
-                    if (!item->data(ModRole::TranslationOf).toString().isEmpty()) {
+                    const QString declared = item->data(ModRole::TranslationOf).toString();
+                    // Offered whenever the row is marked at all, however it got
+                    // marked: the names now mark rows nobody asked about, and
+                    // saying no to one of those has to be possible.
+                    if (!declared.isEmpty() && declared != kNotATranslation) {
                         menu.addAction(T("translate_not_a_translation"), this,
                                        [this, item] {
-                            item->setData(ModRole::TranslationOf, QVariant());
+                            // The sentinel, not an empty field: empty means
+                            // "nobody has said", and the name pass would fill
+                            // it straight back in. See modroles.h.
+                            item->setData(ModRole::TranslationOf, QString(kNotATranslation));
                             item->setData(ModRole::TranslationPartner,   QVariant());
                             item->setData(ModRole::IsTranslationOfOther, false);
                             saveModList();
                             m_modList->viewport()->update();
                         });
-                    } else {
+                    } else if (item->data(ModRole::IsTranslationOfOther).toBool()) {
+                        menu.addAction(T("translate_not_a_translation"), this,
+                                       [this, item] {
+                            item->setData(ModRole::TranslationOf, QString(kNotATranslation));
+                            item->setData(ModRole::TranslationPartner,   QVariant());
+                            item->setData(ModRole::IsTranslationOfOther, false);
+                            saveModList();
+                            m_modList->viewport()->update();
+                        });
+                    }
+                    // And the submenu stays available even after a "no", so a
+                    // wrong guess can be corrected rather than only silenced.
+                    if (declared.isEmpty() || declared == kNotATranslation) {
                         QMenu *of = menu.addMenu(T("translate_is_translation_of"));
                         const QString selfPath = item->data(ModRole::ModPath).toString();
                         int offered = 0;
@@ -1352,6 +1375,11 @@ void MainWindow::onContextMenu(const QPoint &pos)
                             of->addAction(label, this, [this, item, path] {
                                 item->setData(ModRole::TranslationOf, path);
                                 saveModList();
+                                // The scan no-ops while the toggle is off, so
+                                // without this a hand-set pairing stayed
+                                // invisible until the user went and asked for
+                                // a scan they had no reason to want.
+                                applyTranslationPairs();
                                 runTranslationScan();
                             });
                             ++offered;
