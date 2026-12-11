@@ -502,6 +502,24 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     QStringList contextNeedles = needlesFor(group.name);
                     for (const QString &cn : needlesFor(context))
                         if (!contextNeedles.contains(cn)) contextNeedles << cn;
+                    // And the STEP NAME on its own, which is where an installer
+                    // usually puts the mod it is asking about. Helios names its
+                    // step "True Storms" and heads the group "Do you use True
+                    // Storms?"; needlesFor keeps a title run only until the
+                    // first lower-case word, so the group name yields the whole
+                    // question and the concatenation yields "True Storms Do" -
+                    // neither matches anything, and the wizard recommended No
+                    // on a list that has True Storms, while the option itself
+                    // was already ticked "True Storms ✓" by the description
+                    // pass. Two answers to one question, and the wrong one was
+                    // the one that moved the radio button.
+                    //
+                    // Guarded by the same rule that keeps "Core" from matching
+                    // "Core Impact Framework": a step called Main or Patches is
+                    // the installer naming its own parts, not a mod.
+                    if (!fomod::isGenericInstallerWord(step.name))
+                        for (const QString &sn : needlesFor(step.name))
+                            if (!contextNeedles.contains(sn)) contextNeedles << sn;
 
                     bool modPresent = false;
                     for (const QString &needle : std::as_const(contextNeedles)) {

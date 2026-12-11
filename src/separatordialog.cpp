@@ -71,6 +71,12 @@ static const QList<Preset> PRESETS = {
     // (sum of the channel differences) from every other dark preset. 8.89:1,
     // well clear of the 3:1 bar separator_theme.h enforces.
     {"🏆", "sep_preset_collectibles", QColor("#4A1030"), QColor("#F2C14E")},
+    // Weather: storm grey, near-black slate text. A pale sky blue was tried
+    // first and sat 19 from Dungeons' lavender-blue, which is not a
+    // difference you can see in a list; pulling the saturation out to a grey
+    // puts it 122 from the nearest neighbour and still reads as overcast.
+    // 7.38:1.
+    {"🌧", "sep_preset_weather",      QColor("#AEB9C6"), QColor("#1B2A36")},
 };
 
 SeparatorDialog::SeparatorDialog(QWidget *parent)

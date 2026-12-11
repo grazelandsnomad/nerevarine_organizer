@@ -2745,6 +2745,53 @@ static void wizardui_testModlistVerdict()
               !yes->isChecked() && !yes->text().contains(kPresent), yes->text());
         delete w;
     }
+
+    {   // Helios, reported as a contradiction on screen: the step is named
+        // after the mod and the group is the question about it. The group
+        // name yields one needle - the whole question - and step+group yields
+        // "True Storms Do", so neither matched a list that holds True Storms,
+        // and No was recommended while the description pass had already
+        // ticked Yes with "True Storms ✓" beside it.
+        std::cout << "\n[the step names the mod and the group asks the question]\n";
+        auto *w = FomodWizardTestHook::build(
+            wizardui_yesNoStep("True Storms", "Do you use True Storms?"),
+            {}, { "True Storms Special Edition - Thunder Rain and Weather Redone",
+                  "Better Bodies" });
+        QAbstractButton *yes = FomodWizardTestHook::btn(w, 0, 0, 0);
+        QAbstractButton *no  = FomodWizardTestHook::btn(w, 0, 0, 1);
+        check("Yes is recommended and picked",
+              yes->isChecked() && yes->text().contains(kPresent), yes->text());
+        check("and No makes no claim at all",
+              !no->isChecked() && !no->text().contains(kAbsent), no->text());
+        delete w;
+    }
+
+    {   // Same shape, mod absent: the step name must not invent a presence.
+        std::cout << "\n[the same question, on a list without the mod]\n";
+        auto *w = FomodWizardTestHook::build(
+            wizardui_yesNoStep("True Storms", "Do you use True Storms?"),
+            {}, { "Better Bodies" });
+        QAbstractButton *yes = FomodWizardTestHook::btn(w, 0, 0, 0);
+        QAbstractButton *no  = FomodWizardTestHook::btn(w, 0, 0, 1);
+        check("No is recommended and picked",
+              no->isChecked() && no->text().contains(kAbsent), no->text());
+        check("Yes claims nothing", !yes->text().contains(kPresent), yes->text());
+        delete w;
+    }
+
+    {   // The guard that keeps the new needle honest: a step called after the
+        // installer's own parts is not a mod, however well it anchors. "Core"
+        // would otherwise find "Core Impact Framework" exactly as it once did
+        // in Legionary.
+        std::cout << "\n[a step named for the installer's own parts is not a mod]\n";
+        auto *w = FomodWizardTestHook::build(
+            wizardui_yesNoStep("Core", "Install the core files?"),
+            {}, { "Core Impact Framework (CIF)" });
+        QAbstractButton *yes = FomodWizardTestHook::btn(w, 0, 0, 0);
+        check("no modlist claim from a generic step name",
+              !yes->text().contains(kPresent), yes->text());
+        delete w;
+    }
 }
 
 // The install that prompted this: An Addendum to Tamrielic Lore Data offers
