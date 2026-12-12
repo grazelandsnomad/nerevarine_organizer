@@ -123,7 +123,16 @@ void SeparatorDialog::setupUI()
     presetsLayout->addWidget(m_searchEdit);
 
     m_presetList = new QListWidget;
-    m_presetList->setMaximumHeight(140);
+    // 140 was set when there were about twenty suggestions; there are
+    // forty-one now, and that cap showed six of them. Two categories were
+    // reported missing in one afternoon - Audio, which is the FIRST entry,
+    // and Interiors, the 27th - because a scroll box that small reads as the
+    // whole list rather than a window onto it. Sized by rows, so it keeps
+    // pace as the table grows instead of needing this comment again.
+    {
+        const int row = m_presetList->fontMetrics().height() + 6;
+        m_presetList->setMaximumHeight(qMin(14, int(PRESETS.size())) * row);
+    }
     m_presetList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_presetList->setContextMenuPolicy(Qt::CustomContextMenu);
     populatePresets();
