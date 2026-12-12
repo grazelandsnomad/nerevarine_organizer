@@ -89,6 +89,13 @@ static const QList<Preset> PRESETS = {
     // clears its nearest neighbour (NPCs) by 67 where a crimson or a bronze
     // came within 31 of Collectibles and Interiors. 6.63:1.
     {"🙏", "sep_preset_religion",     QColor("#C8A24A"), QColor("#2E1F06")},
+    // Wildlife: hide brown. The natural pair for Flora, and distinct from
+    // Monsters / Creatures on purpose - a deer and a dremora are not the same
+    // section. Browns were unused, so this clears its nearest neighbour by 85
+    // where a moss green and a deep forest came within 72 and 21. The
+    // background was darkened from the first pick to earn 6.20:1 rather than
+    // 5.09, which cost only distance it had to spare.
+    {"🦌", "sep_preset_wildlife",     QColor("#7A4E30"), QColor("#FBEEDC")},
 };
 
 SeparatorDialog::SeparatorDialog(QWidget *parent)
