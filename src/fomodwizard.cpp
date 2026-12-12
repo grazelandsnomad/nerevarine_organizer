@@ -930,7 +930,13 @@ void FomodWizard::buildUi()
                 QAbstractButton *btn = btns[pi];
                 btn->setText(o.text);
                 btn->setToolTip(o.toolTip);
-                btn->setEnabled(o.enabled);
+                // SelectAll means all of them, always - the type exists to
+                // say "these come as a set". They were ticked but left
+                // clickable, so the set could be taken apart.
+                const bool lockedOn =
+                    si < m_steps.size() && gi < m_steps[si].groups.size()
+                    && m_steps[si].groups[gi].type == QLatin1String("SelectAll");
+                btn->setEnabled(o.enabled && !lockedOn);
                 // A radio is only ever ticked; its group unticks the rest.
                 if (!gp.exclusive || o.checked) btn->setChecked(o.checked);
                 for (const QString &note : o.notes) addNoteUnder(btn, note);
@@ -970,10 +976,82 @@ void FomodWizard::buildUi()
         updateButtons();
         defaultPreviewForStep(m_curPage);
     });
-    connect(m_installBtn, &QPushButton::clicked, this, &QDialog::accept);
+    // Nothing re-evaluated the nav buttons when a box was ticked, because
+    // nothing depended on the selection until SelectAtLeastOne did.
+    for (const auto &step : std::as_const(m_buttons))
+        for (const auto &group : step)
+            for (QAbstractButton *b : group)
+                if (b) connect(b, &QAbstractButton::toggled,
+                               this, &FomodWizard::updateButtons);
+
+    connect(m_installBtn, &QPushButton::clicked, this, [this] {
+        if (confirmEmptyGroups()) accept();
+    });
 
     updateButtons();
     defaultPreviewForStep(m_curPage);
+}
+
+// Groups on `page` that the installer says must keep a pick, and have none.
+// Named, so the button can say which one it is waiting for.
+QStringList FomodWizard::unsatisfiedGroups(int page) const
+{
+    QStringList out;
+    if (page < 0 || page >= m_steps.size() || page >= m_buttons.size()) return out;
+    const FomodStep &step = m_steps[page];
+    for (int gi = 0; gi < step.groups.size() && gi < m_buttons[page].size(); ++gi) {
+        if (step.groups[gi].type != QLatin1String("SelectAtLeastOne")) continue;
+        bool any = false;
+        for (QAbstractButton *b : m_buttons[page][gi])
+            if (b && b->isChecked()) { any = true; break; }
+        if (!any) out << step.groups[gi].name.trimmed();
+    }
+    return out;
+}
+
+// Groups the author allowed to be empty, that are. Not a block - "SelectAny"
+// means zero is legal - but an installer whose whole point is a version
+// choice should not go through in silence, because an empty selection makes
+// fomod_install fall back to keeping the raw archive: every variant the user
+// just declined, installed at once.
+QStringList FomodWizard::emptyOptionalGroups() const
+{
+    QStringList out;
+    for (int si = 0; si < m_steps.size() && si < m_buttons.size(); ++si) {
+        const FomodStep &step = m_steps[si];
+        for (int gi = 0; gi < step.groups.size() && gi < m_buttons[si].size(); ++gi) {
+            const FomodGroup &g = step.groups[gi];
+            if (g.type != QLatin1String("SelectAny")) continue;
+            // One option is a yes/no, not a choice between versions. (A
+            // group with a None radio cannot reach here: those are
+            // SelectAtMostOne, and the type test above already excluded
+            // every type but SelectAny.)
+            if (m_buttons[si][gi].size() < 2) continue;
+            bool any = false;
+            for (QAbstractButton *b : m_buttons[si][gi])
+                if (b && b->isChecked()) { any = true; break; }
+            if (!any) out << g.name.trimmed();
+        }
+    }
+    return out;
+}
+
+bool FomodWizard::confirmEmptyGroups()
+{
+    const QStringList empty = emptyOptionalGroups();
+    if (empty.isEmpty()) return true;
+
+    QMessageBox box(this);
+    box.setIcon(QMessageBox::Warning);
+    box.setWindowTitle(T("fomod_empty_group_title"));
+    box.setText(T("fomod_empty_group_body")
+                    .arg(QStringLiteral("• ") + empty.join(QStringLiteral("\n• "))));
+    QPushButton *back = box.addButton(T("fomod_empty_group_back"),
+                                      QMessageBox::RejectRole);
+    box.addButton(T("fomod_empty_group_go"), QMessageBox::AcceptRole);
+    box.setDefaultButton(back);
+    box.exec();
+    return box.clickedButton() != back;
 }
 
 void FomodWizard::updateButtons()
@@ -982,6 +1060,18 @@ void FomodWizard::updateButtons()
     m_prevBtn->setEnabled(m_curPage > 0);
     m_nextBtn->setVisible(m_curPage < last);
     m_installBtn->setVisible(m_curPage == last);
+
+    // SelectAtLeastOne is the one type that says a step is not finished yet.
+    // It had been rendered as plain checkboxes with nothing holding the
+    // minimum, so Next went through on an empty group.
+    const QStringList waiting = unsatisfiedGroups(m_curPage);
+    const bool ready = waiting.isEmpty();
+    m_nextBtn->setEnabled(ready);
+    m_installBtn->setEnabled(ready);
+    const QString why = ready ? QString()
+                              : T("fomod_needs_a_pick").arg(waiting.join(QStringLiteral(", ")));
+    m_nextBtn->setToolTip(why);
+    m_installBtn->setToolTip(why);
 
     if (!m_steps.isEmpty() && m_curPage < m_steps.size()) {
         m_titleLbl->setText(

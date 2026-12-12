@@ -132,6 +132,15 @@ private:
     bool    parse();
     void    buildUi();
     void    updateButtons();
+    // Groups on `page` declared SelectAtLeastOne with nothing ticked - the
+    // one group type that leaves a step unfinished. Empty list = ready.
+    QStringList unsatisfiedGroups(int page) const;
+    // Multi-option SelectAny groups left entirely empty. Legal - the author
+    // allowed zero - but worth a word before installing, because an empty
+    // selection makes the installer fall back to the raw archive.
+    QStringList emptyOptionalGroups() const;
+    // Asks about those once, before Install. True to go ahead.
+    bool    confirmEmptyGroups();
     // What the buttons say to install, in order: required files, picked
     // options, satisfied conditional patterns. Reads widgets; UI thread.
     fomod_install::Plan plannedInstall() const;

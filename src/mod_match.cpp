@@ -35,9 +35,45 @@ QStringList needlesFor(const QString &modName)
     return needles;
 }
 
+namespace {
+
+// "Somewhat Okay Snowdrifts - Blended Windhelm Bridge Snowdrifts - Base
+// Object Swapper" is a mod built FOR Base Object Swapper, named the way a
+// translation is named after its language. It is not Base Object Swapper,
+// and answering for it tells a user a framework is installed when it is not
+// - worse than the missing warning it replaces, because they act on it.
+//
+// Deliberately narrow: only a FRAMEWORK name, only as the trailing
+// dash-separated segment of a longer name. The general shape is ambiguous -
+// "Kryptopyr - Trade and Barter" is a folder whose trailing segment IS the
+// mod - and mod_aliases::frameworkForToken knows exactly the three names
+// authors hang variants off.
+bool isTrailingVariantMarker(const QString &needle, const QString &modName)
+{
+    if (mod_aliases::frameworkForToken(needle).isEmpty()) return false;
+
+    static const QRegularExpression kSplit(QStringLiteral("\\s+-\\s+"));
+    const QStringList parts = modName.split(kSplit, Qt::SkipEmptyParts);
+    if (parts.size() < 2) return false;                 // not a compound name
+    if (parts.last().trimmed().compare(needle, Qt::CaseInsensitive) != 0)
+        return false;                                   // not the trailing bit
+
+    // Only when a real name stands in front of it, so "- BOS" alone could
+    // not silence a mod genuinely called that.
+    for (int i = 0; i < parts.size() - 1; ++i)
+        if (parts[i].trimmed().size() >= 4) return true;
+    return false;
+}
+
+} // namespace
+
 bool needleMatchesName(const QString &needle, const QString &modName)
 {
     if (needle.isEmpty() || modName.isEmpty()) return false;
+    // Checked here rather than in installedUnderAnyName because the passes
+    // that matter most - the ones reading a requirement out of an option's
+    // description - call this directly.
+    if (isTrailingVariantMarker(needle, modName)) return false;
     const QString esc = QRegularExpression::escape(needle);
     const QString pat = needle.length() < 8
         // Leading the name, or bracketed as the name's own acronym.
@@ -47,6 +83,7 @@ bool needleMatchesName(const QString &needle, const QString &modName)
     const QRegularExpression re(pat, QRegularExpression::CaseInsensitiveOption);
     return re.match(modName).hasMatch();
 }
+
 
 QString installedUnderAnyName(const QString &name, const QStringList &installed)
 {

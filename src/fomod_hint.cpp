@@ -221,9 +221,22 @@ QStringList requiredMods(const QString &description,
 {
     if (description.isEmpty()) return {};
 
+    // A line break ends a sentence as firmly as a full stop, and must be
+    // turned into one BEFORE simplified() erases it.
+    //
+    // Whiterun Has Walls writes "REQUIRES BASE OBJECT SWAPPER\r\n This option
+    // makes use of Base Object Swapper...". With the break flattened to a
+    // space the run had nothing to stop at - "SWAPPER" carries no punctuation
+    // and "This" is capitalised, so the name came out as "BASE OBJECT SWAPPER
+    // This", which matches nothing and reported the mod missing on a list
+    // that might have had it.
+    QString flat = description;
+    static const QRegularExpression kBreak(QStringLiteral("[\\r\\n]+"));
+    flat.replace(kBreak, QStringLiteral(". "));
+
     // Split on whitespace but keep punctuation attached, so a sentence end can
     // be detected and a trailing "." trimmed off the name.
-    const QStringList raw = description.simplified()
+    const QStringList raw = flat.simplified()
                                 .split(QLatin1Char(' '), Qt::SkipEmptyParts);
     static const QRegularExpression kKeyword(
         QStringLiteral("^\\(?(?:requires?|required|requiring|needs?)$"),

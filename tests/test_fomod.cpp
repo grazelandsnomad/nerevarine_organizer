@@ -39,6 +39,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringConverter>   // QStringEncoder: not pulled in transitively on GCC 14
+#include <QPushButton>
 #include <QTemporaryDir>
 #include <QWidget>
 #include <QXmlStreamReader>
@@ -1950,6 +1951,78 @@ static void run_fomod_denied_mention()
     }
 }
 
+// -- A requirement that ran into the next sentence -------------------------
+//
+// Whiterun Has Walls writes "REQUIRES BASE OBJECT SWAPPER\r\n This option
+// makes use of...". simplified() flattened the line break to a space before
+// the words were read, so the name had nothing to stop at: "SWAPPER" carries
+// no punctuation, "This" is capitalised and joined it, and the run ended
+// only at lowercase "option". "BASE OBJECT SWAPPER This" matches nothing.
+static void run_fomod_requirement_sentence_end()
+{
+    std::cout << "=== fomod_hint: a line break ends a name ===\n";
+
+    std::cout << "\n[the reported description, verbatim]\n";
+    const QString real = QStringLiteral(
+        "Author's Choice. REQUIRES BASE OBJECT SWAPPER\r\n This option makes "
+        "use of Base Object Swapper to change the walls to their new one. "
+        "\r\n It will replace the meshes only in Whiterun, nowhere else.");
+    QStringList selfNamed;
+    const QStringList got = fomod::requiredMods(real, QStringLiteral("No, use BOS instead"),
+                                                QStringLiteral("Mesh replacement"),
+                                                &selfNamed);
+    check("the requirement is found", !got.isEmpty(), got.join(" | "));
+    check("and stops at the line break",
+          got.contains(QStringLiteral("BASE OBJECT SWAPPER")), got.join(" | "));
+    check("never running on into the next sentence",
+          !got.join(QLatin1Char(' ')).contains(QStringLiteral("This")), got.join(" | "));
+
+    std::cout << "\n[a full stop still ends one, as it always did]\n";
+    const QStringList dot = fomod::requiredMods(
+        QStringLiteral("Requires Base Object Swapper. This option swaps things."),
+        QStringLiteral("Opt"), QStringLiteral("Group"), nullptr);
+    check("unchanged by the line-break rule",
+          dot.contains(QStringLiteral("Base Object Swapper")), dot.join(" | "));
+}
+
+// -- A framework named as a trailing variant marker ------------------------
+//
+// "Somewhat Okay Snowdrifts - ... - Base Object Swapper" is a mod built FOR
+// BOS, named the way a translation is named after its language. A needle of
+// eight characters or more matches anywhere, so it answered for BOS itself -
+// which would have told a user a framework was installed when it was not.
+static void run_fomod_trailing_framework()
+{
+    std::cout << "=== mod_match: a framework in someone else's name ===\n";
+    const QString bos = QStringLiteral("Base Object Swapper");
+
+    const QStringList variantOnly{
+        QStringLiteral("Somewhat Okay Snowdrifts - Blended Windhelm Bridge "
+                       "Snowdrifts - Base Object Swapper"),
+        QStringLiteral("Lawless - A Bandit Overhaul") };
+    check("a variant built for it does not answer for it",
+          mod_match::installedUnderAnyName(bos, variantOnly).isEmpty(),
+          mod_match::installedUnderAnyName(bos, variantOnly));
+
+    QStringList withReal = variantOnly;
+    withReal << bos;
+    check("the framework itself still does",
+          mod_match::installedUnderAnyName(bos, withReal) == bos);
+
+    // The guard on the guard: the rule is framework names only, because
+    // "Author - Mod Name" is a real and common folder shape where the mod IS
+    // the trailing part.
+    check("an ordinary trailing name is untouched",
+          mod_match::installedUnderAnyName(
+              QStringLiteral("Trade and Barter"),
+              {QStringLiteral("Kryptopyr - Trade and Barter")})
+              == QStringLiteral("Kryptopyr - Trade and Barter"));
+    check("and so is a framework leading a name",
+          mod_match::installedUnderAnyName(
+              bos, {QStringLiteral("Base Object Swapper - updated")})
+              == QStringLiteral("Base Object Swapper - updated"));
+}
+
 // -- ENB, which lives beside the exe and means two things ------------------
 //
 // Lux Via offers "(ENB Light)" against "(No ENB light)" and the wizard said
@@ -2758,6 +2831,14 @@ struct FomodWizardTestHook {
     { return w->m_buttons[si][gi].size(); }
 
     static QString collect(FomodWizard *w) { return w->collectChoices(); }
+    // The nav buttons. Nothing in the suite had ever looked at them, because
+    // until SelectAtLeastOne was enforced nothing could disable them.
+    static QPushButton *nextBtn(FomodWizard *w)    { return w->m_nextBtn; }
+    static QPushButton *installBtn(FomodWizard *w) { return w->m_installBtn; }
+    static QStringList unsatisfied(FomodWizard *w, int page)
+    { return w->unsatisfiedGroups(page); }
+    static QStringList emptyOptional(FomodWizard *w)
+    { return w->emptyOptionalGroups(); }
 
     static QString fomodRoot(const QString &p) { return FomodWizard::findFomodRoot(p); }
 
@@ -4133,12 +4214,92 @@ static bool wizardui_notesContain(FomodWizard *w, int si, int gi, const QString 
     return false;
 }
 
+// The five FOMOD group types, and what each one actually constrains.
+//
+// Only SelectExactlyOne and SelectAtMostOne were ever compared by name; the
+// other three fell into one checkbox branch with nothing holding them. So a
+// SelectAtLeastOne group could be emptied and walked past, and a SelectAll
+// group - "these come as a set" - could be taken apart a box at a time.
+static void run_fomod_group_types()
+{
+    std::cout << "=== wizard: the five group types ===\n";
+    using H = FomodWizardTestHook;
+    auto two = [](const char *type) {
+        return wizardui_oneGroup(wizardui_mkGroup(
+            type, {wizardui_mkPlugin("A"), wizardui_mkPlugin("B")}));
+    };
+
+    {
+        std::cout << "\n[SelectAll: ticked AND locked]\n";
+        auto *w = H::build(two("SelectAll"));
+        check("both ticked",
+              H::btn(w, 0, 0, 0)->isChecked() && H::btn(w, 0, 0, 1)->isChecked());
+        check("and neither can be unticked",
+              !H::btn(w, 0, 0, 0)->isEnabled() && !H::btn(w, 0, 0, 1)->isEnabled());
+        delete w;
+    }
+    {
+        std::cout << "\n[SelectAtLeastOne: the step is not finished while it is empty]\n";
+        auto *w = H::build(two("SelectAtLeastOne"));
+        check("nothing is ticked to begin with",
+              !H::btn(w, 0, 0, 0)->isChecked() && !H::btn(w, 0, 0, 1)->isChecked());
+        check("the group is reported as waiting",
+              H::unsatisfied(w, 0).size() == 1, H::unsatisfied(w, 0).join(", "));
+        check("so Install is refused", !H::installBtn(w)->isEnabled());
+        check("and says which group it is waiting for",
+              !H::installBtn(w)->toolTip().isEmpty(), H::installBtn(w)->toolTip());
+
+        H::btn(w, 0, 0, 1)->setChecked(true);
+        check("ticking one releases it", H::installBtn(w)->isEnabled());
+        check("and nothing is waiting", H::unsatisfied(w, 0).isEmpty());
+
+        H::btn(w, 0, 0, 1)->setChecked(false);
+        check("unticking it blocks again", !H::installBtn(w)->isEnabled());
+        delete w;
+    }
+    {
+        std::cout << "\n[SelectAny: zero is legal, and only worth a word]\n";
+        auto *w = H::build(two("SelectAny"));
+        check("Install is not blocked", H::installBtn(w)->isEnabled());
+        check("nothing is waiting", H::unsatisfied(w, 0).isEmpty());
+        check("but the empty group is noticed",
+              H::emptyOptional(w).size() == 1, H::emptyOptional(w).join(", "));
+        H::btn(w, 0, 0, 0)->setChecked(true);
+        check("and stops being noticed once something is picked",
+              H::emptyOptional(w).isEmpty());
+        delete w;
+    }
+    {
+        // A lone SelectAny option is a yes/no, not a choice between
+        // versions, and it already defaults on - no warning for it.
+        std::cout << "\n[SelectAny with one option is not a version choice]\n";
+        auto *w = H::build(wizardui_oneGroup(wizardui_mkGroup(
+            "SelectAny", {wizardui_mkPlugin("Core files")})));
+        H::btn(w, 0, 0, 0)->setChecked(false);
+        check("left alone", H::emptyOptional(w).isEmpty());
+        delete w;
+    }
+    {
+        // An exclusive group always has something on, so it can never be the
+        // empty group this warns about.
+        std::cout << "\n[exclusive groups are never the empty one]\n";
+        auto *w = H::build(two("SelectExactlyOne"));
+        check("nothing waiting", H::unsatisfied(w, 0).isEmpty());
+        check("and nothing empty", H::emptyOptional(w).isEmpty());
+        delete w;
+    }
+}
+
 static void run_fomod_wizard_engine()
 {
     std::cout << "=== wizard: engine question as checkboxes ===\n";
     using H = FomodWizardTestHook;
     const QStringList quests{QStringLiteral("OpenMW Quest Menu")};
 
+    // Both types render as checkboxes and the engine pass treats them alike;
+    // where they DIFFER - whether the group may be left empty - is pinned by
+    // run_fomod_group_types below, not here. This loop used to be the only
+    // thing either type had, which is how the difference went unnoticed.
     for (const char *type : {"SelectAtLeastOne", "SelectAny"}) {
         std::cout << "\n[" << type << " {OpenMW, MGE XE}]\n";
         auto *w = H::build(wizardui_oneGroup(wizardui_mkGroup(
@@ -6618,6 +6779,8 @@ int main(int argc, char **argv)
     run_fomod_framework_variant();
     run_fomod_denied_mention();
     run_fomod_enb_variant();
+    run_fomod_requirement_sentence_end();
+    run_fomod_trailing_framework();
     run_fomod_fallout4_runtime();
     run_game_runtime_probe();
     run_fomod_image_preview();
@@ -6630,6 +6793,7 @@ int main(int argc, char **argv)
     run_fomod_engine_option();
     run_fomod_choices();
     run_fomod_wizard_ui();
+    run_fomod_group_types();
     run_fomod_wizard_engine();
     run_fomod_conditions();
     run_fomod_lying_encoding();
