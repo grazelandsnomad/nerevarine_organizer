@@ -1173,6 +1173,85 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
             }
         }
 
+        // Pass J: "(ENB Light)" against "(No ENB light)".
+        //
+        // Shaped like Pass H and separate from it for two reasons. The fact
+        // lives BESIDE the game's exe, where nothing else in this file can
+        // look - a modlist does not list ENB and fomod_facts answers for Data
+        // paths only. And the word means two different things: see
+        // chooseEnbVariant, which is where that is decided.
+        //
+        // Runs after G and H and honours what they settled, so a group one of
+        // them already owns is left alone.
+        {
+            const bool csInstalled =
+                !mod_match::installedUnderAnyName(QStringLiteral("Community Shaders"),
+                                                  ctx.installedModNames).isEmpty()
+                || !mod_match::installedUnderAnyName(QStringLiteral("Light Limit Fix"),
+                                                     ctx.installedModNames).isEmpty();
+
+            for (int si = 0; si < steps.size() && si < buttons.size(); ++si) {
+                const FomodStep &step = steps[si];
+                for (int gi = 0; gi < step.groups.size() && gi < buttons[si].size(); ++gi) {
+                    const FomodGroup &group = step.groups[gi];
+                    if (group.type != QLatin1String("SelectExactlyOne")
+                        && group.type != QLatin1String("SelectAtMostOne")) continue;
+                    const quint64 gkey = (quint64(si) << 16) | quint64(gi);
+                    if (settledGroups.contains(gkey) || touchedGroups.contains(gkey))
+                        continue;
+
+                    QStringList names;
+                    for (const FomodPlugin &p : group.plugins) names << p.name.trimmed();
+                    const auto v = fomod::chooseEnbVariant(
+                        names,
+                        ctx.enb == enb_detect::State::Present,
+                        ctx.enb != enb_detect::State::Unknown,
+                        csInstalled);
+                    if (v.pick < 0) continue;
+
+                    Option *enbBtn = buttons[si][gi].value(v.positiveIdx);
+                    Option *noBtn  = buttons[si][gi].value(v.negativeIdx);
+                    if (!enbBtn || !noBtn) continue;
+
+                    // Say WHY, every time. The particle-light answer looks
+                    // wrong at a glance - it recommends the ENB option to
+                    // somebody who has no ENB - so the reason has to be on
+                    // screen or it reads as a bug.
+                    if (v.pick == v.positiveIdx) {
+                        const QString why =
+                            ctx.enb == enb_detect::State::Present
+                                ? QStringLiteral("ENB is installed beside your game.")
+                                : QStringLiteral("Community Shaders renders these "
+                                                 "particle lights, so this is the one "
+                                                 "that fits even without ENB.");
+                        enbBtn->setText(enbBtn->text() + QStringLiteral(" ✅"));
+                        addNoteUnder(enbBtn, why);
+                        addNoteUnder(noBtn,
+                            QStringLiteral("For setups that cannot render them "
+                                           "— yours can, so the other option "
+                                           "keeps the lighting."));
+                    } else {
+                        noBtn->setText(noBtn->text() + QStringLiteral(" ✅"));
+                        addNoteUnder(noBtn,
+                            v.particleFlavour
+                                ? QStringLiteral("No ENB here, and nothing else that "
+                                                 "renders particle lights, so the ENB "
+                                                 "build's lights would never show.")
+                                : QStringLiteral("No ENB beside your game, so the ENB "
+                                                 "build is tuned for something you do "
+                                                 "not run."));
+                        addNoteUnder(enbBtn,
+                            QStringLiteral("Needs ENB, which is not installed beside "
+                                           "your game."));
+                    }
+
+                    Option *pick = buttons[si][gi].value(v.pick);
+                    if (pick && pick->isEnabled()) pick->setChecked(true);
+                    settledGroups.insert(gkey);
+                }
+            }
+        }
+
         // Pass F: options whose description names a mod they REQUIRE.
         //
         // Grand Solitude's "SMIM Rotor" ships ticked and reads "Required

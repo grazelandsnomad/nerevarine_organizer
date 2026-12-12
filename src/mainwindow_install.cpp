@@ -16,6 +16,7 @@
 #include "fs_progress.h"
 #include "install_job.h"
 #include "placeholder_state.h"
+#include "enb_detect.h"
 #include "fomodwizard.h"
 #include "fomod_facts.h"
 #include "fomod_fomm.h"
@@ -438,7 +439,10 @@ void MainWindow::onExtractionSucceeded(const QString &archivePath,
         // And what the profile holds, for the installer's own conditions:
         // "Recommended when 3DNPC_FO4.esp is active", "install these files
         // when prp.esp is".
-        fomodFileFacts());
+        fomodFileFacts(),
+        // And whether ENB is installed beside the exe, which no Data-relative
+        // lookup can see - enb_detect.h.
+        enb_detect::inGameRoot(m_deployFlow->gameRoot()));
         return; // wizard is now shown; callback drives the rest
     }
 

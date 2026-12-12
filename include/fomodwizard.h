@@ -1,5 +1,6 @@
 #pragma once
 
+#include "enb_detect.h"
 #include "fomod_conditions.h"
 #include "fomod_install.h"
 #include "fomod_types.h"
@@ -46,7 +47,8 @@ public:
         const QString &gameId = {},
         const QStringList &installedNexusUrls = {},
         const game_runtime::Probe &runtime = {},
-        const fomod::FileStateFn &fileState = {});
+        const fomod::FileStateFn &fileState = {},
+        enb_detect::State enb = enb_detect::State::Unknown);
 
     // What the user decided. Nothing is copied yet: copying a big installer's
     // picks takes minutes, so the caller carries the plan out on a worker
@@ -80,7 +82,8 @@ public:
         // What the profile holds at a Data path, for the installer's own
         // conditions ("Recommended when 3DNPC_FO4.esp is active"); empty
         // answers nothing. See fomod_facts.h.
-        const fomod::FileStateFn &fileState = {});
+        const fomod::FileStateFn &fileState = {},
+        enb_detect::State enb = enb_detect::State::Unknown);
 
     // True when archiveRoot has fomod/ModuleConfig.xml (case-insensitive).
     static bool hasFomod(const QString &archiveRoot);
@@ -195,6 +198,7 @@ private:
     // What the profile holds at a Data path, asked by the installer's own
     // conditions: the plan's option types and the conditional installs.
     fomod::FileStateFn   m_fileState;
+    enb_detect::State    m_enb = enb_detect::State::Unknown;
     QList<FomodFile>     m_requiredFiles;
     QList<FomodFile>     m_requiredFolders;
     QList<FomodStep>     m_steps;

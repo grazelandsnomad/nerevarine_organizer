@@ -366,6 +366,46 @@ LanguageTag classifyLanguageOption(const QString &optionName);
 // "No-BOS", "Non-BOS", "without BOS" - resolved to its full name, or "".
 QString negatedModIn(const QString &optionName);
 
+// -- ENB, and the two different questions hiding behind the word -------
+//
+// An installer offering "(ENB Light)" against "(No ENB light)" looks like the
+// framework variants above, and is not quite: the fact it turns on lives
+// beside the game's exe rather than in the modlist, and the word ENB means
+// two different things depending on what the pair is about.
+//
+//   * "ENB LIGHT", or particle lights. The ENB option ships meshes carrying
+//     particle-light data. Light Limit Fix - folded into Community Shaders at
+//     1.4 - reads that same format; it is the mod that makes particle lights
+//     work WITHOUT ENB. So a Community Shaders user wants the ENB option,
+//     and telling them otherwise throws away every candle and fireplace.
+//   * Bare "ENB": water, glass, post-processing tuned for ENB's own shaders.
+//     Community Shaders argues for the OTHER half there - it is not ENB and
+//     will not run those.
+//
+// Getting those two backwards is the whole reason this is a separate
+// function rather than a wider negation table.
+struct EnbVariantChoice {
+    int  positiveIdx    = -1;    // the ENB option
+    int  negativeIdx    = -1;    // the "No ENB" option
+    bool particleFlavour = false; // the pair is about ENB *light* meshes
+    int  pick           = -1;    // -1: not this shape, or not knowable
+};
+
+// Decide an exclusive pair of ENB / no-ENB options.
+//
+// `enbKnown` false means the game folder could not be looked in, and then
+// only the particle flavour can still be answered - Community Shaders in the
+// modlist settles that one on its own. Everything else returns pick = -1,
+// because a profile with no resolved game folder has not told us ENB is
+// absent; it has told us nothing.
+//
+// Strict about the shape, like chooseFrameworkVariant: exactly one option
+// denying ENB and exactly one other naming it. A three-way group, two
+// denials or a lone mention is some other question.
+EnbVariantChoice chooseEnbVariant(const QStringList &optionNames,
+                                  bool enbPresent, bool enbKnown,
+                                  bool particleLights);
+
 // Does `label` say the user does NOT have the mod it mentions as `token`?
 //
 // negatedModIn answers a narrower question and must keep answering it: it

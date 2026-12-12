@@ -192,11 +192,13 @@ FomodWizard::run(const QString &archiveRoot,
                  const QString &gameId,
                  const QStringList &installedNexusUrls,
                  const game_runtime::Probe &runtime,
-                 const fomod::FileStateFn &fileState)
+                 const fomod::FileStateFn &fileState,
+                 enb_detect::State enb)
 {
     FomodWizard dlg(archiveRoot, parent);
     dlg.m_runtime           = runtime;
     dlg.m_fileState         = fileState;
+    dlg.m_enb               = enb;
     dlg.m_priorChoices      = priorChoices;
     dlg.m_installedModNames = installedModNames;
     dlg.m_gameId            = gameId;
@@ -239,10 +241,12 @@ void FomodWizard::showAsync(
     const QString &gameId,
     const QStringList &installedNexusUrls,
     const game_runtime::Probe &runtime,
-    const fomod::FileStateFn &fileState)
+    const fomod::FileStateFn &fileState,
+    enb_detect::State enb)
 {
     auto *dlg = new FomodWizard(archiveRoot, parent);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->m_enb               = enb;
     dlg->m_priorChoices      = priorChoices;
     dlg->m_installedModNames = installedModNames;
     dlg->m_gameId            = gameId;
@@ -915,6 +919,7 @@ void FomodWizard::buildUi()
     ctx.runtime            = m_runtime;
     ctx.fileState          = m_fileState;
     ctx.priorChoices       = m_priorChoices;
+    ctx.enb                = m_enb;
     const fomod::Plan plan = fomod::planSelections(m_steps, ctx);
     for (int si = 0; si < plan.size() && si < m_buttons.size(); ++si) {
         for (int gi = 0; gi < plan[si].size() && gi < m_buttons[si].size(); ++gi) {

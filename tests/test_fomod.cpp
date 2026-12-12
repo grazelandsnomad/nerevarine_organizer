@@ -10,6 +10,7 @@
 #include "mod_aliases.h"
 #include "fomod_scripts.h"
 #include "fomod_install.h"
+#include "enb_detect.h"
 #include "fomod_plan.h"
 #include "fomod_facts.h"
 #include "fs_progress.h"
@@ -1947,6 +1948,123 @@ static void run_fomod_denied_mention()
               c.absentName == QStringLiteral("Unofficial Skyrim Special Edition Patch"),
               c.absentName);
     }
+}
+
+// -- ENB, which lives beside the exe and means two things ------------------
+//
+// Lux Via offers "(ENB Light)" against "(No ENB light)" and the wizard said
+// nothing, so the installer's default stood. The naive rule - no ENB, so pick
+// No ENB light - is WRONG on a Community Shaders list: the ENB option only
+// ships meshes carrying particle-light data, and Light Limit Fix (folded into
+// CS at 1.4) is what renders them without ENB. Picking the other half throws
+// away every candle.
+static void run_fomod_enb_variant()
+{
+    std::cout << "=== enb_detect + fomod_hint (the ENB question) ===\n";
+
+    std::cout << "\n[what counts as ENB beside the exe]\n";
+    {
+        QTemporaryDir dir;
+        auto touch = [&](const QString &rel) {
+            QFile f(dir.path() + "/" + rel);
+            (void)f.open(QIODevice::WriteOnly);
+            f.close();
+        };
+        using St = enb_detect::State;
+        check("a root we can look in, with nothing in it, is a real Absent",
+              enb_detect::inGameRoot(dir.path()) == St::Absent);
+        check("a missing root decides nothing",
+              enb_detect::inGameRoot(dir.path() + "/nope") == St::Unknown);
+        check("and so does no root at all",
+              enb_detect::inGameRoot(QString()) == St::Unknown);
+
+        // ReShade drops the same filename, which is why the DLL alone is not
+        // allowed to answer.
+        touch(QStringLiteral("d3d11.dll"));
+        check("a wrapper DLL on its own is not ENB",
+              enb_detect::inGameRoot(dir.path()) == St::Absent);
+
+        touch(QStringLiteral("enbseries.ini"));
+        check("the DLL plus ENB's own ini is",
+              enb_detect::inGameRoot(dir.path()) == St::Present);
+    }
+    {   // The presets folder answers too, and case never matters on a Linux
+        // disk holding a Windows game's files.
+        QTemporaryDir dir;
+        QFile f(dir.path() + "/D3D11.DLL");
+        (void)f.open(QIODevice::WriteOnly);
+        f.close();
+        QDir().mkpath(dir.path() + "/ENBSeries");
+        check("a wrapper plus the presets folder, whatever the case",
+              enb_detect::inGameRoot(dir.path()) == enb_detect::State::Present);
+    }
+
+    std::cout << "\n[the particle-light pair: Community Shaders answers it]\n";
+    const QStringList lux{ QStringLiteral("Lux Resource Pack (ENB Light)"),
+                           QStringLiteral("Lux Resource Pack (No ENB light)") };
+    {   // The reported case: no ENB, Community Shaders present.
+        const auto v = fomod::chooseEnbVariant(lux, /*enbPresent=*/false,
+                                               /*enbKnown=*/true, /*particle=*/true);
+        check("the pair is recognised", v.positiveIdx == 0 && v.negativeIdx == 1);
+        check("and read as the particle-light question", v.particleFlavour);
+        check("the ENB option is picked even with no ENB", v.pick == 0,
+              QString::number(v.pick));
+    }
+    {
+        const auto v = fomod::chooseEnbVariant(lux, false, true, false);
+        check("without ENB and without Community Shaders, the other half wins",
+              v.pick == 1, QString::number(v.pick));
+    }
+    {
+        const auto v = fomod::chooseEnbVariant(lux, true, true, false);
+        check("ENB installed picks the ENB half", v.pick == 0);
+    }
+    {   // Community Shaders settles this flavour on its own, so an unreadable
+        // game folder is no obstacle.
+        const auto v = fomod::chooseEnbVariant(lux, false, /*enbKnown=*/false, true);
+        check("Community Shaders answers even with the game folder unknown",
+              v.pick == 0);
+        const auto q = fomod::chooseEnbVariant(lux, false, /*enbKnown=*/false, false);
+        check("but with neither, an unknown game folder decides nothing",
+              q.pick == -1 && q.positiveIdx == 0, QString::number(q.pick));
+    }
+
+    std::cout << "\n[the plain pair: Community Shaders is not ENB]\n";
+    const QStringList plain{ QStringLiteral("ENB version"),
+                             QStringLiteral("Non-ENB version") };
+    {
+        // The row that makes the distinction worth having. Water and glass
+        // tuned for ENB's shaders do nothing under Community Shaders.
+        const auto v = fomod::chooseEnbVariant(plain, false, true, /*particle=*/true);
+        check("not the particle question", !v.particleFlavour);
+        check("so Community Shaders does NOT vote for the ENB half",
+              v.pick == 1, QString::number(v.pick));
+        check("ENB installed still picks it",
+              fomod::chooseEnbVariant(plain, true, true, false).pick == 0);
+        check("and an unknown game folder decides nothing",
+              fomod::chooseEnbVariant(plain, false, false, true).pick == -1);
+    }
+
+    std::cout << "\n[shapes this is not]\n";
+    check("a three-way group is some other question",
+          fomod::chooseEnbVariant({QStringLiteral("ENB"), QStringLiteral("No ENB"),
+                                   QStringLiteral("Both")}, true, true, true).pick == -1);
+    check("two denials are not a pair",
+          fomod::chooseEnbVariant({QStringLiteral("No ENB light"),
+                                   QStringLiteral("Without ENB")}, true, true, true).pick == -1);
+    check("a lone mention is not a pair",
+          fomod::chooseEnbVariant({QStringLiteral("ENB Light"),
+                                   QStringLiteral("Performance")}, true, true, true).pick == -1);
+    check("a group that never mentions ENB is left alone",
+          fomod::chooseEnbVariant({QStringLiteral("2K"), QStringLiteral("4K")},
+                                  true, true, true).pick == -1);
+    // An opt-out is not a third answer to the question, so it does not
+    // disqualify the pair - the distinction "Both" above is on the other
+    // side of.
+    check("but an opt-out beside the pair still answers",
+          fomod::chooseEnbVariant({QStringLiteral("ENB Light"),
+                                   QStringLiteral("No ENB light"),
+                                   QStringLiteral("None")}, true, true, true).pick == 0);
 }
 
 // -- Which game build is installed -----------------------------------------
@@ -4641,6 +4759,69 @@ static void plan_testHaveAndDontHavePair()
     }
 }
 
+// Lux Via step 1, end to end, with the machine fact the pass turns on.
+static void plan_testEnbPair()
+{
+    auto mk = [](const QString &name) {
+        FomodPlugin p; p.name = name; p.type = QStringLiteral("Optional"); return p;
+    };
+    FomodGroup g;
+    g.name    = QStringLiteral("Lux Resource Pack");
+    g.type    = QStringLiteral("SelectExactlyOne");
+    g.plugins = { mk(QStringLiteral("Lux Resource Pack (ENB Light)")),
+                  mk(QStringLiteral("Lux Resource Pack (No ENB light)")) };
+    FomodStep st;
+    st.name   = QStringLiteral("Main plugin and resources");
+    st.groups = { g };
+
+    {
+        std::cout << "\n[planSelections: no ENB, but Community Shaders renders them]\n";
+        fomod::PlanContext ctx;
+        ctx.gameId            = QStringLiteral("skyrimanniversaryedition");
+        ctx.enb               = enb_detect::State::Absent;
+        ctx.installedModNames = { QStringLiteral("Community Shaders"),
+                                  QStringLiteral("Lawless - A Bandit Overhaul") };
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        check("the ENB-light option is the pick", p[0][0].options[0].checked);
+        check("and says why, since it looks wrong at a glance",
+              p[0][0].options[0].notes.join(' ').contains(QStringLiteral("Community Shaders")),
+              p[0][0].options[0].notes.join(" | "));
+        check("the other half is not ticked", !p[0][0].options[1].checked);
+
+        // A machine fact outranks a stored pick, the invariant every other
+        // fact-driven pass closes on.
+        fomod::PlanContext again = ctx;
+        again.priorChoices = fomod_choices::encode({st}, {fomod_choices::key(0, 0, 1)});
+        check("a stored No-ENB pick does not override it",
+              fomod::planSelections({st}, again)[0][0].options[0].checked);
+    }
+    {
+        std::cout << "\n[planSelections: nothing that can render them]\n";
+        fomod::PlanContext ctx;
+        ctx.gameId            = QStringLiteral("skyrimanniversaryedition");
+        ctx.enb               = enb_detect::State::Absent;
+        ctx.installedModNames = { QStringLiteral("Lawless - A Bandit Overhaul") };
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        check("the No-ENB option is the pick", p[0][0].options[1].checked);
+        check("and the ENB one says what it needs",
+              p[0][0].options[0].notes.join(' ').contains(QStringLiteral("Needs ENB")),
+              p[0][0].options[0].notes.join(" | "));
+    }
+    {
+        std::cout << "\n[planSelections: the game folder could not be read]\n";
+        fomod::PlanContext ctx;
+        ctx.gameId            = QStringLiteral("skyrimanniversaryedition");
+        ctx.enb               = enb_detect::State::Unknown;
+        ctx.installedModNames = { QStringLiteral("Lawless - A Bandit Overhaul") };
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        check("nothing is claimed",
+              !p[0][0].options[0].text.contains(QStringLiteral("✅"))
+                  && !p[0][0].options[1].text.contains(QStringLiteral("✅")));
+        check("and the installer's own default is left standing",
+              p[0][0].options[0].notes.isEmpty() && p[0][0].options[1].notes.isEmpty());
+    }
+}
+
 static void plan_testInstallerOwnPartIsNotAMod()
 {
     std::cout << "\n[planSelections: \"Core\" is not Core Impact Framework]\n";
@@ -4856,6 +5037,7 @@ static void run_fomod_wizard_ui()
     plan_testInstallerOwnPartIsNotAMod();
     plan_testAcronymOptionFindsTheSpelledOutMod();
     plan_testHaveAndDontHavePair();
+    plan_testEnbPair();
     plan_testGroupsIdentifiedByTheModlistAndByCombination();
     wizardui_testCorpusCapture();
 
@@ -6435,6 +6617,7 @@ int main(int argc, char **argv)
     run_fomod_previs_baseline();
     run_fomod_framework_variant();
     run_fomod_denied_mention();
+    run_fomod_enb_variant();
     run_fomod_fallout4_runtime();
     run_game_runtime_probe();
     run_fomod_image_preview();

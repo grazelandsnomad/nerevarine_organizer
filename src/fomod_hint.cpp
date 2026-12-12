@@ -1182,6 +1182,65 @@ chooseFrameworkVariant(const QStringList &optionNames,
     return out;
 }
 
+EnbVariantChoice chooseEnbVariant(const QStringList &optionNames,
+                                  bool enbPresent, bool enbKnown,
+                                  bool particleLights)
+{
+    static const QString kEnb = QStringLiteral("ENB");
+    static const QRegularExpression kMentions(
+        QStringLiteral("\\bENB\\b"), QRegularExpression::CaseInsensitiveOption);
+
+    EnbVariantChoice out;
+
+    // Exactly one denial and exactly one plain mention. mentionIsNegated is
+    // the same test the USSEP pair uses, so "No ENB light", "non-ENB" and
+    // "without ENB" all land on the same side.
+    for (int i = 0; i < optionNames.size(); ++i) {
+        const QString &n = optionNames[i];
+        if (!kMentions.match(n).hasMatch()) {
+            // A third answer that is not about ENB at all - "Both", a
+            // texture size, a performance variant - means this group asks
+            // something wider than the two-way question, and picking one of
+            // two halves of it would be a guess. An opt-out is not a third
+            // answer, so it does not disqualify the pair.
+            if (isOptOut(n)) continue;
+            return {};
+        }
+        if (mentionIsNegated(n, kEnb)) {
+            if (out.negativeIdx >= 0) return {};
+            out.negativeIdx = i;
+        } else {
+            if (out.positiveIdx >= 0) return {};
+            out.positiveIdx = i;
+        }
+    }
+    if (out.positiveIdx < 0 || out.negativeIdx < 0) return {};
+
+    // Which of the two questions this is. "Light" or "particle" anywhere in
+    // either label makes it the mesh question; Lux writes it "ENB Light",
+    // others "ENB particle lights".
+    static const QRegularExpression kLight(
+        QStringLiteral("\\b(?:light|lights|particle|particles)\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    out.particleFlavour = kLight.match(optionNames[out.positiveIdx]).hasMatch()
+                       || kLight.match(optionNames[out.negativeIdx]).hasMatch();
+
+    if (out.particleFlavour) {
+        // Community Shaders renders these without ENB, so it answers the
+        // question on its own even when the game folder could not be read.
+        if (enbPresent || particleLights) { out.pick = out.positiveIdx; return out; }
+        if (enbKnown)                     { out.pick = out.negativeIdx; return out; }
+        return out;                        // nothing installed that renders them,
+                                           // and no idea about ENB: say nothing
+    }
+
+    // The plain question. Community Shaders is not ENB and deliberately does
+    // not vote here.
+    if (!enbKnown) return out;
+    out.pick = enbPresent ? out.positiveIdx : out.negativeIdx;
+    return out;
+}
+
 EngineOption engineOption(const QString &optionName)
 {
     // Words that dress an engine name up without naming anything else:

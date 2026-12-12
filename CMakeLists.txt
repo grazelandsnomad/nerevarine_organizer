@@ -155,6 +155,7 @@ set(CORE_SOURCES
     src/vanilla_text.cpp
     src/translation_coverage.cpp
     src/translation_names.cpp
+    src/enb_detect.cpp
     src/scan_overlay.cpp
     src/variant_picker.cpp
     src/firstrunwizard.cpp
@@ -280,6 +281,7 @@ set(CORE_SOURCES
     include/target_language.h
     include/language_guess.h
     include/translation_names.h
+    include/enb_detect.h
     include/lore_overrides.h
     include/mod_package.h
     include/term_protect.h

@@ -100,6 +100,17 @@ public:
     };
     GameData gameData();
 
+    // The folder the game's executable sits in - Data/'s parent for most
+    // games, whatever the adapter says otherwise. "" when the Data folder
+    // cannot be resolved; never prompts.
+    //
+    // Exposed because everything a mod puts BESIDE the game rather than in
+    // Data/ is invisible to the rest of the app: fomod_facts answers for
+    // Data-relative paths only, and asked about one above it will answer
+    // Missing with confidence. ENB is the case that needed this - it is
+    // d3d11.dll and enbseries.ini in this folder and nothing in Data at all.
+    QString gameRoot();
+
     // -- Bethesda.net Creations the game downloaded (creations.h) ----------
     // A row for each download that has none, and a word when a waiting row's
     // files have arrived. Coalesced; runs after a profile load and when the

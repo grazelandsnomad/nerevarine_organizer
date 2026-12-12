@@ -2604,6 +2604,17 @@ const game_runtime::Probe &DeployFlow::gameRuntimeProbe()
 // Read where skseFindingsFor reads it: the resolved Data/ (no prompt) and the
 // profile's deploy manifest. Not cached - a deploy changes the answer, and
 // the reading is one small JSON file.
+QString DeployFlow::gameRoot()
+{
+    if (!m_shell.hasProfile()) return {};
+    const QString id = m_shell.currentGameId();
+    const GameAdapter *adapter = GameAdapterRegistry::find(id);
+    if (!adapter || adapter->dataSubdir().isEmpty()) return {};
+    return bethesdaGameRoot(adapter,
+                            bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
+                                                   /*allowPrompt=*/false));
+}
+
 DeployFlow::GameData DeployFlow::gameData()
 {
     GameData out;

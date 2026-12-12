@@ -38,6 +38,7 @@
 //
 // Qt Core only.
 
+#include "enb_detect.h"
 #include "fomod_conditions.h"
 #include "fomod_types.h"
 #include "game_runtime.h"
@@ -59,6 +60,10 @@ struct PlanContext {
     // installer's own conditions; empty answers nothing.
     FileStateFn         fileState;
     QString             priorChoices;        // fomod_choices::encode, from a previous install
+    // Whether ENB is installed beside the game's exe. Not a Data path, so
+    // fileState above cannot answer it - see enb_detect.h. Unknown by
+    // default, which keeps the ENB pass silent rather than guessing.
+    enb_detect::State   enb = enb_detect::State::Unknown;
 };
 
 struct OptionPlan {
