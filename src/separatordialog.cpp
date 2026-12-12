@@ -96,6 +96,12 @@ static const QList<Preset> PRESETS = {
     // background was darkened from the first pick to earn 6.20:1 rather than
     // 5.09, which cost only distance it had to spare.
     {"🦌", "sep_preset_wildlife",     QColor("#7A4E30"), QColor("#FBEEDC")},
+    // Economy: pale on deep verdigris - the colour coin goes, which is also
+    // the gap in the table. A plain emerald sat 50 from Monsters / Creatures
+    // and both read as "dark green" at a glance; pulling it toward teal puts
+    // it 64 from its nearest neighbour. Distinct from Balance, which is
+    // difficulty rather than money. 8.29:1.
+    {"💰", "sep_preset_economy",      QColor("#0A5247"), QColor("#F0F7E6")},
 };
 
 SeparatorDialog::SeparatorDialog(QWidget *parent)
