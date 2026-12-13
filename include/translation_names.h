@@ -29,6 +29,13 @@
 //   Civil War Aftermath Ver. Spanish              -> Civil War Aftermath SE
 //   JK's Whiterun Outskirts - Spanish Translation -> JK's Whiterun Outskirts
 //   Grand Solitude Spanish  -> Grand Solitude - The Walls of High King Erling
+//   Darkend SE Spanish                            -> Darkend
+//   Embershard Mine - Revisited-spanish
+//                           by xlwarrior          -> Embershard Mine - Revisited
+//   Pandorable's NPCs - males 2 - Spanish
+//                           Translation           -> Pandorable's NPCs - males 2
+//
+// The same list grown to 235 mods holds 64 of them, all read by eye.
 //
 // What it deliberately does NOT match is a base whose name has been rewritten
 // rather than decorated. "RS Children Overhaul - Spanish" against "RSSE
@@ -82,7 +89,11 @@ QString stripLanguageTail(const QString &modName, const QString &targetLanguage,
 // The form two names are compared in: version chains, Nexus download tails,
 // punctuation and accents all removed, so "JK's Whiterun Outskirts  -" and
 // "JKs Whiterun Outskirts" land on the same key.
-QString matchKey(const QString &modName);
+// `keepNumbers` decides what a bare number means. Kept, "males 2" is its
+// own mod and pairs with its own translation; dropped, a base carrying a
+// stray version the translation lacks still meets it. pairs() needs both,
+// in that order - see its note.
+QString matchKey(const QString &modName, bool keepNumbers = false);
 
 } // namespace translation_names
 

@@ -242,6 +242,84 @@ void testSiblingTranslationsDoNotPairWithEachOther()
           sourceOf(rows, QStringLiteral("Olenveld Italiano")) == QStringLiteral("Olenveld"));
 }
 
+// Four more real shapes, each of which paired with nothing (or with the
+// wrong mod) until the names were read a little more carefully.
+void testTheShapesThatUsedToMiss()
+{
+    std::cout << "\n[an edition tag, a glued marker, an author credit]\n";
+
+    const QList<Row> ed = mods({QStringLiteral("Darkend"),
+                                QStringLiteral("Darkend SE Spanish")});
+    check("the edition tag is not part of the name",
+          sourceOf(ed, QStringLiteral("Darkend SE Spanish"))
+              == QStringLiteral("Darkend"));
+
+    // The risk the tag-dropping carries: two genuinely different rows that
+    // differ only by the tag. The exact match has to win over the loose one.
+    const QList<Row> both = mods({QStringLiteral("Falskaar"),
+                                  QStringLiteral("Falskaar SE"),
+                                  QStringLiteral("Falskaar SE - Spanish")});
+    check("and where both editions are installed, the exact one wins",
+          sourceOf(both, QStringLiteral("Falskaar SE - Spanish"))
+              == QStringLiteral("Falskaar SE"),
+          sourceOf(both, QStringLiteral("Falskaar SE - Spanish")));
+
+    const QList<Row> glued = mods({
+        QStringLiteral("Embershard Mine - Revisited"),
+        QStringLiteral("Embershard Mine - Revisited-spanish by xlwarrior"),
+        QStringLiteral("Ustengrav - Revisited"),
+        QStringLiteral("Ustengrav - Revisited-Spanish by xlwarrior"),
+    });
+    check("a hyphen-glued marker behind an author credit still reads",
+          sourceOf(glued, QStringLiteral("Embershard Mine - Revisited-spanish by xlwarrior"))
+              == QStringLiteral("Embershard Mine - Revisited"));
+    check("and the author's other mod is not confused with it",
+          sourceOf(glued, QStringLiteral("Ustengrav - Revisited-Spanish by xlwarrior"))
+              == QStringLiteral("Ustengrav - Revisited"));
+
+    // The guard on the author rule: a credit alone claims no language, so a
+    // mod simply named after its author pairs with nothing.
+    const QList<Row> credit = mods({QStringLiteral("Some Mod"),
+                                    QStringLiteral("Some Mod by Someone")});
+    check("an author credit with no language word behind it pairs nothing",
+          translation_names::pairs(credit, QStringLiteral("spanish")).isEmpty());
+}
+
+// A bare number is a version on one name and a sequel on the next, and the
+// only way to have both is to read the list twice. A later simplification
+// that keeps only one of the two passes breaks exactly one of these.
+void testASequelNumberIsNotAVersion()
+{
+    std::cout << "\n[a number that means the mod, and one that means nothing]\n";
+
+    const QList<Row> rows = mods({
+        QStringLiteral("Pandorable's NPCs - males"),
+        QStringLiteral("Pandorable's NPCs - males - Spanish Translation"),
+        QStringLiteral("Pandorable's NPCs - males 2"),
+        QStringLiteral("Pandorable's NPCs - males 2 - Spanish Translation"),
+    });
+    check("the sequel's translation takes the sequel",
+          sourceOf(rows, QStringLiteral("Pandorable's NPCs - males 2 - Spanish Translation"))
+              == QStringLiteral("Pandorable's NPCs - males 2"),
+          sourceOf(rows, QStringLiteral("Pandorable's NPCs - males 2 - Spanish Translation")));
+    check("and the first one still takes the first",
+          sourceOf(rows, QStringLiteral("Pandorable's NPCs - males - Spanish Translation"))
+              == QStringLiteral("Pandorable's NPCs - males"),
+          sourceOf(rows, QStringLiteral("Pandorable's NPCs - males - Spanish Translation")));
+
+    // The other half: a version sitting in the middle of the base's name,
+    // which the translation never carried. Only the second pass reaches it.
+    const QList<Row> ver = mods({
+        QStringLiteral("Traverse the Ulvenwald - 3.3 - Trees and Forests of Skyrim"),
+        QStringLiteral("Traverse the Ulvenwald - Trees and Forests of Skyrim"
+                       " - Castellano - Spanish"),
+    });
+    check("a stray version in the base is still ignored",
+          sourceOf(ver, QStringLiteral("Traverse the Ulvenwald - Trees and Forests of Skyrim"
+                                       " - Castellano - Spanish"))
+              == QStringLiteral("Traverse the Ulvenwald - 3.3 - Trees and Forests of Skyrim"));
+}
+
 void testAccentsFold()
 {
     std::cout << "\n[the same word, spelled with and without accents]\n";
@@ -286,6 +364,19 @@ void testMatchKey()
     check("accents fold",
           translation_names::matchKey(QStringLiteral("Traducción"))
               == QStringLiteral("traduccion"));
+    check("an edition tag goes either way",
+          translation_names::matchKey(QStringLiteral("Darkend SE"))
+              == QStringLiteral("darkend")
+              && translation_names::matchKey(QStringLiteral("Darkend SE"), true)
+                     == QStringLiteral("darkend"));
+    check("a bare number stays only when numbers are kept",
+          translation_names::matchKey(QStringLiteral("NPCs - males 2"))
+                  == QStringLiteral("npcs males")
+              && translation_names::matchKey(QStringLiteral("NPCs - males 2"), true)
+                     == QStringLiteral("npcs males 2"));
+    check("but a 'v2' is a version in both modes",
+          translation_names::matchKey(QStringLiteral("Some Mod v2"), true)
+              == QStringLiteral("some mod"));
 }
 
 void testStripLanguageTail()
@@ -321,6 +412,8 @@ int main(int argc, char **argv)
     testTheIsoCodeTrap();
     testWhatIsNotATranslation();
     testSiblingTranslationsDoNotPairWithEachOther();
+    testTheShapesThatUsedToMiss();
+    testASequelNumberIsNotAVersion();
     testAccentsFold();
     testMatchKey();
     testStripLanguageTail();

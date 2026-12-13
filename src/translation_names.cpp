@@ -8,6 +8,8 @@
 #include <QSet>
 #include <QStringList>
 
+#include <algorithm>
+
 namespace translation_names {
 namespace {
 
@@ -80,6 +82,33 @@ bool claimsLanguage(const QString &text, const QString &targetLanguage,
 // A bracketed group at the very end: returns its inner text and sets `start`
 // to the index of the opening bracket. Empty when the name does not end in
 // one.
+// The edition a Skyrim mod was built for is not part of its name: "Darkend
+// SE" and "Darkend" are one mod, and the translation of it is routinely named
+// after only one of the two. matchKey therefore drops these.
+const QSet<QString> &editionTags()
+{
+    static const QSet<QString> kEdition = {
+        QStringLiteral("se"), QStringLiteral("sse"), QStringLiteral("ae"),
+        QStringLiteral("le"), QStringLiteral("vr"),
+    };
+    return kEdition;
+}
+
+// The tags matchKey dropped, folded and sorted, as one comparable string.
+// Not part of the name, but a tie-break: where "Falskaar" and "Falskaar SE"
+// are both installed and both answer to the same key, "Falskaar SE - Spanish"
+// means the second one.
+QString editionTail(const QString &name)
+{
+    static const QRegularExpression kNotWord(QStringLiteral("[^\\p{L}\\p{N}]+"));
+    QStringList tags;
+    for (const QString &w :
+         target_language::foldForMatch(name).split(kNotWord, Qt::SkipEmptyParts))
+        if (editionTags().contains(w) && !tags.contains(w)) tags << w;
+    tags.sort();
+    return tags.join(QLatin1Char(' '));
+}
+
 QString trailingBracket(const QString &s, int *start)
 {
     if (s.isEmpty()) return {};
@@ -97,7 +126,10 @@ QString trailingBracket(const QString &s, int *start)
 
 } // namespace
 
-QString matchKey(const QString &modName)
+static QList<Pair> pairsOnce(const QList<Row> &rows,
+                             const QString &targetLanguage, bool keepNumbers);
+
+QString matchKey(const QString &modName, bool keepNumbers)
 {
     // A Nexus download keeps its id and version in the folder name, and the
     // same mod's translation rarely kept the same one.
@@ -124,7 +156,13 @@ QString matchKey(const QString &modName)
     QStringList out;
     out.reserve(raw.size());
     for (const QString &w : raw) {
-        if (kVersion.match(w).hasMatch()) continue;
+        if (editionTags().contains(w)) continue;
+        // A bare number can be a sequel - "Pandorable's NPCs - males 2" is
+        // not "males" - so whether it survives is the caller's question, not
+        // this one's. A "v2" is a version either way.
+        if (kVersion.match(w).hasMatch()
+            && (!keepNumbers || w.startsWith(QLatin1Char('v'))))
+            continue;
         // A download's hash tail: long, and mixed letters and digits. A real
         // word that length is all letters, so the digits are what tell them
         // apart ("Yj6wQRvIp" goes, "Predators" stays).
@@ -191,6 +229,23 @@ QString stripLanguageTail(const QString &modName, const QString &targetLanguage,
             s.truncate(cut);
             continue;
         }
+        // An author credit, peeled BEFORE a marker is found - unlike the
+        // noise above, which only runs after one. "Embershard Mine -
+        // Revisited-spanish by xlwarrior" stops dead on "xlwarrior"
+        // otherwise, and the marker one token further in is never reached.
+        //
+        // It still takes a marker behind it to make a pair, so a mod simply
+        // called "Some Mod by Someone" is left alone.
+        if (!found) {
+            static const QRegularExpression kByAuthor(
+                QStringLiteral("\\bby\\s+\\S+(?:\\s+\\S+)?\\s*$"),
+                QRegularExpression::CaseInsensitiveOption);
+            const auto m = kByAuthor.match(s);
+            if (m.hasMatch() && m.capturedStart() > 0) {
+                s.truncate(m.capturedStart());
+                continue;
+            }
+        }
         break;
     }
 
@@ -202,9 +257,34 @@ QString stripLanguageTail(const QString &modName, const QString &targetLanguage,
 
 QList<Pair> pairs(const QList<Row> &rows, const QString &targetLanguage)
 {
+    // Matched twice, numbers kept and then dropped, taking the numbered
+    // answer wherever it found one.
+    //
+    // Neither pass alone is right. With numbers, "Pandorable's NPCs - males 2
+    // - Spanish Translation" meets "males 2" and its sibling meets "males" -
+    // where dropping the 2 collapsed both translations onto whichever row
+    // came first, and the sequel's translation hung off the wrong mod.
+    // Without numbers, "Traverse the Ulvenwald - Trees..." still meets a base
+    // that carries a stray "3.3" the translation never had. So: the stricter
+    // reading first, the looser one only for what it left over.
+    QList<Pair> out = pairsOnce(rows, targetLanguage, /*keepNumbers=*/true);
+    QSet<int> answered;
+    for (const Pair &p : out) answered.insert(p.translation);
+    for (const Pair &p : pairsOnce(rows, targetLanguage, /*keepNumbers=*/false))
+        if (!answered.contains(p.translation)) out << p;
+
+    std::sort(out.begin(), out.end(),
+              [](const Pair &a, const Pair &b) { return a.translation < b.translation; });
+    return out;
+}
+
+static QList<Pair> pairsOnce(const QList<Row> &rows, const QString &targetLanguage,
+                             bool keepNumbers)
+{
     struct Entry {
         QString key;        // matchKey of the whole name
         QString stripped;   // matchKey of the name minus its language tail
+        QString edition;    // the edition tags matchKey dropped, for ties
         QString language;
         bool    claims = false;
     };
@@ -214,11 +294,13 @@ QList<Pair> pairs(const QList<Row> &rows, const QString &targetLanguage)
     for (const Row &r : rows) {
         Entry e;
         if (r.isMod) {
-            e.key = matchKey(r.name);
+            e.key     = matchKey(r.name, keepNumbers);
+            e.edition = editionTail(r.name);
             QString lang;
             const QString base = stripLanguageTail(r.name, targetLanguage, &lang);
             if (!base.isEmpty()) {
-                e.stripped = matchKey(base);
+                e.stripped = matchKey(base, keepNumbers);
+                e.edition  = editionTail(base);
                 e.language = lang;
                 e.claims   = !e.stripped.isEmpty();
             }
@@ -231,7 +313,8 @@ QList<Pair> pairs(const QList<Row> &rows, const QString &targetLanguage)
         if (!info[i].claims) continue;
         const QString &want = info[i].stripped;
 
-        int best = -1, bestDiff = 0;
+        int  best = -1, bestDiff = 0;
+        bool bestEdition = false;
         for (int j = 0; j < info.size(); ++j) {
             if (j == i || !rows[j].isMod || info[j].key.isEmpty()) continue;
             // A row that announces a language of its own is a sibling
@@ -256,9 +339,21 @@ QList<Pair> pairs(const QList<Row> &rows, const QString &targetLanguage)
                     continue;
                 diff = longSide.size() - shortSide.size();
             }
-            // Closest wins, and the earlier row on a tie, so the answer does
-            // not depend on list order beyond that.
-            if (best < 0 || diff < bestDiff) { best = j; bestDiff = diff; }
+            // Closest wins; on a tie, the one carrying the same edition tags
+            // the translation named; and the earlier row after that, so the
+            // answer does not depend on list order beyond that.
+            //
+            // The tag is only ever a tie-break. "Darkend SE Spanish" still
+            // reaches a base plainly called "Darkend", because that base is
+            // the only candidate - but where both editions are installed as
+            // separate mods, the tag is the one thing that tells them apart.
+            const bool sameEdition = info[j].edition == info[i].edition;
+            if (best < 0 || diff < bestDiff
+                || (diff == bestDiff && sameEdition && !bestEdition)) {
+                best        = j;
+                bestDiff    = diff;
+                bestEdition = sameEdition;
+            }
         }
         if (best < 0) continue;
 
