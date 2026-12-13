@@ -294,7 +294,9 @@ void ModListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     case row_caption::LoseKind::NoTranslation:
         capLoseColor = darkRow ? QColor(255, 190, 190) : QColor(140, 12, 12);   break;
     case row_caption::LoseKind::TranslationOf:
-        capLoseColor = darkRow ? QColor(229, 160, 245) : QColor(123, 31, 162);  break;
+        // Half saturation, to match the wash below. 4.8:1 on a light row,
+        // 10.1:1 on a dark one - both still comfortably readable.
+        capLoseColor = darkRow ? QColor(237, 202, 245) : QColor(142, 96, 162);  break;
     case row_caption::LoseKind::SameRecords:
         capLoseColor = darkRow ? QColor(190, 155, 250) : QColor(110, 70, 185);  break;
     case row_caption::LoseKind::OverwrittenBy:
@@ -460,8 +462,11 @@ void ModListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     const bool pairHl = hlRole == 0 && conflictHl == 0
                      && translationHl == 0 && startedHl == 0
                      && index.data(ModRole::IsTranslationOfOther).toBool();
+    // Half strength: this one is on every translation in a list, standing,
+    // and at full violet a Spanish list read as pages of purple. The wash
+    // loses half its alpha and the stripe half its saturation.
     if (pairHl)
-        paintBand(painter, option.rect, QColor(156, 39, 176, 40), QColor(142, 36, 170));
+        paintBand(painter, option.rect, QColor(156, 39, 176, 20), QColor(156, 103, 170));
     if (hlRole == 0 && conflictHl == 0 && (translationHl > 0 || startedHl > 0)) {
         const bool none = (translationHl == 1);
         QColor tint   = none ? QColor(200,  50,  50, 105) : QColor(210, 150, 20, 95);
