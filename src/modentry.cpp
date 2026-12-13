@@ -94,6 +94,7 @@ const RoleField kRoleTable[] = {
     NRV_ROLE(ModRole::RuntimeMismatchWarned, runtimeMismatchWarned, toBool),
 
     NRV_ROLE(ModRole::DependsOn, dependsOn, toStringList),
+    NRV_ROLE(ModRole::OptionalDeps, optionalDeps, toStringList),
     NRV_ROLE(ModRole::HighlightRole, highlightRole, toInt),
     NRV_ROLE(ModRole::HasInListDependency, hasInListDependency, toBool),
     NRV_ROLE(ModRole::HasMissingDependency, hasMissingDependency, toBool),

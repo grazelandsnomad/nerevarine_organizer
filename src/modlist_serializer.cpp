@@ -112,6 +112,14 @@ QJsonObject modToJson(const ModEntry &e)
         for (const QString &d : e.dependsOn) a.append(d);
         o.insert(QStringLiteral("deps"), a);
     }
+    // Written beside "deps", never instead of it: an optional requirement is
+    // still in "deps", so a build that has never heard of this key reads the
+    // list exactly as it always did.
+    if (!e.optionalDeps.isEmpty()) {
+        QJsonArray a;
+        for (const QString &d : e.optionalDeps) a.append(d);
+        o.insert(QStringLiteral("deps_opt"), a);
+    }
     if (e.updateAvailable)           o.insert(QStringLiteral("update"),   true);
     // No v1 counterpart, like "file": an older build reading this ignores it.
     if (e.confirmedCurrentAt.isValid())
@@ -209,6 +217,11 @@ ModEntry modFromJson(const QJsonObject &o)
         const QJsonArray a = o.value(QStringLiteral("deps")).toArray();
         for (const QJsonValue &v : a)
             if (v.isString()) e.dependsOn << v.toString();
+    }
+    if (o.contains(QStringLiteral("deps_opt"))) {
+        const QJsonArray a = o.value(QStringLiteral("deps_opt")).toArray();
+        for (const QJsonValue &v : a)
+            if (v.isString()) e.optionalDeps << v.toString();
     }
     e.updateAvailable = o.value(QStringLiteral("update")).toBool(false);
     e.confirmedCurrentAt = QDateTime::fromString(

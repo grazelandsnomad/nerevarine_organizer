@@ -24,6 +24,7 @@ QList<ModEntry> snapshot(const QList<::ModEntry> &rows)
             e.nexusUrl    = r.nexusUrl;
             e.displayName = r.effectiveName().trimmed();
             e.dependsOn   = r.dependsOn;
+            e.optionalDeps= r.optionalDeps;
             e.isUtility   = r.isUtility;
             e.enabled     = r.checked;
             e.installed   = (r.installStatus == int(InstallStatus::Installed));

@@ -30,6 +30,12 @@ struct ModEntry {
     bool         installed   = false;
     bool         isUtility   = false;  // ModRole::IsUtility (framework / library)
     QStringList  dependsOn;
+    // The subset of dependsOn marked optional. Those still count as a
+    // relationship - they draw on the canvas and keep the row's indent - but
+    // a missing one is not a fault, so it raises no icon, no launch warning
+    // and no "this will break" prompt. Empty means every requirement is
+    // hard, which is what every list written before this existed meant.
+    QStringList  optionalDeps;
     // Name of the separator this row sits under, "" for rows above the first
     // one. Only the canvas uses it, to scope what it draws to one section.
     QString      section;

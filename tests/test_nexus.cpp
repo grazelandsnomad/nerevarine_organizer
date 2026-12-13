@@ -689,6 +689,66 @@ static void testResolveDepDisabled()
     check("hasInListDep still true",       r.hasInListDep);
 }
 
+// An optional requirement is a note, not a fault. Base Object Swapper is
+// optional for "Assorted mesh fixes", and recording it the only way the app
+// had put a yellow ! on the row, a line in the pre-launch dialog, and a
+// "these will break" prompt every time BOS was disabled.
+//
+// Set by assignment rather than through mk(), whose signature some forty
+// call sites share.
+static void testResolveOptionalDepIsNotAFault()
+{
+    std::cout << "testResolveOptionalDepIsNotAFault\n";
+    QList<ModEntry> all = {
+        mk(0, "Base",  URL_OTHER, /*enabled=*/false, true),
+        mk(1, "Patch", URL_BASE,  true, true, { URL_OTHER }),
+    };
+
+    // As a hard requirement it is a fault, which is the behaviour every list
+    // written before this existed relies on.
+    auto hard = deps::resolveDependencies(all[1], all);
+    check("hard and missing is still a fault", hard.hasMissing);
+
+    all[1].optionalDeps = { URL_OTHER };
+    auto soft = deps::resolveDependencies(all[1], all);
+    check("optional and missing is not", !soft.hasMissing);
+    check("and says nothing at all", soft.missingLabels.isEmpty(),
+          soft.missingLabels.join("; "));
+    check("but the relationship is kept, so the row still indents",
+          soft.hasInListDep);
+}
+
+static void testResolveOptionalDoesNotHideAHardOne()
+{
+    std::cout << "testResolveOptionalDoesNotHideAHardOne\n";
+    const QString URL_THIRD = QStringLiteral("https://www.nexusmods.com/skyrimspecialedition/mods/999");
+    QList<ModEntry> all = {
+        mk(0, "Soft", URL_OTHER, /*enabled=*/false, true),
+        mk(1, "Hard", URL_THIRD, /*enabled=*/false, true),
+        mk(2, "Patch", URL_BASE, true, true, { URL_OTHER, URL_THIRD }),
+    };
+    all[2].optionalDeps = { URL_OTHER };
+    auto r = deps::resolveDependencies(all[2], all);
+    check("the hard one is still reported", r.hasMissing);
+    check("and only it", r.missingLabels.size() == 1
+          && r.missingLabels.first() == "Hard - disabled",
+          r.missingLabels.join("; "));
+}
+
+// A URL that is optional but NOT in dependsOn at all must not resurrect
+// itself - the optional list only ever qualifies the real one.
+static void testOptionalOnlyQualifiesWhatIsThere()
+{
+    std::cout << "testOptionalOnlyQualifiesWhatIsThere\n";
+    QList<ModEntry> all = {
+        mk(0, "Base",  URL_OTHER, /*enabled=*/false, true),
+        mk(1, "Patch", URL_BASE,  true, true, {}),
+    };
+    all[1].optionalDeps = { URL_OTHER };
+    auto r = deps::resolveDependencies(all[1], all);
+    check("no requirement, no verdict", !r.hasMissing && !r.hasInListDep);
+}
+
 static void testResolveDepNotInstalled()
 {
     std::cout << "testResolveDepNotInstalled\n";
@@ -1788,6 +1848,9 @@ static void run_deps_resolver()
     testResolveDepNotInList();
     testResolveDepSatisfied();
     testResolveDepDisabled();
+    testResolveOptionalDepIsNotAFault();
+    testResolveOptionalDoesNotHideAHardOne();
+    testOptionalOnlyQualifiesWhatIsThere();
     testResolveDepNotInstalled();
     testResolveMultipleCandidatesAnySatisfies();
     testResolveSelfUrlSkipped();

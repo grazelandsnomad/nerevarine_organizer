@@ -174,6 +174,10 @@ namespace ModRole {
     // installed FILE was checked and is newest; this means the PAGE was read.
     // Persisted as "checked_at", invalid == never asked.
     constexpr int LastCheckedAt         = Qt::UserRole + 70; // QDateTime
+    // The subset of DependsOn that is optional - see ModEntry::optionalDeps.
+    // Absent means every requirement is hard, which is what every file
+    // written before this existed meant.
+    constexpr int OptionalDeps          = Qt::UserRole + 71; // QStringList of Nexus URLs
     constexpr int VideoUrl              = Qt::UserRole + 35; // QString: YouTube video URL
     constexpr int SourceUrl             = Qt::UserRole + 36; // QString: non-Nexus download page (GitHub, etc.)
     // Set by handleNxmUrl when an installed row is reused as the placeholder

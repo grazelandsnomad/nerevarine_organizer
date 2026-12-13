@@ -563,6 +563,7 @@ static void testV2ModRoundTrip()
     m.dateAdded     = QDateTime::fromString("2026-04-15T10:00:00", Qt::ISODate);
     m.dependsOn     = {QStringLiteral("https://example.com/a"),
                        QStringLiteral("https://example.com/b")};
+    m.optionalDeps  = {QStringLiteral("https://example.com/b")};
     m.updateAvailable = true;
     m.isUtility       = true;
     m.isFavorite      = true;
@@ -585,6 +586,7 @@ static void testV2ModRoundTrip()
     check("nexusUrl round-trips",       g.nexusUrl         == m.nexusUrl);
     check("dateAdded round-trips",      g.dateAdded        == m.dateAdded);
     check("deps round-trip",            g.dependsOn        == m.dependsOn);
+    check("deps_opt round-trip",        g.optionalDeps     == m.optionalDeps);
     check("updateAvailable round-trips",g.updateAvailable  == m.updateAvailable);
     check("isUtility round-trips",      g.isUtility        == m.isUtility);
     check("isFavorite round-trips",     g.isFavorite       == m.isFavorite);
@@ -600,6 +602,16 @@ static void testV2ModRoundTrip()
                        "{\"type\":\"mod\",\"path\":\"/games/mods/Old\",\"enabled\":true}\n"));
     check("creation_version absent reads empty",
           older.size() == 1 && older.first().creationVersion.isEmpty());
+
+    // A file written before optional requirements existed: every URL in it
+    // was written meaning "required", and has to go on meaning that.
+    const QList<ModEntry> hard = modlist_serializer::parseModlist(
+        QStringLiteral("{\"format\":\"nerevarine_modlist\",\"version\":2}\n"
+                       "{\"type\":\"mod\",\"path\":\"/games/mods/Old\",\"enabled\":true,"
+                       "\"deps\":[\"https://example.com/a\"]}\n"));
+    check("deps_opt absent means every requirement is required",
+          hard.size() == 1 && hard.first().dependsOn.size() == 1
+              && hard.first().optionalDeps.isEmpty());
 }
 
 // Tab inside a custom name must survive serialize/parse. v1 shredded

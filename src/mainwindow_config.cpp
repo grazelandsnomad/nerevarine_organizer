@@ -1063,6 +1063,7 @@ void MainWindow::scanMissingDependencies()
         e.enabled     = it.checked;
         e.installed   = it.isInstalled();
         e.dependsOn   = it.dependsOn;
+        e.optionalDeps= it.optionalDeps;
         e.displayName = it.customName;
         if (e.displayName.isEmpty()) e.displayName = it.displayName;
         snap.append(e);
@@ -1083,7 +1084,16 @@ void MainWindow::scanMissingDependencies()
             std::remove_if(e.dependsOn.begin(), e.dependsOn.end(),
                            [&](const QString &u) { return !knownUrls.contains(u); }),
             e.dependsOn.end());
-        if (e.dependsOn.size() != before) {
+        // The optional set names URLs out of the list above, so whatever
+        // the prune dropped has to go from it too - otherwise it keeps a
+        // URL nothing refers to, and a requirement re-added later would come
+        // back silently marked optional.
+        const int optBefore = e.optionalDeps.size();
+        e.optionalDeps.erase(
+            std::remove_if(e.optionalDeps.begin(), e.optionalDeps.end(),
+                           [&](const QString &u) { return !e.dependsOn.contains(u); }),
+            e.optionalDeps.end());
+        if (e.dependsOn.size() != before || e.optionalDeps.size() != optBefore) {
             pruned = true;
         }
     }
@@ -1097,7 +1107,9 @@ void MainWindow::scanMissingDependencies()
     if (pruned) {
         for (const auto &e : snap) {
             const ModRow item = byIdx.value(e.idx);
-            if (item) item->setData(ModRole::DependsOn, e.dependsOn);
+            if (!item) continue;
+            item->setData(ModRole::DependsOn,   e.dependsOn);
+            item->setData(ModRole::OptionalDeps, e.optionalDeps);
         }
     }
 

@@ -69,6 +69,13 @@ DepScanResult resolveDependencies(const ModEntry &target,
         return out;
 
     for (const QString &url : target.dependsOn) {
+        // An optional requirement is a note, not a fault: it keeps its place
+        // in dependsOn (so the canvas and the indent still see it) and is
+        // simply never reported missing. Everything downstream - the yellow
+        // icon, the pre-launch list, the breakage prompts - reads this
+        // function's answer, so this is the only place that has to know.
+        if (target.optionalDeps.contains(url)) continue;
+
         const auto idxs = byUrl.value(url);
 
         const ModEntry *firstNonSelf = nullptr;

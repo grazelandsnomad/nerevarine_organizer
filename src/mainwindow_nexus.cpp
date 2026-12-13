@@ -529,9 +529,30 @@ void MainWindow::onDependenciesScanned(const QUuid &rowKey,
     if (!title.isEmpty())
         item->setData(ModRole::NexusTitle, title);
 
-    // Record which installed mods this one depends on.
-    if (!presentDeps.isEmpty())
-        item->setData(ModRole::DependsOn, presentDeps);
+    // Record which installed mods this one depends on - and, now, which of
+    // them the mod page only suggested.
+    //
+    // The classifier has always read the author's requirement note and
+    // description headings well enough to tell "Hard Requirement. Necessary
+    // for X" from an optional one; that answer was then thrown away here and
+    // every hit written as an equal-weight requirement. So a mod listing
+    // Base Object Swapper as optional raised a warning on the row and before
+    // every launch.
+    //
+    // Unclassified stays HARD on purpose. "The page did not say" must not
+    // quietly demote something the user actually needs; they can mark it
+    // down themselves in Edit mod, which is the authority here.
+    if (!presentDeps.isEmpty()) {
+        QStringList optional;
+        for (const deps::ClassifiedDep &d : classified) {
+            if (d.cls != deps::DepClass::Optional) continue;
+            if (d.installedUrl.isEmpty()) continue;
+            if (!presentDeps.contains(d.installedUrl)) continue;
+            if (!optional.contains(d.installedUrl)) optional << d.installedUrl;
+        }
+        item->setData(ModRole::DependsOn,    presentDeps);
+        item->setData(ModRole::OptionalDeps, optional);
+    }
 
     statusBar()->clearMessage();
 

@@ -1937,15 +1937,31 @@ void MainWindow::onItemDoubleClicked(ModRow item)
         depsList->setMaximumHeight(90);
         depsList->setSelectionMode(QAbstractItemView::SingleSelection);
         QStringList currentDeps = item->data(ModRole::DependsOn).toStringList();
+        const QStringList currentOpt = item->data(ModRole::OptionalDeps).toStringList();
+        // One row per requirement; the URL rides in UserRole as it always
+        // has, and whether it is optional in the slot after it.
+        auto paintDep = [](QListWidgetItem *di, bool optional) {
+            const QString base = di->data(Qt::UserRole + 2).toString();
+            di->setData(Qt::UserRole + 1, optional);
+            di->setText(optional ? base + T("mod_edit_deps_optional_suffix") : base);
+            QFont f = di->font();
+            f.setItalic(optional);
+            di->setFont(f);
+        };
         for (const QString &url : currentDeps) {
-            auto *di = new QListWidgetItem(urlToName.value(url, url), depsList);
+            auto *di = new QListWidgetItem(depsList);
             di->setData(Qt::UserRole, url);
+            di->setData(Qt::UserRole + 2, urlToName.value(url, url));
+            paintDep(di, currentOpt.contains(url));
         }
         auto *depsButtons = new QHBoxLayout;
         auto *addDepBtn = new QPushButton(T("mod_edit_deps_add"));
         auto *remDepBtn = new QPushButton(T("mod_edit_deps_remove"));
+        auto *optDepBtn = new QPushButton(T("mod_edit_deps_toggle_optional"));
+        optDepBtn->setToolTip(T("mod_edit_deps_toggle_tip"));
         depsButtons->addWidget(addDepBtn);
         depsButtons->addWidget(remDepBtn);
+        depsButtons->addWidget(optDepBtn);
         depsButtons->addStretch();
         depsGroupLayout->addWidget(depsList);
         depsGroupLayout->addLayout(depsButtons);
@@ -2003,12 +2019,20 @@ void MainWindow::onItemDoubleClicked(ModRow item)
             if (picker.exec() != QDialog::Accepted) return;
             auto *sel = pw->currentItem();
             if (!sel) return;
-            auto *ni = new QListWidgetItem(sel->text(), depsList);
+            auto *ni = new QListWidgetItem(depsList);
             ni->setData(Qt::UserRole, sel->data(Qt::UserRole));
+            ni->setData(Qt::UserRole + 2, sel->text());
+            // Hard until said otherwise - the same default a list written
+            // before any of this existed carries.
+            paintDep(ni, false);
         });
 
         connect(remDepBtn, &QPushButton::clicked, &dlg, [&]() {
             delete depsList->currentItem();
+        });
+        connect(optDepBtn, &QPushButton::clicked, &dlg, [&]() {
+            if (QListWidgetItem *cur = depsList->currentItem())
+                paintDep(cur, !cur->data(Qt::UserRole + 1).toBool());
         });
 
         // "Required by" - read-only reverse lookup. Shared with the
@@ -2080,7 +2104,12 @@ void MainWindow::onItemDoubleClicked(ModRow item)
         QStringList newDeps;
         for (int i = 0; i < depsList->count(); ++i)
             newDeps << depsList->item(i)->data(Qt::UserRole).toString();
+        QStringList newOptional;
+        for (int i = 0; i < depsList->count(); ++i)
+            if (depsList->item(i)->data(Qt::UserRole + 1).toBool())
+                newOptional << depsList->item(i)->data(Qt::UserRole).toString();
         item->setData(ModRole::DependsOn, newDeps);
+        item->setData(ModRole::OptionalDeps, newOptional);
 
         QString modPath = item->data(ModRole::ModPath).toString();
         item->setToolTip(annot.isEmpty() ? modPath : modPath + "\n\n" + annot);
@@ -2889,6 +2918,7 @@ void MainWindow::onDependencyGraph()
             e.nexusUrl    = it.nexusUrl;
             e.displayName = it.displayName.trimmed();
             e.dependsOn   = it.dependsOn;
+            e.optionalDeps= it.optionalDeps;
             e.isUtility   = it.isUtility;
             e.enabled     = it.checked;
             e.installed   = it.isInstalled();
@@ -2924,7 +2954,18 @@ void MainWindow::onDependencyGraph()
     m_undoStack->pushUndo();
     for (auto it = res.dependsOn.constBegin(); it != res.dependsOn.constEnd(); ++it) {
         if (it.key() < 0 || it.key() >= m_modList->count()) continue;
-        m_modList->item(it.key())->setData(ModRole::DependsOn, it.value());
+        ModRow row = m_modList->item(it.key());
+        // The canvas rebuilds this row's list out of edges, and an edge
+        // carries no optional/hard flag - so whatever it hands back has to
+        // be intersected with what the row already knew, or a trip through
+        // the graph would quietly promote every optional requirement to a
+        // hard one.
+        const QStringList wasOptional = row->data(ModRole::OptionalDeps).toStringList();
+        QStringList stillOptional;
+        for (const QString &u : wasOptional)
+            if (it.value().contains(u)) stillOptional << u;
+        row->setData(ModRole::DependsOn,    it.value());
+        row->setData(ModRole::OptionalDeps, stillOptional);
     }
     saveModList();
     statusBar()->showMessage(

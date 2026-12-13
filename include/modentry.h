@@ -76,6 +76,15 @@ struct ModEntry {
 
     // Dependencies.
     QStringList dependsOn;             // list of Nexus URLs
+    // The subset of dependsOn the user (or the Nexus scan) marked OPTIONAL:
+    // nice to have, not required. Kept as a second list of the same URLs
+    // rather than folded into the first, because every URL ever written to
+    // dependsOn was written meaning "hard" - so an absent list has to go on
+    // meaning that, in this app and in an older build reading the same file.
+    //
+    // A URL set, never indices: scanMissingDependencies prunes dependsOn in
+    // place and the positions shift under it.
+    QStringList optionalDeps;
     int         highlightRole        = 0;   // 0 none, 1 dep-of-selected, 2 uses-selected
     bool        hasInListDependency  = false;
     bool        hasMissingDependency = false;

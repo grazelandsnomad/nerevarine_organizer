@@ -1709,6 +1709,7 @@ void MainWindow::autoLinkSameModpage(ModRow item, const QString &categoryHint)
         e.enabled   = it.checked;
         e.installed = it.isInstalled();
         e.dependsOn = it.dependsOn;
+        e.optionalDeps = it.optionalDeps;
         snap.append(e);
 
         if (i == itemRow) newIdx = i;
