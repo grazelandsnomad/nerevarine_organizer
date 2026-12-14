@@ -192,6 +192,23 @@ QString stripLanguageTail(const QString &modName, const QString &targetLanguage,
         while (!s.isEmpty() && isSeparator(s.back())) s.chop(1);
         if (s.isEmpty()) break;
 
+        // A version sitting AFTER the claim: "Beyond Skyrim Bruma SPANISH
+        // 2.0.1", the same with the Nexus tail "1.2-14508-1-2-1590504692",
+        // "Siege at Icemoth (ES) 1.2". It is the whole reason the name does
+        // not end in a language word, so it goes first, as one run. Only
+        // BEFORE a claim is found: a number the claim sits behind - the "2"
+        // of "males 2 - Spanish" - is the sequel it looks like, and stays.
+        if (!found) {
+            static const QRegularExpression kTrailingVersions(
+                QStringLiteral("(?:[\\s\\-_.,]+v?\\d+[a-z]?)+$"),
+                QRegularExpression::CaseInsensitiveOption);
+            const auto m = kTrailingVersions.match(s);
+            if (m.hasMatch() && m.capturedStart() > 0) {
+                s.truncate(m.capturedStart());
+                continue;
+            }
+        }
+
         int           openAt = -1;
         const QString inner  = trailingBracket(s, &openAt);
         if (openAt >= 0) {

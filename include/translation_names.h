@@ -34,6 +34,7 @@
 //                           by xlwarrior          -> Embershard Mine - Revisited
 //   Pandorable's NPCs - males 2 - Spanish
 //                           Translation           -> Pandorable's NPCs - males 2
+//   Beyond Skyrim Bruma SPANISH 2.0.1             -> Beyond Skyrim - Bruma SE
 //
 // The same list grown to 235 mods holds 64 of them, all read by eye.
 //

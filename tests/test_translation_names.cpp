@@ -402,6 +402,54 @@ void testStripLanguageTail()
 
 } // namespace
 
+// ---------------------------------------------------------------------
+// A version number after the language claim.
+//
+// "Beyond Skyrim Bruma SPANISH 2.0.1" is what a translation packed by hand
+// is called, and the same name downloaded carries the Nexus tail. The claim
+// is not the last token, so nothing paired - with the base two rows above it.
+
+void testAVersionAfterTheClaim()
+{
+    std::cout << "\n[a version after the claim]\n";
+    const QList<Row> rows = mods({
+        QStringLiteral("Beyond Skyrim - Assets SE"),
+        QStringLiteral("Beyond Skyrim - Bruma SE"),
+        QStringLiteral("Beyond Skyrim Bruma SPANISH 2.0.1"),
+        QStringLiteral("Beyond Skyrim Bruma SPANISH 1.2-14508-1-2-1590504692"),
+        QStringLiteral("Siege at Icemoth"),
+        QStringLiteral("Siege at Icemoth (ES) 1.2"),
+    });
+    check("a version after the language is stepped over",
+          sourceOf(rows, QStringLiteral("Beyond Skyrim Bruma SPANISH 2.0.1"))
+              == QStringLiteral("Beyond Skyrim - Bruma SE"),
+          sourceOf(rows, QStringLiteral("Beyond Skyrim Bruma SPANISH 2.0.1")));
+    check("and so is a Nexus download tail",
+          sourceOf(rows, QStringLiteral("Beyond Skyrim Bruma SPANISH 1.2-14508-1-2-1590504692"))
+              == QStringLiteral("Beyond Skyrim - Bruma SE"));
+    check("a bracketed code followed by a version still pairs",
+          sourceOf(rows, QStringLiteral("Siege at Icemoth (ES) 1.2"))
+              == QStringLiteral("Siege at Icemoth"));
+    check("six rows, three pairs: the Assets are not mistaken for the base",
+          translation_names::pairs(rows, QStringLiteral("spanish")).size() == 3);
+
+    // The number the claim sits BEHIND is a sequel, as before.
+    const QList<Row> sequel = mods({
+        QStringLiteral("Pandorable's NPCs - males"),
+        QStringLiteral("Pandorable's NPCs - males 2"),
+        QStringLiteral("Pandorable's NPCs - males 2 - Spanish Translation"),
+    });
+    check("a number before the claim is still the sequel it looks like",
+          sourceOf(sequel, QStringLiteral("Pandorable's NPCs - males 2 - Spanish Translation"))
+              == QStringLiteral("Pandorable's NPCs - males 2"));
+
+    // And a marker that is not at the end is still not a claim, version or no.
+    const QList<Row> word = mods({QStringLiteral("Armor Pack"),
+                                  QStringLiteral("Thai Armor Pack 2")});
+    check("a version does not turn a leading word into a claim",
+          translation_names::pairs(word, QStringLiteral("thai")).isEmpty());
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -411,6 +459,7 @@ int main(int argc, char **argv)
     testTheOneItMustNotGuess();
     testTheIsoCodeTrap();
     testWhatIsNotATranslation();
+    testAVersionAfterTheClaim();
     testSiblingTranslationsDoNotPairWithEachOther();
     testTheShapesThatUsedToMiss();
     testASequelNumberIsNotAVersion();
