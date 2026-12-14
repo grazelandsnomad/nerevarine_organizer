@@ -766,6 +766,70 @@ public:
     bool isConanExiles() const override { return true; }
 };
 
+// -- Rockstar (RAGE) ----------------------------------------------------
+// Grand Theft Auto V Enhanced is the one game here whose engine reads NO mods
+// whatsoever. It opens its own .rpf archives by name and nothing else: there
+// is no loose-file override, no mods folder, no manifest. Everything this
+// profile can do rests on two third-party files in the install folder -
+// OpenRPF.asi, which reads replacement content out of mods/, and an ASI loader
+// (xinput1_4.dll for this edition) which is what loads OpenRPF itself. On
+// Linux it rests on one more thing: Proton has to be told to prefer that
+// loader over its own built-in xinput1_4, or none of it loads and nothing says
+// so. Deploying to an install without that stack places files nothing will
+// ever read and reports success - which is exactly why this project refused a
+// GTA IV profile, and why gtav::missingStack() is reported before a launch.
+//
+// The loader files are deliberately NOT ours. Script Hook V carries a hard
+// list of game builds and quits the game on one it does not know (the install
+// here is 1.0.1158.16 while the newest Script Hook V lists 1.0.1158.13), so
+// they are version-gated outside this app and a mod that ships one is refused
+// by the seeded forbidden list - the same arrangement as the nv-rs profile's,
+// for the same reason: a file the runtime cannot use is worse than no file,
+// because it looks installed.
+//
+// The exe is at the install root, so this is an overlay game like Cyberpunk,
+// Mafia and Conan: dataSubdir "." and gameRootFromData "." (the default ".."
+// would name steamapps/common). That is what makes an .asi plugin and a .NET
+// script under scripts/ land correctly with no code at all - the loader reads
+// both from the root. What needs code is content, and gtav_mods.h has it.
+//
+// Nexus files Enhanced mods under gta5enhanced and the Legacy edition's under
+// gta5. Both are aliased onto this one profile because the script mods every
+// list reaches for are filed under gta5 and a section with no profile is
+// classed as another game's (the bug fixed for Fallout: New Vegas) - but a
+// Legacy ASSET is Gen8 and crashes this edition, nothing in a file name says
+// which it is, and so that is said once at install rather than guessed at.
+//
+// Read off the real install, not guessed: Steam folder "Grand Theft Auto V
+// Enhanced", GTA5_Enhanced.exe and PlayGTAV.exe at its root, update/update.rpf
+// 3.12 GB, 92 packs already in update/x64/dlcpacks. Unpinned until a real
+// deploy has been through it, as every recent adapter is.
+class Gta5EnhancedAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("gta5enhanced"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Grand Theft Auto V Enhanced");
+    }
+    QString     steamAppId() const override { return QStringLiteral("3240220"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Grand Theft Auto V Enhanced", "GTA5_Enhanced.exe", "PlayGTAV.exe"};
+    }
+    // Sold on Steam, Epic and the Rockstar launcher; no GOG edition exists.
+    // "grand-theft-auto-v" would also claim a Legacy config, and the two are
+    // separate installs, so Lutris is not probed.
+    QString     dataSubdir()       const override { return QStringLiteral("."); }
+    QString     gameRootFromData() const override { return QStringLiteral("."); }
+    QStringList gameFolders()      const override
+    {
+        return {"mods", "scripts", "update", "x64", "BattlEye", "Redistributables",
+                "D3D12-REDIST"};
+    }
+    QStringList nexusDomainAliases() const override { return {QStringLiteral("gta5")}; }
+    bool        isGtaV()             const override { return true; }
+};
+
 // -- Ubisoft (Dunia) ----------------------------------------------------
 // Far Cry runs on Dunia, which reads its content out of packed archive PAIRS
 // - <name>.fat, the index, beside <name>.dat, the data - from ONE folder of
@@ -1373,6 +1437,7 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<DarkSouls3Adapter>());
         out->push_back(std::make_unique<MortalShellAdapter>());
         out->push_back(std::make_unique<ConanExilesAdapter>());
+        out->push_back(std::make_unique<Gta5EnhancedAdapter>());
         return out;
     }();
     return *list;

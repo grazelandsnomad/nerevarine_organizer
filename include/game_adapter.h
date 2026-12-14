@@ -149,6 +149,17 @@ public:
     // the same list. Gates the generated list in conan_mods.h.
     virtual bool isConanExiles() const { return false; }
 
+    // True for Grand Theft Auto V Enhanced, whose engine reads NO mods at all:
+    // the mods/ folder works only because a third-party OpenRPF.asi is in the
+    // install folder, and .asi plugins load only because an ASI loader is
+    // (gtav_mods.h). So content goes under mods/ at the path the game knows
+    // the archive by, an add-on pack's dlc.rpf goes to
+    // mods/update/x64/dlcpacks/<pack>/ and is loaded only once dlclist.xml
+    // names it, and the loader files themselves are refused - they are
+    // version-gated against the game build outside this app. Gates all of it;
+    // no other game here has an equivalent.
+    virtual bool isGtaV() const { return false; }
+
     // True when this game's mods can only be fetched by hand, so a downloads
     // watcher is worth running for it (see download_watch.h).
     //

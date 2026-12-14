@@ -1,5 +1,7 @@
 #include "launch_warnings.h"
 
+#include "gtav_mods.h"
+
 #include "settings.h"
 
 #include <QAbstractButton>
@@ -107,6 +109,15 @@ Result scan(const QList<ModEntry> &rows,
         return a ? a->archivePairExts() : QStringList{};
     }();
 
+    // GTA V Enhanced reads no mods of its own (gtav_mods.h): the two things a
+    // mod can ship that look installed and do nothing are a loader file, which
+    // is managed and version-gated outside this app, and a loose in-archive
+    // asset, which belongs inside update.rpf.
+    const bool gtaV = [&] {
+        const GameAdapter *a = GameAdapterRegistry::find(gameId);
+        return a && a->isGtaV();
+    }();
+
     // nv-rs (nvrs.h) never loads an x86 DLL: a plugin that is not built in
     // does nothing, and the mod that shipped it is in the game minus the part
     // that needed it. Said here, before the start, rather than left to the
@@ -190,6 +201,20 @@ Result scan(const QList<ModEntry> &rows,
             orphans.sort();
             for (const QString &o : std::as_const(orphans))
                 r.unpairedArchives << QStringLiteral("%1: %2").arg(name, o);
+        }
+
+        // GTA V: a loader the mod brought, and assets that need an archive.
+        if (gtaV && row.installStatus == int(InstallStatus::Installed) &&
+            !row.modPath.isEmpty()) {
+            const QStringList loaders = gtav::loaderPayload(row.modPath);
+            if (!loaders.isEmpty())
+                r.gtavLoaders << QStringLiteral("%1: %2").arg(
+                    name, loaders.join(QStringLiteral(", ")));
+            const QStringList assets = gtav::inArchiveAssets(row.modPath);
+            if (!assets.isEmpty())
+                r.gtavInArchive << QStringLiteral("%1: %2").arg(
+                    name, assets.mid(0, 6).join(QStringLiteral(", ")) +
+                              (assets.size() > 6 ? QStringLiteral(", …") : QString()));
         }
 
         // DLLs under a native engine (see nativeEngine above).
@@ -350,6 +375,8 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     body += formatSection(T("launch_warn_section_nvrs"),      warnings.nativeRuntimeDlls);
     body += formatSection(T("launch_warn_section_unpaired"), warnings.unpairedArchives);
     body += formatSection(T("launch_warn_section_external"), warnings.externalInstaller);
+    body += formatSection(T("launch_warn_section_gtav_loader"), warnings.gtavLoaders);
+    body += formatSection(T("launch_warn_section_gtav_archive"), warnings.gtavInArchive);
     body += formatSection(T("launch_warn_section_stray_kid"), warnings.strayConfigs);
     // Last, and closest to the buttons: it is the one that actually stops the
     // game rather than degrading it.
@@ -367,7 +394,8 @@ Choice showDialog(QWidget *parent, const Result &warnings)
         warnings.missingDeps.isEmpty() && warnings.emptyInstalls.isEmpty() &&
         warnings.forbiddenEnabled.isEmpty() && warnings.nativeRuntimeDlls.isEmpty() &&
         warnings.unpairedArchives.isEmpty() && warnings.externalInstaller.isEmpty() &&
-        warnings.strayConfigs.isEmpty() &&
+        warnings.strayConfigs.isEmpty() && warnings.gtavLoaders.isEmpty() &&
+        warnings.gtavInArchive.isEmpty() &&
         !warnings.scriptExtenderStale.isEmpty();
     auto *header = new QLabel(onlySkse
                                   ? T("launch_warn_header_skse")

@@ -17,6 +17,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include "gtav_mods.h"
 #include "nvrs.h"
 #include "settings.h"
 #include "translator.h"
@@ -94,6 +95,13 @@ void ForbiddenModsRegistry::load()
         // plugins a New Vegas list is built around are either built in or
         // cannot run. Seeded once, here; from then on the file is the user's.
         m_list = nvrs::forbiddenSeed();
+    } else if (m_gameId == gtav::gameId()) {
+        // GTA V Enhanced's loader files are version-gated against the game
+        // build outside this app (gtav_mods.h): Script Hook V quits the game
+        // on a build it does not list, and two ASI loaders at once crash it.
+        // A mod row for one would fight the copy that is managed. Seeded once;
+        // from then on the file is the user's.
+        m_list = gtav::forbiddenSeed();
     }
 
     save();

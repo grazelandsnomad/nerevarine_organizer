@@ -221,6 +221,15 @@ struct Settings {
     static bool groundcoverNeverAsk();
     static void setGroundcoverNeverAsk(bool never);
 
+    // -- GTA V Enhanced ---
+    // Whether a real session has shown that OpenRPF reads loose files from a
+    // mods/update/update.rpf/ DIRECTORY, rather than only whole replacement
+    // archives. Its own documentation does not say, and the wrong answer is
+    // the silent one - a file placed where nothing reads it - so this starts
+    // false and only a verified install turns it on (gtav_mods.h).
+    static bool gtavLooseOverrideProven();
+    static void setGtavLooseOverrideProven(bool proven);
+
     // -- Backup mirror notice ---
     // The mirror folder the one-time "your state is in a git checkout" banner
     // was last shown for. A checkout that moves gets a new mirror, and the

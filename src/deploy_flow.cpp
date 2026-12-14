@@ -24,6 +24,7 @@
 #include "bethesda_loadorder.h"
 #include "bethesda_archives.h"
 #include "bethesda_custom_ini.h"
+#include "gtav_mods.h"
 #include "kcd_mods.h"
 #include "opengothic.h"
 #include "nvrs.h"
@@ -1051,6 +1052,21 @@ static QList<bethesda_deploy::DeploySource> gatherBethesdaSources(const ModlistM
                 sources += kcd::sourcesFor(label, modPath);
                 continue;
             }
+            // GTA V Enhanced: content goes under mods/ at the path the game
+            // knows the archive by - laid over the install as it stands, a
+            // mod's update/ tree would overwrite the game's OWN archive
+            // instead of overriding it, and an add-on pack would land where
+            // nothing looks. Code (an .asi, scripts/) needs no routing: the
+            // loader reads it from the install root. See gtav::sourcesFor.
+            if (adapter && adapter->isGtaV()) {
+                QStringList gtavClaimed;
+                sources += gtav::sourcesFor(label, modPath, &gtavClaimed);
+                // Nothing but placed content (a pack and its readme): there is
+                // no reason to lay the folder over the install root as well.
+                if (!gtav::onlyPlacedContent(modPath))
+                    sources.append({label, modPath, {}, gtavClaimed});
+                continue;
+            }
             // Content the engine reads from one fixed folder only, wherever
             // the mod left it: a bare .archive at the mod's root would
             // otherwise be placed at the install root, which is not a load
@@ -1505,6 +1521,15 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
                                      workshop, QStringLiteral("Nerevarine Organizer"));
         toDeploy = kcdMade.sources;
     }
+    // GTA V: an add-on pack is loaded only when dlclist.xml names it, and that
+    // file lives inside update.rpf - so this either extends the copy a human
+    // extracted once or writes nothing and says why. Never invents one: a list
+    // without the game's own 92 packs would leave them unloaded.
+    gtav::Generated gtavMade;
+    if (adapter && adapter->isGtaV()) {
+        gtavMade = gtav::withGenerated(toDeploy, dataDir, bethesdaGeneratedDir(modlistFile));
+        toDeploy = gtavMade.sources;
+    }
     auto res = bethesda_deploy::deploy(dataDir, backupDir, toDeploy,
                                        bethesda_deploy::LinkMethod::Hardlink, progress);
     // Before the manifest is written: a wrapper DLL we placed is inert under
@@ -1600,6 +1625,21 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
         summary += QStringLiteral("\n\n") +
                    T("deploy_kcd_manifests")
                        .arg(kcdMade.manifestsFor.join(QStringLiteral(", ")));
+    // GTA V, in the order that matters: first whether anything will be read at
+    // all - the game has no mod path of its own, so without the loader stack a
+    // perfect deployment does nothing - then the pack list.
+    if (adapter && adapter->isGtaV()) {
+        const QStringList missing = gtav::missingStack(dataDir);
+        if (!missing.isEmpty())
+            summary += QStringLiteral("\n\n") +
+                       T("deploy_gtav_stack_missing").arg(missing.join(QStringLiteral(", ")));
+        if (gtavMade.added > 0)
+            summary += QStringLiteral("\n\n") +
+                       T("deploy_gtav_dlclist").arg(gtavMade.added);
+        else if (!gtavMade.blocked.isEmpty())
+            summary += QStringLiteral("\n\n") +
+                       T("deploy_gtav_dlclist_blocked").arg(gtavMade.blocked);
+    }
     return {summary, details.join(QStringLiteral("\n\n")), int(act.held.size())};
 }
 

@@ -43,6 +43,7 @@ constexpr auto kDownloadsWatch       = "downloads/watch_folder";
 
 constexpr auto kLootBannerDisabled  = "loot/banner_disabled";
 constexpr auto kGroundcoverNeverAsk = "openmw/groundcover_never_ask";
+constexpr auto kGtavLooseOverrideProven = "gta5enhanced/loose_override_proven";
 constexpr auto kBackupMirrorNotice  = "backups/mirror_notice_shown_for";
 constexpr auto kQueueVisible        = "queue/visible";
 constexpr auto kSeparatorsHidden    = "separators/hidden_presets";
@@ -607,6 +608,16 @@ bool Settings::groundcoverNeverAsk()
 void Settings::setGroundcoverNeverAsk(bool never)
 {
     QSettings().setValue(kGroundcoverNeverAsk, never);
+}
+
+bool Settings::gtavLooseOverrideProven()
+{
+    return QSettings().value(kGtavLooseOverrideProven, false).toBool();
+}
+
+void Settings::setGtavLooseOverrideProven(bool proven)
+{
+    QSettings().setValue(kGtavLooseOverrideProven, proven);
 }
 
 QString Settings::backupMirrorNoticeShownFor()

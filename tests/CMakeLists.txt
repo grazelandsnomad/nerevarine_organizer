@@ -23,6 +23,8 @@ endfunction()
 #   test_opengothic             Gothic II detection, VDFS stamps, mod inis
 #   test_kcd                    Kingdom Come: a folder per mod under Mods/, its
 #                               manifest and mod_order.txt
+#   test_gtav                   GTA V Enhanced: content under mods/, add-on packs
+#                               and dlclist.xml, the loader files it refuses
 #   test_store_scan             Heroic/GOG/Steam detection, title normalisation
 #   test_skse                   script-extender plugins against the installed game
 #   test_kid                    configs a distributor no longer reads in Data/
@@ -67,6 +69,7 @@ set(UNIT_TESTS
     test_bethesda
     test_opengothic
     test_kcd
+    test_gtav
     test_store_scan
     test_skse
     test_kid

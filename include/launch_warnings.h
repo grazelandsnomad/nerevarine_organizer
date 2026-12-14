@@ -30,6 +30,15 @@ struct Result {
     // patch.dat; one without the other installs cleanly and then stops the
     // game at boot. "Mod: patch.fat without patch.dat".
     QStringList unpairedArchives;
+    // Loader files a GTA V mod ships (gtav::loaderPayload). Two ASI loaders
+    // at once crash the game, and the managed copy is version-gated against
+    // the game build outside this app, so a mod's own is never what runs.
+    // "Mod: dinput8.dll, ScriptHookV.dll".
+    QStringList gtavLoaders;
+    // Loose RAGE assets that belong inside an archive (gtav::inArchiveAssets):
+    // a handling mod is one handling.meta, and placed as a loose file it is
+    // read by nothing. "Mod: handling.meta".
+    QStringList gtavInArchive;
     // Packages for a third-party installer rather than game files
     // (GameAdapter::ExternalInstaller). Deploying one does nothing, and the
     // tool that can apply it rewrites the game's archives in place, which a
@@ -62,7 +71,8 @@ struct Result {
         return missingDeps.size() + emptyInstalls.size() + forbiddenEnabled.size() +
                nativeRuntimeDlls.size() + unpairedArchives.size() +
                externalInstaller.size() + scriptExtenderNotes.size() +
-               scriptExtenderStale.size() + strayConfigs.size();
+               scriptExtenderStale.size() + strayConfigs.size() +
+               gtavLoaders.size() + gtavInArchive.size();
     }
 };
 
