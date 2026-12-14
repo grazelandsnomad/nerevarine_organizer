@@ -12,8 +12,11 @@
 #include <QSet>
 
 #include <algorithm>
+#include <utility>    // std::as_const, so a read-only walk does not detach
 
-#include <unistd.h>   // ::link; Qt has no hardlink primitive
+#include <cerrno>
+#include <sys/stat.h>  // ::lstat, one call where two QFileInfos were
+#include <unistd.h>    // ::link; Qt has no hardlink primitive
 
 namespace bethesda_deploy {
 
@@ -38,12 +41,21 @@ LinkMethod methodFromStr(const QString &s)
 
 // Place src -> dst with one method. dst's parent must exist and dst must not
 // (link/copy/symlink all fail on an existing target).
-bool tryMethod(const QString &src, const QString &dst, LinkMethod m)
+//
+// `crossDevice` comes back true when a hardlink failed because the two sides
+// are on different filesystems. That is worth knowing: it is the one failure
+// that is a property of the pair of trees rather than of this file, so the
+// caller can stop asking.
+bool tryMethod(const QString &src, const QString &dst, LinkMethod m,
+               bool *crossDevice = nullptr)
 {
     switch (m) {
     case LinkMethod::Hardlink:
-        return ::link(QFile::encodeName(src).constData(),
-                      QFile::encodeName(dst).constData()) == 0;
+        if (::link(QFile::encodeName(src).constData(),
+                   QFile::encodeName(dst).constData()) == 0)
+            return true;
+        if (crossDevice && errno == EXDEV) *crossDevice = true;
+        return false;
     case LinkMethod::Symlink:
         return QFile::link(src, dst);     // symlink on Unix
     case LinkMethod::Copy:
@@ -52,10 +64,22 @@ bool tryMethod(const QString &src, const QString &dst, LinkMethod m)
     return false;
 }
 
+// Anything at `path` at all, file or link, without following it.
+//
+// One lstat where QFileInfo::exists(p) || QFileInfo(p).isSymLink() costs two:
+// exists() follows the link, so it answers false for a dangling one and the
+// second call then ran on exactly the paths a stale deployment leaves behind.
+bool somethingAt(const QString &path)
+{
+    struct stat st;
+    return ::lstat(QFile::encodeName(path).constData(), &st) == 0;
+}
+
 // Try `preferred`, falling back Hardlink -> Symlink -> Copy. Copy ends the
 // ladder.
 bool placeFile(const QString &src, const QString &dst,
-               LinkMethod preferred, LinkMethod &used)
+               LinkMethod preferred, LinkMethod &used,
+               bool *crossDevice = nullptr)
 {
     QList<LinkMethod> ladder;
     switch (preferred) {
@@ -64,7 +88,7 @@ bool placeFile(const QString &src, const QString &dst,
     case LinkMethod::Copy:     ladder = {LinkMethod::Copy}; break;
     }
     for (LinkMethod m : ladder) {
-        if (tryMethod(src, dst, m)) { used = m; return true; }
+        if (tryMethod(src, dst, m, crossDevice)) { used = m; return true; }
     }
     return false;
 }
@@ -163,40 +187,19 @@ bool moveFile(const QString &from, const QString &to)
 
 } // namespace
 
-DeployResult deploy(const QString &dataDir,
-                    const QString &backupDir,
-                    const QList<DeploySource> &sources,
-                    LinkMethod preferred,
-                    const ProgressFn &progress)
+QList<PlannedFile> plan(const QString &dataDir, const QList<DeploySource> &sources)
 {
-    DeployResult res;
-    const QDir data(dataDir);
-    QHash<QString, int> relToIdx;   // rel -> index in res.manifest.files
-    CaseFold fold(dataDir);         // one spelling per path, so rel is one key
-
-    // Count first so the percentage is real. Walking the sources is pure
-    // directory traversal - milliseconds against the thousands of mkpath +
-    // hardlink calls below - and a bar that cannot say how far along it is
-    // barely beats no bar at all.
-    int total = 0;
-    if (progress) {
-        for (const DeploySource &src : sources) {
-            if (!src.onlyFiles.isEmpty()) { total += int(src.onlyFiles.size()); continue; }
-            QDirIterator cit(src.dir,
-                             QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
-                             QDirIterator::Subdirectories);
-            while (cit.hasNext()) { cit.next(); ++total; }
-        }
-        progress(0, total);
-    }
-    // Report every 64 files, not every file: each callback hops a value onto
-    // the UI thread, and a 7000-file list would post 7000 events to move a bar
-    // by fractions of a pixel.
-    constexpr int kReportEvery = 64;
-    int seen = 0;
+    QList<PlannedFile> out;
+    QHash<QString, int> relToIdx;   // rel -> index in out, so rel is one key
+    CaseFold fold(dataDir);         // one spelling per path
 
     for (const DeploySource &src : sources) {
         const QDir base(src.dir);
+        // QDirIterator hands back paths that begin with src.dir, so the
+        // relative part is a slice of the string we already have.
+        // QDir::relativeFilePath cleans and splits both sides to reach the
+        // same answer, once per file.
+        const QString prefix = QDir::cleanPath(src.dir) + QLatin1Char('/');
 
         // Either the named files or everything under `dir`. Materialised
         // rather than iterated lazily so both cases share one loop body; the
@@ -223,67 +226,170 @@ DeployResult deploy(const QString &dataDir,
             }
         }
 
-        for (const QString &abs : absFiles) {
-            if (progress && (++seen % kReportEvery) == 0) progress(seen, total);
-            QString rel = base.relativeFilePath(abs);
+        for (const QString &abs : std::as_const(absFiles)) {
+            QString rel = abs.startsWith(prefix) ? abs.mid(prefix.size())
+                                                 : base.relativeFilePath(abs);
             if (rel.startsWith(QLatin1String(".."))) continue;   // don't escape Data/
             if (!src.destSubdir.isEmpty()) rel = src.destSubdir + QLatin1Char('/') + rel;
-            // As Data/ already spells it: a mod's "textures/" joins the
-            // game's "Textures/", and a file another mod placed in another
-            // case is the same file, which this one now wins.
+            // As Data/ already spells it: a mod's "textures/" joins the game's
+            // "Textures/", and a file another mod placed in another case is
+            // the same file, which this one now wins.
             rel = fold.canonical(rel);
-            const QString dst = data.filePath(rel);
-            QDir().mkpath(QFileInfo(dst).absolutePath());
 
-            const auto existing = relToIdx.constFind(rel);
-            if (existing != relToIdx.constEnd()) {
-                // Already deployed this rel earlier in load order; later mod
-                // wins. Relink, keeping the original displacedVanilla flag.
-                if (QFileInfo::exists(dst) || QFileInfo(dst).isSymLink())
-                    QFile::remove(dst);
-                LinkMethod used;
-                if (!placeFile(abs, dst, preferred, used)) {
-                    res.errors << QStringLiteral("deploy failed: %1").arg(rel);
-                    continue;
-                }
-                DeployedFile &f = res.manifest.files[existing.value()];
-                f.sourceMod = src.label;
-                f.method    = used;
+            const auto at = relToIdx.constFind(rel);
+            if (at != relToIdx.constEnd()) {     // later in load order wins
+                out[at.value()] = {rel, abs, src.label};
                 continue;
             }
-
-            // First touch of this rel: anything already there is vanilla/
-            // pre-existing, back it up before overwriting.
-            bool displaced = false;
-            if (QFileInfo::exists(dst) || QFileInfo(dst).isSymLink()) {
-                const QString bak = QDir(backupDir).filePath(rel);
-                if (!moveFile(dst, bak)) {
-                    res.errors << QStringLiteral("backup failed: %1").arg(rel);
-                    continue;
-                }
-                displaced = true;
-                ++res.vanillaBackedUp;
-            }
-
-            LinkMethod used;
-            if (!placeFile(abs, dst, preferred, used)) {
-                res.errors << QStringLiteral("deploy failed: %1").arg(rel);
-                // Displaced a vanilla file then failed to place ours: restore
-                // the original so Data/ isn't left with a hole.
-                if (displaced) {
-                    moveFile(QDir(backupDir).filePath(rel), dst);
-                    --res.vanillaBackedUp;
-                }
-                continue;
-            }
-
-            res.manifest.files.append({rel, src.label, used, displaced});
-            relToIdx.insert(rel, res.manifest.files.size() - 1);
+            relToIdx.insert(rel, int(out.size()));
+            out.append({rel, abs, src.label});
         }
     }
+    return out;
+}
+
+DeployResult apply(const QString &dataDir,
+                   const QString &backupDir,
+                   const QList<PlannedFile> &planned,
+                   const Manifest &prev,
+                   LinkMethod preferred,
+                   const ProgressFn &progress)
+{
+    DeployResult res;
+    const QDir data(dataDir);
+
+    // What the last deploy put where, so a planned path can be compared with
+    // what is already on disk instead of being laid down again.
+    QHash<QString, DeployedFile> was;
+    was.reserve(prev.files.size());
+    for (const DeployedFile &f : prev.files) was.insert(f.rel, f);
+
+    // Which paths this deploy still wants, for the removal pass below.
+    QSet<QString> wanted;
+    wanted.reserve(planned.size());
+    for (const PlannedFile &p : planned) wanted.insert(p.rel);
+
+    // One mkpath per destination folder rather than per file: 33,811 files of
+    // a real list sit in some 2,100 folders, and mkpath stats every component
+    // of the path it is handed.
+    QSet<QString> haveDir;
+    // Source folders already known to sit on another filesystem than dataDir.
+    // A cross-filesystem ::link() fails with EXDEV, and a mods library is one
+    // mount, so the answer for the first file of a folder is the answer for
+    // all of them - and it costs no extra stat to learn, only the one failure
+    // that was going to happen anyway.
+    QSet<QString> crossDev;
+
+    // Both passes report, since on a re-deploy the removals are real work too.
+    const int total = int(planned.size()) + int(prev.files.size());
+    if (progress) progress(0, total);
+    // Report every 64 files, not every file: each callback hops a value onto
+    // the UI thread, and a 33,000-file list would post 33,000 events to move a
+    // bar by fractions of a pixel.
+    constexpr int kReportEvery = 64;
+    int seen = 0;
+
+    for (const PlannedFile &p : planned) {
+        if (progress && (++seen % kReportEvery) == 0) progress(seen, total);
+        const QString dst = data.filePath(p.rel);
+
+        const auto old   = was.constFind(p.rel);
+        const bool known = old != was.cend();
+
+        // Ours already, placed from this very file, and still on disk: the
+        // whole point of planning first. Nothing is unlinked and nothing is
+        // linked. An empty recorded source means a manifest from before that
+        // field existed, which says nothing, so it falls through to a relink.
+        if (known && !old->source.isEmpty() && old->source == p.source
+            && somethingAt(dst)) {
+            DeployedFile f = *old;
+            f.sourceMod = p.sourceMod;
+            res.manifest.files.append(f);
+            ++res.kept;
+            continue;
+        }
+
+        const QString dir = QFileInfo(dst).path();
+        if (!haveDir.contains(dir)) { QDir().mkpath(dir); haveDir.insert(dir); }
+
+        // Already ours, so what is there is ours to replace: the game's own
+        // file underneath was backed up when this path was first displaced,
+        // and that fact has to outlive the relink.
+        bool displaced = known && old->displacedVanilla;
+        if (known) {
+            if (somethingAt(dst)) QFile::remove(dst);
+        } else if (somethingAt(dst)) {
+            // First time we place this path: anything here is the game's own.
+            const QString bak = QDir(backupDir).filePath(p.rel);
+            if (!moveFile(dst, bak)) {
+                res.errors << QStringLiteral("backup failed: %1").arg(p.rel);
+                continue;
+            }
+            displaced = true;
+            ++res.vanillaBackedUp;
+        }
+
+        const QString srcDir = QFileInfo(p.source).path();
+        LinkMethod start = preferred;
+        if (start == LinkMethod::Hardlink && crossDev.contains(srcDir))
+            start = LinkMethod::Symlink;
+
+        LinkMethod used;
+        bool exdev = false;
+        if (!placeFile(p.source, dst, start, used, &exdev)) {
+            res.errors << QStringLiteral("deploy failed: %1").arg(p.rel);
+            // Displaced the game's own file then failed to place ours: put the
+            // original back, so Data/ is not left with a hole.
+            if (displaced && !known) {
+                moveFile(QDir(backupDir).filePath(p.rel), dst);
+                --res.vanillaBackedUp;
+            }
+            continue;
+        }
+        if (exdev) crossDev.insert(srcDir);
+
+        res.manifest.files.append({p.rel, p.sourceMod, used, displaced, p.source});
+        if (known) ++res.relinked;
+        else       ++res.added;
+    }
+
+    // In the old deployment and not in this one: ours to take back out.
+    QSet<QString> emptied;   // folders a removal may have left empty
+    for (const DeployedFile &f : prev.files) {
+        if (progress && (++seen % kReportEvery) == 0) progress(seen, total);
+        if (wanted.contains(f.rel)) continue;
+        const QString dst = data.filePath(f.rel);
+        if (somethingAt(dst)) {
+            if (QFile::remove(dst)) {
+                ++res.removed;
+                emptied.insert(QFileInfo(dst).path());
+            } else {
+                res.errors << QStringLiteral("remove failed: %1").arg(f.rel);
+            }
+        }
+        if (f.displacedVanilla) {
+            const QString bak = QDir(backupDir).filePath(f.rel);
+            if (somethingAt(bak) && !moveFile(bak, dst))
+                res.errors << QStringLiteral("restore failed: %1").arg(f.rel);
+        }
+    }
+    pruneEmptyDirs(dataDir, emptied);
 
     res.filesDeployed = res.manifest.files.size();
     return res;
+}
+
+DeployResult deploy(const QString &dataDir,
+                    const QString &backupDir,
+                    const QList<DeploySource> &sources,
+                    LinkMethod preferred,
+                    const ProgressFn &progress)
+{
+    // A deploy onto nothing: every planned file is an addition, which is what
+    // this always was. The counting pass it used to make is gone - the plan is
+    // the count.
+    return apply(dataDir, backupDir, plan(dataDir, sources), Manifest{},
+                 preferred, progress);
 }
 
 UndeployResult undeploy(const QString &dataDir,
@@ -302,7 +408,7 @@ UndeployResult undeploy(const QString &dataDir,
         if (progress && (++seen % kReportEvery) == 0)
             progress(seen, int(manifest.files.size()));
         const QString dst = data.filePath(f.rel);
-        if (QFileInfo::exists(dst) || QFileInfo(dst).isSymLink()) {
+        if (somethingAt(dst)) {
             if (QFile::remove(dst)) {
                 ++res.removed;
                 emptied.insert(QFileInfo(dst).absolutePath());
@@ -312,7 +418,7 @@ UndeployResult undeploy(const QString &dataDir,
         }
         if (f.displacedVanilla) {
             const QString bak = QDir(backupDir).filePath(f.rel);
-            if (QFileInfo::exists(bak) || QFileInfo(bak).isSymLink()) {
+            if (somethingAt(bak)) {
                 if (moveFile(bak, dst)) ++res.restored;
                 else res.errors << QStringLiteral("restore failed: %1").arg(f.rel);
             }
@@ -331,6 +437,10 @@ QString manifestToJson(const Manifest &m)
         o.insert(QStringLiteral("mod"),    f.sourceMod);
         o.insert(QStringLiteral("method"), methodToStr(f.method));
         if (f.displacedVanilla) o.insert(QStringLiteral("vanilla"), true);
+        // Where it came from, so the next deploy can leave it alone. Omitted
+        // when unknown rather than written empty, which keeps a manifest this
+        // size from carrying 33,000 empty strings.
+        if (!f.source.isEmpty()) o.insert(QStringLiteral("src"), f.source);
         arr.append(o);
     }
     QJsonObject root;
@@ -351,8 +461,10 @@ QString sourceFingerprint(const QStringList &mods, const QStringList &loadOrder)
     // name, so no two different inputs join to the same bytes.
     // The version leads: a deploy that now lays files out differently - one
     // spelling per path since 2 - is stale against every older one, and the
-    // next Start or deploy redoes it.
-    const QString joined = QStringLiteral("deploy-v2") + QChar(0x1f)
+    // next Start or deploy redoes it. 3 is the first that records where each
+    // file came from; bumping it buys one full re-deploy, after which every
+    // deploy is a diff against a manifest that knows its own sources.
+    const QString joined = QStringLiteral("deploy-v3") + QChar(0x1f)
                          + mods.join(QChar(0x1e)) + QChar(0x1f)
                          + loadOrder.join(QChar(0x1e));
     return QString::fromLatin1(
@@ -415,6 +527,9 @@ Manifest manifestFromJson(const QString &json)
         f.sourceMod        = o.value(QStringLiteral("mod")).toString();
         f.method           = methodFromStr(o.value(QStringLiteral("method")).toString());
         f.displacedVanilla = o.value(QStringLiteral("vanilla")).toBool(false);
+        // Absent in every manifest written before "src" existed. Empty is
+        // "unknown", and apply() relinks what it cannot vouch for.
+        f.source           = o.value(QStringLiteral("src")).toString();
         if (!f.rel.isEmpty()) m.files.append(f);
     }
     for (const QJsonValue &v : doc.object().value(QStringLiteral("dll_overrides")).toArray())

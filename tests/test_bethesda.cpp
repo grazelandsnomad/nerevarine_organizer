@@ -185,8 +185,9 @@ static void testManifestRoundTrip()
 {
     std::cout << "\n[manifest: JSON load/save preserves every field]\n";
     Manifest m;
-    m.files.append({"meshes/x.nif", "Better Meshes", LinkMethod::Hardlink, true});
-    m.files.append({"plugin.esp",   "Cool Mod",      LinkMethod::Copy,     false});
+    m.files.append({"meshes/x.nif", "Better Meshes", LinkMethod::Hardlink, true,
+                    "/mods/Better Meshes/meshes/x.nif"});
+    m.files.append({"plugin.esp",   "Cool Mod",      LinkMethod::Copy,     false, {}});
 
     const Manifest back = manifestFromJson(manifestToJson(m));
     check("file count round-trips", back.files.size() == 2,
@@ -307,8 +308,8 @@ static void testRedeployMergesOldTwins()
     QDir().mkpath(data + "/Interface");
     touch(data + "/Interface/keep.swf", "the user's own");
     Manifest old;
-    old.files = {{"Scripts/old1.pex", "A", LinkMethod::Copy, false},
-                 {"scripts/old2.pex", "B", LinkMethod::Copy, false}};
+    old.files = {{"Scripts/old1.pex", "A", LinkMethod::Copy, false, {}},
+                 {"scripts/old2.pex", "B", LinkMethod::Copy, false, {}}};
 
     const UndeployResult u = undeploy(data, bak, old);
     check("the old deployment comes out, both twins with it",
@@ -426,6 +427,169 @@ static void testExistingSpelling()
                                            existingSpelling(dir, "").isEmpty());
 }
 
+// A re-deploy is a diff, and these four say so. The witness throughout is
+// LinkMethod::Copy plus a scribble: with a copy, re-placing a file would
+// restore the source's bytes, so a scribble that survives is proof the file
+// was not touched - which a counter alone could claim without it being true.
+static void testRedeployKeepsWhatDidNotChange()
+{
+    std::cout << "\n[deploy: a re-deploy leaves unchanged files alone]\n";
+    QTemporaryDir tmp;
+    const QString data = tmp.filePath("Data");
+    const QString bak  = tmp.filePath("backup");
+    QDir().mkpath(data);
+
+    touch(tmp.filePath("A/meshes/a.nif"), "A");
+    touch(tmp.filePath("A/meshes/keep.nif"), "A");
+    const QList<DeploySource> one{{"A", tmp.filePath("A")}};
+
+    const DeployResult first = deploy(data, bak, one, LinkMethod::Copy);
+    check("first deploy adds both", first.added == 2 && first.kept == 0,
+          QStringLiteral("added=%1 kept=%2").arg(first.added).arg(first.kept));
+
+    // Scribbled through the deployed path. A re-place would overwrite it.
+    touch(data + "/meshes/keep.nif", "SCRIBBLE");
+
+    touch(tmp.filePath("B/meshes/b.nif"), "B");
+    const QList<DeploySource> two{{"A", tmp.filePath("A")},
+                                 {"B", tmp.filePath("B")}};
+    const DeployResult second = apply(data, bak, plan(data, two),
+                                      first.manifest, LinkMethod::Copy);
+
+    check("no errors", second.errors.isEmpty(), second.errors.join(';'));
+    check("the two old files are kept, only the new one is added",
+          second.kept == 2 && second.added == 1 && second.relinked == 0
+              && second.removed == 0,
+          QStringLiteral("kept=%1 added=%2 relinked=%3 removed=%4")
+              .arg(second.kept).arg(second.added)
+              .arg(second.relinked).arg(second.removed));
+    check("and the untouched file really was untouched",
+          readAll(data + "/meshes/keep.nif") == "SCRIBBLE",
+          readAll(data + "/meshes/keep.nif"));
+    check("the new mod's file is there", readAll(data + "/meshes/b.nif") == "B");
+    check("the manifest still covers all three",
+          second.manifest.files.size() == 3,
+          QString::number(second.manifest.files.size()));
+}
+
+static void testRedeployRemovesDroppedMod()
+{
+    std::cout << "\n[deploy: a mod dropped from the list comes back out]\n";
+    QTemporaryDir tmp;
+    const QString data = tmp.filePath("Data");
+    const QString bak  = tmp.filePath("backup");
+    QDir().mkpath(data);
+
+    touch(data + "/meshes/x.nif", "VANILLA");
+    touch(tmp.filePath("A/meshes/x.nif"), "A");
+    touch(tmp.filePath("A/extra/only.nif"), "A");
+    touch(tmp.filePath("B/plugin.esp"), "B");
+
+    const DeployResult first = deploy(data, bak,
+        {{"A", tmp.filePath("A")}, {"B", tmp.filePath("B")}}, LinkMethod::Copy);
+    check("vanilla was displaced once", first.vanillaBackedUp == 1,
+          QString::number(first.vanillaBackedUp));
+
+    // A gone, B still there.
+    const DeployResult second = apply(data, bak,
+        plan(data, {{"B", tmp.filePath("B")}}), first.manifest, LinkMethod::Copy);
+
+    check("no errors", second.errors.isEmpty(), second.errors.join(';'));
+    check("A's two files were removed, B's one kept",
+          second.removed == 2 && second.kept == 1 && second.added == 0,
+          QStringLiteral("removed=%1 kept=%2 added=%3")
+              .arg(second.removed).arg(second.kept).arg(second.added));
+    check("the game's own file is back",
+          readAll(data + "/meshes/x.nif") == "VANILLA",
+          readAll(data + "/meshes/x.nif"));
+    check("A's own-only file is gone", !exists(data + "/extra/only.nif"));
+    check("and the folder it was alone in went with it",
+          !exists(data + "/extra"));
+    check("B is still deployed", readAll(data + "/plugin.esp") == "B");
+}
+
+static void testRedeployRelinksANewWinner()
+{
+    std::cout << "\n[deploy: a path whose winner changed is re-placed]\n";
+    QTemporaryDir tmp;
+    const QString data = tmp.filePath("Data");
+    const QString bak  = tmp.filePath("backup");
+    QDir().mkpath(data);
+
+    touch(data + "/meshes/x.nif", "VANILLA");
+    touch(tmp.filePath("A/meshes/x.nif"), "A");
+    touch(tmp.filePath("B/meshes/x.nif"), "B");
+
+    const DeployResult first = deploy(data, bak, {{"A", tmp.filePath("A")}},
+                                      LinkMethod::Copy);
+    check("A won it and displaced the game's own",
+          readAll(data + "/meshes/x.nif") == "A" && first.vanillaBackedUp == 1);
+
+    // B joins after A, so B now wins the same path.
+    const DeployResult second = apply(data, bak,
+        plan(data, {{"A", tmp.filePath("A")}, {"B", tmp.filePath("B")}}),
+        first.manifest, LinkMethod::Copy);
+
+    check("no errors", second.errors.isEmpty(), second.errors.join(';'));
+    check("it counts as a relink, not an add",
+          second.relinked == 1 && second.added == 0 && second.kept == 0,
+          QStringLiteral("relinked=%1 added=%2 kept=%3")
+              .arg(second.relinked).arg(second.added).arg(second.kept));
+    check("B's bytes are in Data/ now", readAll(data + "/meshes/x.nif") == "B",
+          readAll(data + "/meshes/x.nif"));
+    check("the game's own file was NOT backed up a second time",
+          second.vanillaBackedUp == 0, QString::number(second.vanillaBackedUp));
+    bool flagged = false;
+    for (const auto &f : second.manifest.files)
+        if (f.rel.endsWith("x.nif")) flagged = f.displacedVanilla;
+    check("and it still remembers that it is standing on a vanilla file",
+          flagged);
+
+    // Which the undeploy then has to act on, or the original is lost.
+    undeploy(data, bak, second.manifest);
+    check("so undeploy puts the original back",
+          readAll(data + "/meshes/x.nif") == "VANILLA",
+          readAll(data + "/meshes/x.nif"));
+}
+
+static void testManifestWithNoSourceRelinks()
+{
+    std::cout << "\n[deploy: a manifest from before 'src' is not trusted]\n";
+    QTemporaryDir tmp;
+    const QString data = tmp.filePath("Data");
+    const QString bak  = tmp.filePath("backup");
+    QDir().mkpath(data);
+
+    touch(tmp.filePath("A/meshes/x.nif"), "A");
+    DeployResult first = deploy(data, bak, {{"A", tmp.filePath("A")}},
+                                LinkMethod::Copy);
+    touch(data + "/meshes/x.nif", "SCRIBBLE");
+
+    // What manifestFromJson hands back for a manifest written before the
+    // field existed: everything else intact, the source unknown. Taking that
+    // for "still right" is how Data/ would keep a link into a mod that is
+    // gone, so it has to mean the opposite.
+    for (auto &f : first.manifest.files) f.source.clear();
+
+    const DeployResult second = apply(data, bak,
+        plan(data, {{"A", tmp.filePath("A")}}), first.manifest,
+        LinkMethod::Copy);
+
+    check("nothing is kept on an unknown source",
+          second.kept == 0 && second.relinked == 1,
+          QStringLiteral("kept=%1 relinked=%2")
+              .arg(second.kept).arg(second.relinked));
+    check("so the file is laid down again",
+          readAll(data + "/meshes/x.nif") == "A",
+          readAll(data + "/meshes/x.nif"));
+    check("and the fresh manifest does record where it came from",
+          !second.manifest.files.isEmpty()
+              && second.manifest.files.first().source
+                     == tmp.filePath("A/meshes/x.nif"),
+          second.manifest.files.isEmpty()
+              ? QStringLiteral("(empty)") : second.manifest.files.first().source);
+}
+
 } // namespace deploy_section
 
 static void run_bethesda_deploy()
@@ -442,6 +606,10 @@ static void run_bethesda_deploy()
     deploy_section::testExistingSpelling();
     deploy_section::testOneSpellingPerPath();
     deploy_section::testRedeployMergesOldTwins();
+    deploy_section::testRedeployKeepsWhatDidNotChange();
+    deploy_section::testRedeployRemovesDroppedMod();
+    deploy_section::testRedeployRelinksANewWinner();
+    deploy_section::testManifestWithNoSourceRelinks();
     deploy_section::testFollowMovedGame();
 }
 

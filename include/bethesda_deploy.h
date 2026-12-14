@@ -38,6 +38,16 @@ struct DeployedFile {
     QString    sourceMod;
     LinkMethod method = LinkMethod::Copy;
     bool       displacedVanilla = false;
+    // Absolute path of the file this one was placed from. Recorded so the next
+    // deploy can tell an entry that is still right from one that has to be
+    // replaced, and leave the first kind alone instead of unlinking and
+    // relinking all of it.
+    //
+    // Empty means UNKNOWN, never "still right": a manifest written before this
+    // field existed reads back with it empty, and taking that for "already
+    // correct" would leave Data/ holding links into mods that are gone. Unknown
+    // forces a relink, which is the old behaviour exactly, once.
+    QString    source;
 };
 
 struct Manifest {
@@ -85,6 +95,23 @@ struct DeployResult {
     int         filesDeployed   = 0;   // distinct rels placed
     int         vanillaBackedUp = 0;   // pre-existing files moved to backup
     QStringList errors;                // non-fatal per-file failures
+    // What the diff against the previous deployment came to. `kept` is the
+    // point of the whole thing: files already in the right place, from the
+    // right mod, that this deploy did not touch at all.
+    int         kept     = 0;
+    int         relinked = 0;          // same path, different mod won it
+    int         added    = 0;
+    int         removed  = 0;          // in the old deployment, not in this one
+};
+
+// One file a deploy means to place. A plan holds each `rel` once: conflicts
+// are already settled, so the entry carries whichever mod won it in load
+// order. Nothing in a plan touches the disk, which is what lets it be compared
+// against the previous deployment before anything is unlinked.
+struct PlannedFile {
+    QString rel;        // relative to the deploy root, one spelling per path
+    QString source;     // absolute path to place it from
+    QString sourceMod;  // label of the mod that won it
 };
 
 struct UndeployResult {
@@ -117,6 +144,32 @@ DeployResult deploy(const QString &dataDir,
                     const QList<DeploySource> &sources,
                     LinkMethod preferred = LinkMethod::Hardlink,
                     const ProgressFn &progress = {});
+
+// What a deploy of `sources` into `dataDir` would place, with load-order
+// conflicts already settled and each path spelled as `dataDir` already spells
+// it. Reads the sources and the destination's existing names; writes nothing.
+//
+// Split out of deploy() so a re-deploy can be a diff. It is also the count the
+// progress bar needs, which is why deploy() no longer walks the sources twice.
+QList<PlannedFile> plan(const QString &dataDir,
+                        const QList<DeploySource> &sources);
+
+// Make `dataDir` hold exactly `planned`, given that it currently holds `prev`.
+//
+// Only the difference moves: a path whose source is unchanged is left alone,
+// one whose winner changed is relinked, one that is new is placed (backing up
+// anything already there), and one that `prev` has and the plan does not is
+// removed and its displaced original restored. Pass an empty `prev` for a
+// first deploy, which makes every file an addition - that is what deploy() is.
+//
+// `prev` entries with an empty `source` are treated as unknown and relinked;
+// see DeployedFile::source.
+DeployResult apply(const QString &dataDir,
+                   const QString &backupDir,
+                   const QList<PlannedFile> &planned,
+                   const Manifest &prev,
+                   LinkMethod preferred = LinkMethod::Hardlink,
+                   const ProgressFn &progress = {});
 
 // Reverse a manifest: remove every still-ours deployed file from `dataDir`
 // and restore any backed-up vanilla file from `backupDir`. Only touches

@@ -1475,20 +1475,38 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
         }
     }
 
+    // What the last deploy left in Data/. The new one is a diff against it, so
+    // a list that barely changed barely moves any files.
+    bethesda_deploy::Manifest prev;
     QFile prevFile(manifestPath);
     if (prevFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        const auto prev = bethesda_deploy::manifestFromJson(
+        prev = bethesda_deploy::manifestFromJson(
             QString::fromUtf8(prevFile.readAll()));
         prevFile.close();
+    }
+    // Three of the generators below decide where files go by reading the
+    // game's own tree - Mafia III's name route, Kingdom Come's manifests,
+    // GTA V's pack list - and each has to see that tree WITHOUT our files in
+    // it. Those profiles take the old deployment out first and then deploy
+    // fresh, as they always did. Every Bethesda profile takes the other path,
+    // where only the difference moves.
+    const bool cleanVanillaRead =
+        adapter && (!adapter->vanillaNameRoute().suffix.isEmpty()
+                    || adapter->isKingdomCome() || adapter->isGtaV());
+    // Clear the previous run's overrides whichever path this is, so this one
+    // re-adds them and records them afresh. Skipping it would leak:
+    // addOverrides leaves an existing entry alone, so the new manifest would
+    // list nothing and the eventual undeploy would leave the override behind
+    // for good.
+    const QStringList prevOverrides = prev.dllOverrides;
+    if (cleanVanillaRead && !prev.isEmpty()) {
         // Taking the old deployment back out is half the work on a re-deploy,
         // so it reports too - otherwise the bar sits at zero through it.
         bethesda_deploy::undeploy(dataDir, backupDir, prev, progress);
-        // Clear the previous run's overrides too, so this one re-adds them and
-        // records them afresh. Skipping it would leak: addOverrides leaves an
-        // existing entry alone, so the new manifest would list nothing and the
-        // eventual undeploy would leave the override behind for good.
-        bethesdaUnregisterDllOverrides(adapter, dataDir, prev.dllOverrides);
+        prev = {};   // nothing of ours is left in Data/ to diff against
     }
+    if (!prevOverrides.isEmpty())
+        bethesdaUnregisterDllOverrides(adapter, dataDir, prevOverrides);
     // Loose files that belong where the game keeps its own file of that name
     // (Mafia III's .sds). Read off the game's tree here, on the worker and
     // with the old deployment out, so what is read is the game's own.
@@ -1530,8 +1548,19 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
         gtavMade = gtav::withGenerated(toDeploy, dataDir, bethesdaGeneratedDir(modlistFile));
         toDeploy = gtavMade.sources;
     }
-    auto res = bethesda_deploy::deploy(dataDir, backupDir, toDeploy,
-                                       bethesda_deploy::LinkMethod::Hardlink, progress);
+    const auto planned = bethesda_deploy::plan(dataDir, toDeploy);
+    auto res = bethesda_deploy::apply(dataDir, backupDir, planned, prev,
+                                      bethesda_deploy::LinkMethod::Hardlink,
+                                      progress);
+    // Logged because "the deploy took ten minutes" needs an answer, and the
+    // answer is how much of it was work that had to happen: a list that only
+    // gained one mod should be almost all kept.
+    qCInfo(logging::lcLaunch).nospace()
+        << "deploy: planned=" << planned.size()
+        << " kept=" << res.kept << " added=" << res.added
+        << " relinked=" << res.relinked << " removed=" << res.removed
+        << " backedUp=" << res.vanillaBackedUp
+        << " errors=" << res.errors.size();
     // Before the manifest is written: a wrapper DLL we placed is inert under
     // Proton until the prefix is told to prefer it, and the manifest is what
     // undeploy reads to take the override back out again.
