@@ -6760,6 +6760,70 @@ static void run_fomod_lying_encoding()
     }
 }
 
+// A <folder> or <file> with no destination attribute at all.
+//
+// The FOMOD schema says an omitted destination is the same as the source;
+// an attribute that is present but empty is the Data root. The parser read
+// both as "", and execute() treats "" on a folder as "fill the root" - so
+// <folder source="SKSE"/> installed a bare Plugins/ directory at the mod root
+// and <folder source="Interface"/> put fontconfig.txt and every .swf beside
+// the plugins. Beyond Skyrim: Bruma 2.0.1 writes every folder that way, and
+// the game loaded none of its map, markers, crafting categories or fonts.
+static void run_fomod_absent_destination()
+{
+    std::cout << "=== fomod: a folder with no destination attribute ===\n";
+    QTemporaryDir dir;
+    writeFile(dir.filePath("SKSE/Plugins/CraftingCategories/BS.json"), "{}");
+    writeFile(dir.filePath("MapMarkers/BS.json"), "{}");
+    writeFile(dir.filePath("Interface/fontconfig.txt"), "fontlib");
+    writeFile(dir.filePath("00 Core/Core.esp"), "core");
+    writeFile(dir.filePath("BS.esm"), "esm");
+    writeFile(dir.filePath("Optional/Alt.esp"), "alt");
+    writeFile(dir.filePath("fomod/ModuleConfig.xml"),
+        "<config><moduleName>Bruma</moduleName><requiredInstallFiles>"
+        "<folder source=\"SKSE\"/>"                          // absent: same as source
+        "<folder source=\"MapMarkers\"/>"
+        "<folder source=\"Interface\"/>"
+        "<folder source=\"00 Core\" destination=\"\"/>"      // present, empty: the root
+        "<file source=\"BS.esm\"/>"                           // absent: its own path
+        "<file source=\"Optional/Alt.esp\" destination=\"Alt.esp\"/>"
+        "</requiredInstallFiles></config>");
+
+    auto *w = FomodWizardTestHook::make(dir.path());
+    check("the installer parses", FomodWizardTestHook::parseInto(w));
+    const fomod_install::Plan plan = FomodWizardTestHook::plan(w);
+    QStringList got;
+    for (const auto &c : plan.copies)
+        got << (c.isFolder ? "dir:" : "file:") + c.source + "->" + c.destination;
+    const QStringList want = {
+        "file:BS.esm->BS.esm",
+        "file:Optional/Alt.esp->Alt.esp",
+        "dir:SKSE->SKSE",
+        "dir:MapMarkers->MapMarkers",
+        "dir:Interface->Interface",
+        "dir:00 Core->",
+    };
+    check("an absent destination is the source; an empty one is the root",
+          got == want, got.join("\n"), want.join("\n"));
+
+    // And carried out: the folders keep their names, the root one does not.
+    const QStringList failed = fomod_install::execute(plan);
+    const QString out = plan.installDir;
+    check("nothing failed", failed.isEmpty(), failed.join(", "));
+    check("SKSE/Plugins/... under SKSE, not at the root",
+          QFileInfo::exists(out + "/SKSE/Plugins/CraftingCategories/BS.json")
+              && !QFileInfo::exists(out + "/Plugins"));
+    check("MapMarkers/ kept, Interface/ kept",
+          QFileInfo::exists(out + "/MapMarkers/BS.json")
+              && QFileInfo::exists(out + "/Interface/fontconfig.txt")
+              && !QFileInfo::exists(out + "/fontconfig.txt"));
+    check("the explicitly-rooted folder still fills the root",
+          QFileInfo::exists(out + "/Core.esp") && !QFileInfo::exists(out + "/00 Core"));
+    check("files land where they always did",
+          QFileInfo::exists(out + "/BS.esm") && QFileInfo::exists(out + "/Alt.esp"));
+    delete w;
+}
+
 int main(int argc, char **argv)
 {
     // Wizard section needs Widgets; run headless via offscreen QPA.
@@ -6797,6 +6861,7 @@ int main(int argc, char **argv)
     run_fomod_wizard_engine();
     run_fomod_conditions();
     run_fomod_lying_encoding();
+    run_fomod_absent_destination();
     run_bain_wizard_ui();
 
     std::cout << s_passed << " passed, " << s_failed << " failed\n";

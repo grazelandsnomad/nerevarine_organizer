@@ -318,10 +318,20 @@ FomodWizard::FomodWizard(const QString &archiveRoot, QWidget *parent)
 
 static FomodFile parseFileAttrs(const QXmlStreamReader &xml)
 {
+    const QXmlStreamAttributes attrs = xml.attributes();
     FomodFile f;
-    f.source      = xml.attributes().value("source").toString();
-    f.destination = xml.attributes().value("destination").toString();
-    f.priority    = xml.attributes().value("priority").toInt();
+    f.source   = attrs.value("source").toString();
+    f.priority = attrs.value("priority").toInt();
+    // The schema: "If omitted, the destination is the same as the source."
+    // Present but empty is the Data root - how an installer says the contents
+    // of "00 Core" go at the top. Reading both as "" put the contents of
+    // <folder source="SKSE"/> at the mod root as a bare Plugins/ directory,
+    // and a whole Interface/ folder beside the plugins (Beyond Skyrim: Bruma
+    // 2.0.1 and its Assets, which write every folder without a destination).
+    // MO2 draws the same line.
+    f.destination = attrs.hasAttribute("destination")
+        ? attrs.value("destination").toString()
+        : f.source;
     return f;
 }
 

@@ -10,7 +10,10 @@
 
 struct FomodFile {
     QString source;       // path relative to archive root
-    QString destination;  // path relative to mod root (empty = same as source filename)
+    QString destination;  // path relative to mod root. As the XML wrote it, except
+                          // that an ABSENT attribute reads as the source (the schema:
+                          // "If omitted, the destination is the same as the source");
+                          // present-but-empty is the root.
     int     priority = 0;
 };
 
