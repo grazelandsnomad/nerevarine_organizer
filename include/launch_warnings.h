@@ -2,6 +2,7 @@
 #define LAUNCH_WARNINGS_H
 
 #include "kid_check.h"
+#include "save_check.h"
 #include "modentry.h"
 #include "skse_check.h"
 
@@ -74,6 +75,11 @@ struct Result {
     // paragraph, and it goes in a label that wraps rather than in the
     // monospace list, which does not.
     QString     scriptExtenderExplain;
+    // Plugins the newest save needs that will not load (save_check). Pressing
+    // Continue with any of these gone is a crash on the loading screen, and
+    // the game says nothing at all about why.
+    QStringList saveMissing;
+    QString     saveExplain;
     // Configs a distributor no longer reads where the mod put them
     // (kid_check). "Mod: BOOBIES_GENERAL_KID.ini".
     QStringList strayConfigs;
@@ -85,7 +91,7 @@ struct Result {
                nativeRuntimeDlls.size() + unpairedArchives.size() +
                externalInstaller.size() + scriptExtenderNotes.size() +
                scriptExtenderStale.size() + strayConfigs.size() +
-               gtavLoaders.size() + gtavInArchive.size();
+               gtavLoaders.size() + gtavInArchive.size() + saveMissing.size();
     }
 };
 
@@ -131,6 +137,10 @@ void addScriptExtender(Result &into, const skse_check::Findings &findings,
 // news again instead of staying silently dismissed.
 QString skseAckEntry(const QString &mod, const QString &file,
                      const QDateTime &built);
+
+// The same, for the save behind "Continue" (save_check.h). A verdict with
+// nothing in it adds nothing, which is also what an unplayed profile gives.
+void addSaveCheck(Result &into, const save_check::Findings &findings);
 
 // The same, for configs a distributor stopped reading where the mod put them
 // (kid_check.h). A verdict with nothing in it adds nothing.

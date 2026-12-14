@@ -354,6 +354,27 @@ void addScriptExtender(Result &into, const skse_check::Findings &f,
     into.scriptExtenderExplain = explain.join(QStringLiteral("\n\n"));
 }
 
+void addSaveCheck(Result &into, const save_check::Findings &f)
+{
+    if (f.empty()) return;
+
+    // Capped like every other list here; the dialog adds its own "(+N more)".
+    for (const QString &p : f.missing) into.saveMissing << p;
+
+    // Said once, above the list, and worded by how bad it is: a save survives
+    // losing a plugin or two surprisingly often, and does not survive losing
+    // a third of its list. Telling someone their save is doomed when it is
+    // probably fine is as unhelpful as the reverse.
+    const bool doomed = f.missing.size() > 8;
+    into.saveExplain =
+        T(doomed ? "launch_warn_save_lead_many" : "launch_warn_save_lead_few")
+            .arg(f.save.character,
+                 QString::number(f.save.level),
+                 f.save.saved.toString(QStringLiteral("yyyy-MM-dd")),
+                 QString::number(f.missing.size()),
+                 QString::number(f.needed));
+}
+
 void addStrayConfigs(Result &into, const kid_check::Findings &f)
 {
     if (f.empty()) return;
@@ -418,6 +439,7 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     body += formatSection(T("launch_warn_section_external"), warnings.externalInstaller);
     body += formatSection(T("launch_warn_section_gtav_loader"), warnings.gtavLoaders);
     body += formatSection(T("launch_warn_section_gtav_archive"), warnings.gtavInArchive);
+    body += formatSection(T("launch_warn_section_save"),      warnings.saveMissing);
     body += formatSection(T("launch_warn_section_stray_kid"), warnings.strayConfigs);
     // Last, and closest to the buttons: it is the one that actually stops the
     // game rather than degrading it.
@@ -441,6 +463,10 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     QStringList prose = warnings.scriptExtenderNotes;
     if (!warnings.scriptExtenderExplain.isEmpty())
         prose << warnings.scriptExtenderExplain;
+    // First of the paragraphs: a save that will not load is the one thing here
+    // that stops the player getting into the game at all.
+    if (!warnings.saveExplain.isEmpty())
+        prose.prepend(warnings.saveExplain);
     if (!warnings.strayConfigExplain.isEmpty())
         prose << warnings.strayConfigExplain;
     if (!prose.isEmpty()) {

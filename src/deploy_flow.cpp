@@ -54,6 +54,7 @@
 #include "bulk_install_queue.h"
 #include "review_updates_dialog.h"
 #include "launch_warnings.h"
+#include "save_check.h"
 #include "launch_watch.h"
 #include "modlist_sort.h"
 #include "send_to_dialog.h"
@@ -2906,6 +2907,34 @@ bool DeployFlow::confirmLaunchIfWarnings()
     launch_warnings::addScriptExtender(warnings, skse, m_shell.model().all(),
                                        Settings::acknowledgedSksePlugins(gameId));
     launch_warnings::addStrayConfigs(warnings, kid);
+
+    // Whether the save behind "Continue" can still be loaded. The ini dir is
+    // the game's own Documents/My Games folder, and the saves sit beside the
+    // ini in it - resolveBethesdaIniDir already does the prefix hunting, and
+    // returns empty for a game with no such folder, which keeps this quiet
+    // everywhere it does not apply.
+    const GameAdapter *adapter = GameAdapterRegistry::find(gameId);
+    const QString dataDir =
+        adapter && !adapter->dataSubdir().isEmpty()
+            ? bethesdaResolveDataDir(m_shell.dialogParent(), gameId, adapter,
+                                     /*allowPrompt=*/false)
+            : QString();
+    const QString myGames = dataDir.isEmpty()
+                                ? QString()
+                                : resolveBethesdaIniDir(gameId, adapter, dataDir);
+    if (!myGames.isEmpty()) {
+        QStringList willLoad = m_shell.loadOrder();
+        // The game reads its Creation Club list whatever the manager wrote,
+        // and no load order names one; without these every save looks like it
+        // is missing the Fishing plugin.
+        willLoad += save_check::creationClubPlugins(
+            bethesdaGameRoot(adapter, dataDir));
+        launch_warnings::addSaveCheck(
+            warnings,
+            save_check::evaluate(
+                save_check::readNewest(myGames + QStringLiteral("/Saves")),
+                willLoad));
+    }
 
     if (warnings.total() == 0) return true;
 
