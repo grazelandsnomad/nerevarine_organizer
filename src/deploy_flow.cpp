@@ -2929,6 +2929,11 @@ bool DeployFlow::confirmLaunchIfWarnings()
         // is missing the Fishing plugin.
         willLoad += save_check::creationClubPlugins(
             bethesdaGameRoot(adapter, dataDir));
+        // And the game's own list, which is not the same as the managed one:
+        // .esl files can be active there and untracked here, and every one of
+        // those would otherwise be reported as a mod the save has lost.
+        willLoad += save_check::activePlugins(
+            resolveBethesdaPluginsTxt(gameId, adapter, dataDir));
         launch_warnings::addSaveCheck(
             warnings,
             save_check::evaluate(

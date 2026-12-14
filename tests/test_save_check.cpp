@@ -215,6 +215,45 @@ void testNewestAndCreationClub()
           evaluate(s, cc).empty());
 }
 
+void testActivePlugins()
+{
+    std::cout << "\n[save: the game's own plugin list]\n";
+
+    QTemporaryDir tmp;
+    const QString path = tmp.filePath(QStringLiteral("Plugins.txt"));
+    QFile f(path);
+    check("the fixture opens", f.open(QIODevice::WriteOnly));
+    f.write("# comment\n*Active.esp\nInactive.esp\n\n*Light.esl\n");
+    f.close();
+
+    const QStringList got = activePlugins(path);
+    check("asterisks come off and comments are skipped",
+          got == QStringList({ "Active.esp", "Inactive.esp", "Light.esl" }),
+          got.join('|'));
+    check("a path that is not there is empty, not a fault",
+          activePlugins(tmp.filePath(QStringLiteral("nope.txt"))).isEmpty());
+    check("an empty path is empty", activePlugins({}).isEmpty());
+
+    // The defect this exists to stop. A real profile had seven .esl files
+    // active in the game's own list and absent from the managed order; four
+    // were named by the save, so the warning claimed four mods were gone
+    // while they sat in Data/ loading perfectly well.
+    const Save s = read(makeSave("Siegfried", 28, "Moorside Inn",
+                                 { "Skyrim.esm", "Managed.esp" },
+                                 { "Untracked.esl" }), {});
+    check("the managed order alone reports the untracked one missing",
+          evaluate(s, { "Managed.esp" }).missing
+              == QStringList({ "Untracked.esl" }));
+    QFile g(tmp.filePath(QStringLiteral("P2.txt")));
+    check("second fixture opens", g.open(QIODevice::WriteOnly));
+    g.write("*Untracked.esl\n");
+    g.close();
+    const QStringList both =
+        QStringList{ "Managed.esp" } + activePlugins(tmp.filePath(QStringLiteral("P2.txt")));
+    check("with the game's own list unioned in, there is nothing to report",
+          evaluate(s, both).empty(), evaluate(s, both).missing.join('|'));
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -225,6 +264,7 @@ int main(int argc, char **argv)
     testReadsHeaderAndPlugins();
     testDiffAgainstLoadOrder();
     testNewestAndCreationClub();
+    testActivePlugins();
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;
 }

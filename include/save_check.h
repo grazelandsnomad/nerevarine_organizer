@@ -97,6 +97,13 @@ struct Findings {
 // missing the Fishing and Saints & Seducers plugins.
 QStringList creationClubPlugins(const QString &gameRoot);
 
+// The plugins a Plugins.txt names, asterisks stripped. The game's own file is
+// the last word on what loads, and it is not the same list the manager keeps:
+// on a real profile seven .esl files were active in Plugins.txt and absent
+// from the managed order, and four of them were named by the save - which
+// reported four mods gone that were sitting in Data/ and loading. Union both.
+QStringList activePlugins(const QString &pluginsTxtPath);
+
 // Compare a save against the plugins that will actually load. `loadOrder` is
 // matched without case, as Windows would, and implicitMasters() is folded in
 // for you. The caller is responsible for adding creationClubPlugins() - the

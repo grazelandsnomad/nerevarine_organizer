@@ -252,6 +252,23 @@ QStringList creationClubPlugins(const QString &gameRoot)
     return out;
 }
 
+QStringList activePlugins(const QString &pluginsTxtPath)
+{
+    QStringList out;
+    QFile f(pluginsTxtPath);
+    if (pluginsTxtPath.isEmpty() || !f.open(QIODevice::ReadOnly | QIODevice::Text))
+        return out;
+    while (!f.atEnd()) {
+        QString line = QString::fromUtf8(f.readLine()).trimmed();
+        // "*Mod.esp" is active, "Mod.esp" is listed but off. Both are taken:
+        // this answers "could the save find it", and an inactive plugin is
+        // the user's switch to flip, not a mod that has gone missing.
+        if (line.startsWith(QLatin1Char('*'))) line = line.mid(1).trimmed();
+        if (!line.isEmpty() && !line.startsWith(QLatin1Char('#'))) out << line;
+    }
+    return out;
+}
+
 Findings evaluate(const Save &save, const QStringList &loadOrder)
 {
     Findings out;
