@@ -23,6 +23,8 @@
 #include <QVBoxLayout>
 #include <Qt>
 
+#include <algorithm>   // std::any_of over the ack entries
+
 #include "forbidden_mods.h"
 #include "game_adapter.h"
 #include "mod_row.h"
@@ -232,8 +234,16 @@ Result scan(const QList<ModEntry> &rows,
     return r;
 }
 
+QString skseAckEntry(const QString &mod, const QString &file,
+                     const QDateTime &built)
+{
+    return mod + QLatin1Char('\t') + file + QLatin1Char('@')
+         + built.toString(QStringLiteral("yyyy-MM-dd"));
+}
+
 void addScriptExtender(Result &into, const skse_check::Findings &f,
-                       const QList<ModEntry> &rows)
+                       const QList<ModEntry> &rows,
+                       const QStringList &acknowledged)
 {
     if (f.empty()) return;
 
@@ -300,6 +310,16 @@ void addScriptExtender(Result &into, const skse_check::Findings &f,
         const QString mod  = s.mod.isEmpty() ? T("launch_warn_skse_no_mod") : s.mod;
         const QString when = s.built.toString(QStringLiteral("yyyy-MM-dd"));
         const bool refused = s.outcome == skse_check::Stale::Outcome::RefusedBySkse;
+        // Filed as known, and still the same build: say nothing. Only a
+        // refused plugin can be dismissed - one that stops the game is not an
+        // opinion, and a user who hid it would get a game that will not start
+        // and no warning to explain it.
+        const QString ack = refused ? skseAckEntry(s.mod, s.file, s.built)
+                                    : QString();
+        if (!ack.isEmpty() && acknowledged.contains(ack)) continue;
+        if (refused) ++into.scriptExtenderRefused;
+        else         ++into.scriptExtenderStopping;
+        into.scriptExtenderAck << ack;
         if (s.declaredFor.valid) {
             const QString made = s.declaredFor.shortString();
             into.scriptExtenderStale
@@ -354,6 +374,27 @@ void addStrayConfigs(Result &into, const kid_check::Findings &f)
                                 : mods.join(QStringLiteral(", ")));
 }
 
+QString headerFor(const Result &warnings)
+{
+    // A script-extender list is its own kind of trouble: the game opens, says
+    // one message box and quits. When that is the whole of it, say so.
+    const bool onlySkse =
+        warnings.missingDeps.isEmpty() && warnings.emptyInstalls.isEmpty() &&
+        warnings.forbiddenEnabled.isEmpty() && warnings.nativeRuntimeDlls.isEmpty() &&
+        warnings.unpairedArchives.isEmpty() && warnings.externalInstaller.isEmpty() &&
+        warnings.strayConfigs.isEmpty() && warnings.gtavLoaders.isEmpty() &&
+        warnings.gtavInArchive.isEmpty() &&
+        !warnings.scriptExtenderStale.isEmpty();
+    if (!onlySkse) return T("launch_warn_header").arg(warnings.total());
+    // "Your game will not start" is only true when something gets as far as
+    // the address library and dies there. A plugin the extender refuses is
+    // skipped and the game starts fine, and telling that user their game is
+    // broken sends them to fix the wrong thing - it cost a whole day once.
+    return warnings.scriptExtenderStopping > 0
+               ? T("launch_warn_header_skse")
+               : T("launch_warn_header_skse_refused");
+}
+
 Choice showDialog(QWidget *parent, const Result &warnings)
 {
     auto formatSection = [](const QString &heading, const QStringList &rows) {
@@ -389,18 +430,7 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     auto *v = new QVBoxLayout(&dlg);
 
     // A stale script-extender plugin does not "may misbehave": the game shows
-    // one message box and quits. When that is the whole of it, say so.
-    const bool onlySkse =
-        warnings.missingDeps.isEmpty() && warnings.emptyInstalls.isEmpty() &&
-        warnings.forbiddenEnabled.isEmpty() && warnings.nativeRuntimeDlls.isEmpty() &&
-        warnings.unpairedArchives.isEmpty() && warnings.externalInstaller.isEmpty() &&
-        warnings.strayConfigs.isEmpty() && warnings.gtavLoaders.isEmpty() &&
-        warnings.gtavInArchive.isEmpty() &&
-        !warnings.scriptExtenderStale.isEmpty();
-    auto *header = new QLabel(onlySkse
-                                  ? T("launch_warn_header_skse")
-                                  : T("launch_warn_header").arg(warnings.total()),
-                              &dlg);
+    auto *header = new QLabel(headerFor(warnings), &dlg);
     header->setWordWrap(true);
     header->setStyleSheet("font-weight: bold; padding: 4px 2px;");
     v->addWidget(header);
@@ -452,7 +482,14 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     // user can file them as known: this launches and records every DLL row
     // shown, and they stay quiet until that mod's DLLs change.
     QPushButton *ackBtn = nullptr;
-    if (!warnings.nativeRuntimeDlls.isEmpty())
+    // Script-extender rows get the same door. Without it a stale plugin warns
+    // on every single launch with no way to answer it, which is how a dialog
+    // becomes something to dismiss unread.
+    const bool anyAckable = !warnings.nativeRuntimeDlls.isEmpty()
+                         || std::any_of(warnings.scriptExtenderAck.cbegin(),
+                                        warnings.scriptExtenderAck.cend(),
+                                        [](const QString &e) { return !e.isEmpty(); });
+    if (anyAckable)
         ackBtn = btns->addButton(T("launch_warn_nvrs_ack"), QDialogButtonBox::ActionRole);
     auto *launchBtn = btns->addButton(T("launch_warn_launch_anyway"),
                                        QDialogButtonBox::DestructiveRole);

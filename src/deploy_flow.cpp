@@ -2903,7 +2903,8 @@ bool DeployFlow::confirmLaunchIfWarnings()
     kid_check::Findings  kid;
     deployedDataFindings(m_shell.dialogParent(), gameId, m_shell.modlistPath(),
                          &skse, &kid);
-    launch_warnings::addScriptExtender(warnings, skse, m_shell.model().all());
+    launch_warnings::addScriptExtender(warnings, skse, m_shell.model().all(),
+                                       Settings::acknowledgedSksePlugins(gameId));
     launch_warnings::addStrayConfigs(warnings, kid);
 
     if (warnings.total() == 0) return true;
@@ -2917,11 +2918,28 @@ bool DeployFlow::confirmLaunchIfWarnings()
         for (const auto &[path, dlls] : std::as_const(warnings.nativeRuntimeDllMods))
             entries = nvrs::acknowledge(entries, path, dlls);
         Settings::setAcknowledgedDlls(gameId, nvrs::pruneAcknowledged(entries));
+        // The script-extender rows keep their own list: these are keyed by mod
+        // label and build date, and nvrs::pruneAcknowledged would drop them
+        // all, since it drops entries whose folder is gone and a label is not
+        // a folder.
+        QStringList skseAcks = Settings::acknowledgedSksePlugins(gameId);
+        for (const QString &e : std::as_const(warnings.scriptExtenderAck))
+            if (!e.isEmpty() && !skseAcks.contains(e)) skseAcks << e;
+        Settings::setAcknowledgedSksePlugins(gameId, skseAcks);
     }
     // Not a launch, and not a plain cancel either: the user asked whether the
     // mods holding the game back have newer builds. Answering that is the
     // point of the button, so it runs and the launch does not.
     if (choice.checkUpdates) m_shell.checkUpdatesForMods(warnings.scriptExtenderMods);
+    // Said out loud, because the alternative is what happened on 2026-12-14:
+    // ten launches in a row logged "launch game: ..." and then nothing at all,
+    // and the silence read as a broken launcher rather than as a dialog the
+    // user had answered with Cancel.
+    qCInfo(logging::lcLaunch).nospace()
+        << "launch warnings: " << warnings.total() << " shown, user chose "
+        << (choice.proceed      ? "launch"
+            : choice.checkUpdates ? "check for updates (launch abandoned)"
+                                  : "cancel (launch abandoned)");
     return choice.proceed;
 }
 

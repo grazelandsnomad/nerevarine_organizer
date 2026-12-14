@@ -180,6 +180,18 @@ QStringList Settings::acknowledgedDlls(const QString &gameId)
     return QSettings().value(gameKey(gameId, "nvrs_dlls_acknowledged")).toStringList();
 }
 
+QStringList Settings::acknowledgedSksePlugins(const QString &gameId)
+{
+    return QSettings().value(gameKey(gameId, "skse_plugins_acknowledged")).toStringList();
+}
+
+void Settings::setAcknowledgedSksePlugins(const QString &gameId,
+                                          const QStringList &entries)
+{
+    if (entries.isEmpty()) QSettings().remove(gameKey(gameId, "skse_plugins_acknowledged"));
+    else QSettings().setValue(gameKey(gameId, "skse_plugins_acknowledged"), entries);
+}
+
 void Settings::setAcknowledgedDlls(const QString &gameId, const QStringList &entries)
 {
     if (entries.isEmpty()) QSettings().remove(gameKey(gameId, "nvrs_dlls_acknowledged"));

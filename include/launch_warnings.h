@@ -5,6 +5,7 @@
 #include "modentry.h"
 #include "skse_check.h"
 
+#include <QDateTime>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -50,6 +51,18 @@ struct Result {
     // the installed game, named by the mod that deployed it.
     QStringList scriptExtenderNotes;
     QStringList scriptExtenderStale;
+    // How those rows end, counted over the rows actually shown. A plugin the
+    // extender refuses is skipped and the game starts without it; one that
+    // loads and then cannot read the address library takes the game down. The
+    // two need different words, and saying the hard one for the soft case
+    // sends people to fix something that is not broken - which is exactly
+    // what this dialog did until it carried these.
+    int         scriptExtenderRefused  = 0;
+    int         scriptExtenderStopping = 0;
+    // The acknowledgement entry for each refused row, ready for
+    // Settings::setAcknowledgedSksePlugins. Only refused rows get one: a
+    // plugin that stops the game is not an opinion to be dismissed.
+    QStringList scriptExtenderAck;
     // The mod labels behind those rows, in the same order, so the caller can
     // find them in the list without picking a name back out of the text.
     QStringList scriptExtenderMods;
@@ -106,8 +119,18 @@ Result scan(const QList<ModEntry> &rows,
 // `rows` is the mod list, used for one question only: which of the named mods
 // have no Nexus page, and so cannot be checked for the update the dialog is
 // about to recommend. Omit it and that question goes unasked.
+// `acknowledged` is Settings::acknowledgedSksePlugins: a row the user has
+// already filed as known stays out of the result entirely.
 void addScriptExtender(Result &into, const skse_check::Findings &findings,
-                       const QList<ModEntry> &rows = {});
+                       const QList<ModEntry> &rows = {},
+                       const QStringList &acknowledged = {});
+
+// "<mod>\t<file>@<build date>" - one acknowledged script-extender plugin, as
+// Settings::acknowledgedSksePlugins keeps them. The build date is the payload
+// rather than the file name alone, so a plugin rebuilt for the current game is
+// news again instead of staying silently dismissed.
+QString skseAckEntry(const QString &mod, const QString &file,
+                     const QDateTime &built);
 
 // The same, for configs a distributor stopped reading where the mod put them
 // (kid_check.h). A verdict with nothing in it adds nothing.
@@ -123,6 +146,12 @@ struct Choice {
     // true → launch, and remember every DLL row shown as known (nv-rs).
     bool ackDlls = false;
 };
+
+// The dialog's headline sentence for this result. Pulled out of showDialog
+// because it is the one line that was wrong - it told people whose game would
+// have started perfectly well that it would not - and a sentence that costly
+// deserves a test that does not need a window to run.
+QString headerFor(const Result &warnings);
 
 // Modal "Launch with warnings" dialog. Each list caps at 15 entries with a
 // "(+N more)" tail so huge modlists don't blow up the dialog.

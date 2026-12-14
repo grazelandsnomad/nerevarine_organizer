@@ -514,6 +514,108 @@ void testALostModlistIsRecognised()
 
 } // namespace
 
+
+// One stale script-extender row, built on `when`, with the given outcome.
+static skse_check::Findings staleFindings(skse_check::Stale::Outcome outcome,
+                                          const QString &when = QStringLiteral("2023-03-10"),
+                                          const QString &mod = QStringLiteral("Scrambled Bugs"))
+{
+    skse_check::Findings f;
+    f.game.major = 1; f.game.minor = 7; f.game.build = 104; f.game.valid = true;
+    f.databaseFormat = 5;
+    skse_check::Stale s;
+    s.mod     = mod;
+    s.file    = QStringLiteral("ScrambledBugs.dll");
+    s.built   = QDateTime::fromString(when, QStringLiteral("yyyy-MM-dd"));
+    s.outcome = outcome;
+    f.stale << s;
+    if (outcome == skse_check::Stale::Outcome::RefusedBySkse) f.refused = 1;
+    else                                                      f.stopping = 1;
+    return f;
+}
+
+static void testHeaderMatchesTheOutcome()
+{
+    std::cout << "\n[launch warnings: the headline matches what actually happens]\n";
+    using O = skse_check::Stale::Outcome;
+
+    launch_warnings::Result refused;
+    launch_warnings::addScriptExtender(refused, staleFindings(O::RefusedBySkse));
+    check("a refused plugin is counted as refused, not as stopping",
+          refused.scriptExtenderRefused == 1 && refused.scriptExtenderStopping == 0,
+          QStringLiteral("refused=%1 stopping=%2")
+              .arg(refused.scriptExtenderRefused).arg(refused.scriptExtenderStopping));
+    const QString soft = launch_warnings::headerFor(refused);
+    check("and the headline does NOT claim the game will not start",
+          soft == T("launch_warn_header_skse_refused"), soft);
+
+    launch_warnings::Result stopping;
+    launch_warnings::addScriptExtender(stopping, staleFindings(O::StopsTheGame));
+    const QString hard = launch_warnings::headerFor(stopping);
+    check("a plugin that really does stop the game still says so",
+          hard == T("launch_warn_header_skse"), hard);
+    check("the two headlines are different sentences", soft != hard);
+
+    // The bug was that one row of either kind produced the same words. Mixed,
+    // the hard sentence is the true one: something will stop the game.
+    launch_warnings::Result mixed;
+    launch_warnings::addScriptExtender(mixed, staleFindings(O::RefusedBySkse));
+    launch_warnings::addScriptExtender(mixed, staleFindings(O::StopsTheGame));
+    check("one stopping row among refused ones wins the headline",
+          launch_warnings::headerFor(mixed) == T("launch_warn_header_skse"));
+
+    // Any other warning present and this is an ordinary mixed list again.
+    launch_warnings::Result other = refused;
+    other.emptyInstalls << QStringLiteral("Some Mod");
+    check("with other warnings beside it, the generic headline returns",
+          launch_warnings::headerFor(other) != soft
+              && launch_warnings::headerFor(other) != hard);
+}
+
+static void testAcknowledgedPluginsStayQuiet()
+{
+    std::cout << "\n[launch warnings: a plugin filed as known stays quiet]\n";
+    using O = skse_check::Stale::Outcome;
+
+    const QString entry = launch_warnings::skseAckEntry(
+        QStringLiteral("Scrambled Bugs"), QStringLiteral("ScrambledBugs.dll"),
+        QDateTime::fromString(QStringLiteral("2023-03-10"),
+                              QStringLiteral("yyyy-MM-dd")));
+
+    launch_warnings::Result shown;
+    launch_warnings::addScriptExtender(shown, staleFindings(O::RefusedBySkse));
+    check("unacknowledged, it is on the list", shown.scriptExtenderStale.size() == 1);
+    check("and it carries the entry that would silence it",
+          shown.scriptExtenderAck == QStringList{entry},
+          shown.scriptExtenderAck.join(';'));
+
+    launch_warnings::Result hidden;
+    launch_warnings::addScriptExtender(hidden, staleFindings(O::RefusedBySkse), {},
+                                       {entry});
+    check("acknowledged, it says nothing at all",
+          hidden.scriptExtenderStale.isEmpty() && hidden.total() == 0,
+          QString::number(hidden.total()));
+
+    // The point of keying on the build date: a rebuilt plugin is a new fact.
+    launch_warnings::Result rebuilt;
+    launch_warnings::addScriptExtender(
+        rebuilt, staleFindings(O::RefusedBySkse, QStringLiteral("2026-11-01")),
+        {}, {entry});
+    check("the same plugin rebuilt is news again",
+          rebuilt.scriptExtenderStale.size() == 1,
+          QString::number(rebuilt.scriptExtenderStale.size()));
+
+    // A plugin that stops the game is not an opinion to be dismissed.
+    launch_warnings::Result fatal;
+    launch_warnings::addScriptExtender(fatal, staleFindings(O::StopsTheGame), {},
+                                       {entry});
+    check("one that stops the game cannot be acknowledged away",
+          fatal.scriptExtenderStale.size() == 1);
+    check("and it offers no entry to dismiss it with",
+          fatal.scriptExtenderAck == QStringList{QString()},
+          fatal.scriptExtenderAck.join(';'));
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -527,6 +629,8 @@ int main(int argc, char **argv)
     testScriptExtenderRowsOnlyExistWithFindings();
     testTheExplainerNamesTheVersionThatChangedTheFormat();
     testStrayConfigRowsNameTheirMods();
+    testHeaderMatchesTheOutcome();
+    testAcknowledgedPluginsStayQuiet();
     testTheStartButtonStandsDownWhileRunning();
     testTheRunningStateAlwaysEnds();
     testTheLauncherButtonSaysLaunching();

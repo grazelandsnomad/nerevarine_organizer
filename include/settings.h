@@ -39,6 +39,14 @@ struct Settings {
     // nvrs::ackEntry writes them (folder, tab, the DLLs). Empty list = none.
     static QStringList acknowledgedDlls(const QString &gameId);
     static void        setAcknowledgedDlls(const QString &gameId, const QStringList &entries);
+    // Script-extender plugins the user has said they know about, as
+    // launch_warnings::skseAckEntry writes them (mod, tab, file@build date).
+    // Kept apart from acknowledgedDlls because that list is keyed by mod
+    // FOLDER and nvrs::pruneAcknowledged drops entries whose folder is gone -
+    // which would quietly eat these, whose key is a label.
+    static QStringList acknowledgedSksePlugins(const QString &gameId);
+    static void        setAcknowledgedSksePlugins(const QString &gameId,
+                                                  const QStringList &entries);
     static QString gameExePath(const QString &gameId);
     static void    setGameExePath(const QString &gameId, const QString &path);
     static QString launcherExePath(const QString &gameId);
