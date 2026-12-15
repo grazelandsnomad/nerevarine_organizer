@@ -74,10 +74,10 @@ struct Pair {
 // Every pair the names alone support, in translation-row order.
 //
 // `targetLanguage` is the user's own target language token and widens the
-// rule by exactly one thing: a bracketed ISO code - "(ES)" - counts for that
-// language only. Empty means never read a code as a language, which is the
-// right answer when nobody has been asked yet: two letters in brackets are an
-// abbreviation far more often than a language.
+// rule by one thing: a bracketed or dash/pipe-delimited ISO code - "(ES)",
+// "- ES" - counts for that language only. Empty means never read a code as a
+// language, which is the right answer when nobody has been asked yet: two
+// letters are an abbreviation far more often than a language.
 QList<Pair> pairs(const QList<Row> &rows, const QString &targetLanguage);
 
 // The name with its trailing language claim peeled off, or empty when it

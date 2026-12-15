@@ -616,6 +616,87 @@ static void testAcknowledgedPluginsStayQuiet()
           fatal.scriptExtenderAck.join(';'));
 }
 
+static void testMissingScriptExtenderWarnsInsteadOfSilentFallback()
+{
+    std::cout << "\n[script-extender missing loader: warn instead of silent launcher fallback]\n";
+
+    {   // Multiple plugins deployed, no extender in the game folder at all.
+        skse_check::Findings f;
+        f.game.major = 1; f.game.minor = 7; f.game.build = 104; f.game.valid = true;
+        f.missingLoader = true;
+        f.pluginCount   = 33;
+
+        launch_warnings::Result r;
+        launch_warnings::addScriptExtender(r, f);
+        check("missing extender adds a warning note",
+              r.scriptExtenderNotes.size() == 1 && r.total() == 1);
+        check("plural wording names plugin count and game version",
+              r.scriptExtenderNotes.first()
+                  == T("launch_warn_skse_missing_loader")
+                         .arg(QStringLiteral("33"), QStringLiteral("1.7.104")),
+              r.scriptExtenderNotes.first());
+    }
+    {   // Single plugin deployed, no extender.
+        skse_check::Findings f;
+        f.game.major = 1; f.game.minor = 7; f.game.build = 104; f.game.valid = true;
+        f.missingLoader = true;
+        f.pluginCount   = 1;
+
+        launch_warnings::Result r;
+        launch_warnings::addScriptExtender(r, f);
+        check("singular wording is used for one plugin",
+              r.scriptExtenderNotes == QStringList{
+                  T("launch_warn_skse_missing_loader_one").arg(QStringLiteral("1.7.104"))
+              });
+    }
+    {   // Runtime DLL present, loader exe missing, plus a stale plugin: must
+        // report the missing loader exe and must NOT reassure that the
+        // extender is fine.
+        skse_check::Findings f;
+        f.game.major = 1; f.game.minor = 7; f.game.build = 104; f.game.valid = true;
+        f.loaderFile     = QStringLiteral("skse64_1_7_104.dll");
+        f.loaderRuntime  = f.game;
+        f.missingLoader  = true;
+        f.pluginCount    = 5;
+        f.databaseFormat = 5;
+        f.formatSince    = f.game;
+        skse_check::Stale s;
+        s.file  = QStringLiteral("Old.dll");
+        s.mod   = QStringLiteral("Old Mod");
+        s.built = QDateTime(QDate(2024, 1, 1), QTime(0, 0)).toUTC();
+        f.stale << s;
+        f.stopping = 1;
+
+        launch_warnings::Result r;
+        launch_warnings::addScriptExtender(r, f);
+        check("missing loader exe names the runtime DLL and plugin count",
+              r.scriptExtenderNotes == QStringList{
+                  T("launch_warn_skse_missing_loader_exe")
+                      .arg(QStringLiteral("skse64_1_7_104.dll"), QStringLiteral("5"))
+              });
+        check("does not claim the extender is fine when its exe is missing",
+              !r.scriptExtenderExplain.contains(
+                  T("launch_warn_skse_not_the_extender")
+                      .arg(QStringLiteral("skse64_1_7_104.dll"))));
+    }
+    {   // Single plugin with runtime DLL present and loader exe missing.
+        skse_check::Findings f;
+        f.game.major = 1; f.game.minor = 7; f.game.build = 104; f.game.valid = true;
+        f.loaderFile    = QStringLiteral("skse64_1_7_104.dll");
+        f.loaderRuntime = f.game;
+        f.missingLoader = true;
+        f.pluginCount   = 1;
+
+        launch_warnings::Result r;
+        launch_warnings::addScriptExtender(r, f);
+        check("singular missing-loader-exe wording is used for one plugin",
+              r.scriptExtenderNotes == QStringList{
+                  T("launch_warn_skse_missing_loader_exe_one")
+                      .arg(QStringLiteral("skse64_1_7_104.dll"))
+              });
+    }
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -628,6 +709,7 @@ int main(int argc, char **argv)
     testAPackageForAnExternalInstallerIsNamed();
     testScriptExtenderRowsOnlyExistWithFindings();
     testTheExplainerNamesTheVersionThatChangedTheFormat();
+    testMissingScriptExtenderWarnsInsteadOfSilentFallback();
     testStrayConfigRowsNameTheirMods();
     testHeaderMatchesTheOutcome();
     testAcknowledgedPluginsStayQuiet();

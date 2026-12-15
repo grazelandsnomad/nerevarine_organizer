@@ -2871,6 +2871,7 @@ void DeployFlow::refreshScriptExtenderFlags()
             << "skse check: game=" << findings.game.shortString()
             << " loader=" << (findings.loaderFile.isEmpty()
                                   ? QStringLiteral("(none)") : findings.loaderFile)
+            << (findings.missingLoader ? QStringLiteral(" (missing)") : QString())
             << " dbFormat=" << findings.databaseFormat
             << " since=" << findings.formatSince.shortString()
             << " anchor=" << findings.anchor.toString(Qt::ISODate)
@@ -2889,6 +2890,11 @@ void DeployFlow::refreshScriptExtenderFlags()
 bool DeployFlow::confirmLaunchIfWarnings()
 {
     if (m_suppressLaunchSanityCheck) return true;
+
+    // Refresh cached missing-dependency flags against the live checkbox states
+    // so a toggle made just before clicking Start never raises stale warnings.
+    m_shell.flushPendingSave();
+    m_shell.scanMissingDependencies();
 
     const QString     gameId       = m_shell.currentGameId();
     const QStringList acknowledged = Settings::acknowledgedDlls(gameId);
@@ -2985,6 +2991,7 @@ bool DeployFlow::refuseLaunchIfRebootPending()
 void DeployFlow::onLaunchOpenMW()
 {
     if (refuseLaunchIfRebootPending()) return;
+    m_shell.flushPendingSave();
     if (!confirmLaunchIfWarnings()) return;
     offerGroundcover(openmw_paths::configDir());
     // After the guards, so a cancelled warning dialog never stands the button
@@ -3003,6 +3010,7 @@ void DeployFlow::onLaunchOpenMW()
 void DeployFlow::onLaunchOpenMWLauncher()
 {
     if (refuseLaunchIfRebootPending()) return;
+    m_shell.flushPendingSave();
     if (!confirmLaunchIfWarnings()) return;
     offerGroundcover(openmw_paths::configDir());
     // The Launcher button's hold, as the other profiles' Launcher has it:

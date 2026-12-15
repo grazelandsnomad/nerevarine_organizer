@@ -1230,15 +1230,24 @@ void MainWindow::setupCentralWidget()
     // marked it or an update of it landed.
     connect(&m_model, &QAbstractItemModel::dataChanged, this,
             [this](const QModelIndex &tl, const QModelIndex &br, const QList<int> &roles) {
-        if (!roles.contains(Qt::CheckStateRole) || m_depWarnSuspended || !m_depWarnTimer
+        if (!roles.contains(Qt::CheckStateRole)
             || (m_undoStack && m_undoStack->isApplyingState()))
             return;
+        bool anyMod = false;
         for (int r = tl.row(); r <= br.row(); ++r) {
             ModRow item = m_modList->item(r);
-            if (!mod_row::isMod(item) || item->checkState() != Qt::Unchecked) continue;
-            m_pendingDisables.append(QPersistentModelIndex(m_modList->indexFromItem(item)));
-            m_depWarnTimer->start();
+            if (!mod_row::isMod(item)) continue;
+            anyMod = true;
+            if (item->checkState() == Qt::Unchecked && !m_depWarnSuspended && m_depWarnTimer) {
+                m_pendingDisables.append(QPersistentModelIndex(m_modList->indexFromItem(item)));
+                m_depWarnTimer->start();
+            }
         }
+        // Direct checkbox toggles in the view don't go through applyCheckState(),
+        // so nothing else saved the change or refreshed missing-dependency marks.
+        // Bulk paths call saveModList() immediately after, which stops this
+        // debounce timer so they never double-save.
+        if (anyMod) scheduleSaveModList();
     });
 
     // Apply saved zoom once the widget exists

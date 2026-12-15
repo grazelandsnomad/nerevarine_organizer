@@ -1103,45 +1103,48 @@ void MainWindow::scanMissingDependencies()
     QHash<int, ModRow > byIdx;
     for (const auto &e : snap) byIdx.insert(e.idx, m_modList->item(e.idx));
 
-    // Write pruned DependsOn lists back to the items.
-    if (pruned) {
-        for (const auto &e : snap) {
-            const ModRow item = byIdx.value(e.idx);
-            if (!item) continue;
-            item->setData(ModRole::DependsOn,   e.dependsOn);
-            item->setData(ModRole::OptionalDeps, e.optionalDeps);
+    {
+        const QSignalBlocker blocker(m_modList);
+        // Write pruned DependsOn lists back to the items.
+        if (pruned) {
+            for (const auto &e : snap) {
+                const ModRow item = byIdx.value(e.idx);
+                if (!item) continue;
+                item->setData(ModRole::DependsOn,   e.dependsOn);
+                item->setData(ModRole::OptionalDeps, e.optionalDeps);
+            }
         }
-    }
 
-    // Keywords that identify MWSE / MGE XE engine tools.  Nerevarine is
-    // OpenMW-only so these deps are never satisfiable and should not
-    // generate a launch warning or a red dependency icon.
-    static const QStringList kEngineToolTokens = {
-        "mwse", "mge xe", "mge-xe", "mgexe", "mge",
-        "modorganizer-to-openmw", "modorganizer to openmw"
-    };
-    auto isEngineTool = [&](const QString &label) {
-        const QString l = label.toLower();
-        for (const QString &t : kEngineToolTokens)
-            if (l.contains(t)) return true;
-        return false;
-    };
+        // Keywords that identify MWSE / MGE XE engine tools.  Nerevarine is
+        // OpenMW-only so these deps are never satisfiable and should not
+        // generate a launch warning or a red dependency icon.
+        static const QStringList kEngineToolTokens = {
+            "mwse", "mge xe", "mge-xe", "mgexe", "mge",
+            "modorganizer-to-openmw", "modorganizer to openmw"
+        };
+        auto isEngineTool = [&](const QString &label) {
+            const QString l = label.toLower();
+            for (const QString &t : kEngineToolTokens)
+                if (l.contains(t)) return true;
+            return false;
+        };
 
-    for (const deps::ModEntry &target : snap) {
-        auto r = deps::resolveDependencies(target, snap);
-        const ModRow item = byIdx.value(target.idx);
-        if (!item) continue;
+        for (const deps::ModEntry &target : snap) {
+            auto r = deps::resolveDependencies(target, snap);
+            const ModRow item = byIdx.value(target.idx);
+            if (!item) continue;
 
-        // Drop MWSE/MGE XE entries - irrelevant for an OpenMW-only manager.
-        r.missingLabels.erase(
-            std::remove_if(r.missingLabels.begin(), r.missingLabels.end(),
-                           isEngineTool),
-            r.missingLabels.end());
-        r.hasMissing = !r.missingLabels.isEmpty();
+            // Drop MWSE/MGE XE entries - irrelevant for an OpenMW-only manager.
+            r.missingLabels.erase(
+                std::remove_if(r.missingLabels.begin(), r.missingLabels.end(),
+                               isEngineTool),
+                r.missingLabels.end());
+            r.hasMissing = !r.missingLabels.isEmpty();
 
-        item->setData(ModRole::HasInListDependency,  r.hasInListDep);
-        item->setData(ModRole::HasMissingDependency, r.hasMissing);
-        item->setData(ModRole::MissingDependencies,  r.missingLabels);
+            item->setData(ModRole::HasInListDependency,  r.hasInListDep);
+            item->setData(ModRole::HasMissingDependency, r.hasMissing);
+            item->setData(ModRole::MissingDependencies,  r.missingLabels);
+        }
     }
     if (m_modList->viewport()) m_modList->viewport()->update();
 }
@@ -1877,6 +1880,7 @@ void MainWindow::loadModList(const QString &path,
     // now rather than waiting for the first edit. Called directly and not
     // through the timer: that is built after the first load.
     refreshNameTranslationPairs();
+    scanMissingDependencies();
 
     qCInfo(logging::lcModList).nospace()
         << "loadModList ms total=" << loadTotal.elapsed()
@@ -2020,6 +2024,7 @@ void MainWindow::applyInstallProbe(const InstallProbe &r)
     if (m_syncDeferred) { m_syncDeferred = false; syncGameConfig(); }
     if (m_deployFlow) m_deployFlow->updateDeployHint();
     scanMissingMasters();
+    scanMissingDependencies();
     // The probe is what the next run wants written down.
     if (m_scans) m_scans->savePersistedCache();
 }

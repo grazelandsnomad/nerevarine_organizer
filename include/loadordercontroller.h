@@ -115,6 +115,11 @@ public:
     void scanMissingMasters(const QList<MastersInput> &enabledMods,
                             const QSet<QString> &availableLower);
 
+    // Synchronous, thread-safe lookup of a plugin's MAST headers using the
+    // same mtime-keyed cache that scanMissingMasters populates (reads TES3
+    // and TES4 headers on cache miss).
+    QStringList cachedMasters(const QString &pluginPath) const;
+
     // Fire a translation-coverage scan over every enabled + installed mod.
     //
     // Deliberately NOT folded into scanConflicts: that one runs on a 400 ms

@@ -244,7 +244,7 @@ private slots:
     // Cheap entry points: just (re)arm a debounce timer. Real work runs on a
     // QtConcurrent worker and posts results back to the UI.
     void scanMissingMasters() override;   // schedule a missing-master rescan
-    void scanMissingDependencies(); // in-memory DependsOn -> warning-icon sweep
+    void scanMissingDependencies() override; // in-memory DependsOn -> warning-icon sweep
 
     void switchToGame(int idx);
     // Switch modlist profile within the current game: save current modlist +
@@ -345,6 +345,7 @@ private:
     void setupCentralWidget();
 
     void saveModList() override;
+    void flushPendingSave() override;
     // The save a switch needs: persist the rows and the load order, and skip
     // the phases that only decorate rows about to be destroyed or rewrite the
     // config of the game being left. Those are re-run for the game being

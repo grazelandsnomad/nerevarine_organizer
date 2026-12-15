@@ -12,6 +12,11 @@ class ModListDelegate : public QStyledItemDelegate {
 public:
     explicit ModListDelegate(QObject *parent = nullptr);
 
+    // Horizontal indent (px) applied to mods that depend on another mod in the
+    // list (leaving room for the "↳" gutter arrow). Shared by paint(),
+    // editorEvent() checkbox hit-testing, and MainWindow's undo-on-click guard.
+    static constexpr int kDepIndentPx = 16;
+
     void paint(QPainter *painter, const QStyleOptionViewItem &option,
                const QModelIndex &index) const override;
     QSize sizeHint(const QStyleOptionViewItem &option,

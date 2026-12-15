@@ -59,9 +59,9 @@ bool isNoiseTail(const QString &foldedToken)
 
 // True when `text` is a language claim; `language` then receives the token it
 // named, or stays empty for a claim that names none (a bare "Translation").
-// `allowIso` is false for a bare trailing token: a code only ever counts
-// inside brackets, because "DE" is Definitive Edition far more often than it
-// is German.
+// `allowIso` is false for a bare space-separated trailing token: a code only
+// counts inside brackets or after an explicit dash/pipe delimiter, because
+// "DE" is Definitive Edition far more often than it is German.
 bool claimsLanguage(const QString &text, const QString &targetLanguage,
                     bool allowIso, QString *language)
 {
@@ -235,8 +235,33 @@ QString stripLanguageTail(const QString &modName, const QString &targetLanguage,
         const QString token = s.mid(cut);
         if (token.isEmpty()) break;
 
+        // A bare space-separated ISO code ("Mafia II DE", "Patch for Purists
+        // TR") is too often an edition or expansion tag, so it never counts.
+        // A code set off by a dash or pipe ("Civil War Battlefields - ES",
+        // "Heart of Cydonia - ES", or glued uppercase "Mod-ES") is the same
+        // deliberate tag as "(ES)" - still scoped to the user's target
+        // language. Lowercase hyphenated words ("Stand-in", "Check-it") are
+        // excluded by requiring either a space before the dash or uppercase.
+        bool allowIso = false;
+        {
+            int p = cut;
+            while (p > 0 && s.at(p - 1).isSpace()) --p;
+            if (p > 0) {
+                const QChar sep = s.at(p - 1);
+                const bool isDashOrPipe = (sep == QLatin1Char('-')
+                                           || sep == QChar(0x2013)
+                                           || sep == QChar(0x2014)
+                                           || sep == QLatin1Char('|'));
+                if (isDashOrPipe) {
+                    const bool spacedBefore = (p >= 2 && s.at(p - 2).isSpace());
+                    const bool allUpper = (token == token.toUpper() && token != token.toLower());
+                    allowIso = spacedBefore || allUpper || sep == QLatin1Char('|');
+                }
+            }
+        }
+
         QString named;
-        if (claimsLanguage(token, targetLanguage, /*allowIso=*/false, &named)) {
+        if (claimsLanguage(token, targetLanguage, allowIso, &named)) {
             found = true;
             if (lang.isEmpty()) lang = named;
             s.truncate(cut);

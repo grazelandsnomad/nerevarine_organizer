@@ -583,6 +583,30 @@ static void run_bulk_check()
           bulk_check::rowsToSet(entries, {-1, 99, 1}, true) == QList<int>{1});
     check("the caller's order is kept, so the count it reports is the count it set",
           bulk_check::rowsToSet(entries, {4, 1}, true) == QList<int>{4, 1});
+
+    // Which rows a context-menu entry reaches. The defect this exists to stop:
+    // with five mods selected, "Disable" turned off the one under the cursor
+    // and left the rest on, while "Mark as utility mod" two lines below it
+    // took all five.
+    std::cout << "bulk_check::contextTargets\n";
+    check("a right-click inside the selection acts on the whole selection",
+          bulk_check::contextTargets(entries, {0, 1, 3}, 1) == QList<int>({0, 1, 3}));
+    check("the clicked row joins a selection it is not part of",
+          bulk_check::contextTargets(entries, {0, 1}, 4) == QList<int>({0, 1, 4}));
+    check("with nothing selected it is the clicked row alone",
+          bulk_check::contextTargets(entries, {}, 3) == QList<int>({3}));
+    check("a separator in the selection is not a target",
+          bulk_check::contextTargets(entries, {1, 2, 3}, 1) == QList<int>({1, 3}));
+    check("a right-click on a separator adds nothing",
+          bulk_check::contextTargets(entries, {0}, 2) == QList<int>({0}));
+    check("rows off the end are dropped, not carried into a write",
+          bulk_check::contextTargets(entries, {-1, 99, 0}, 42) == QList<int>({0}));
+    check("nothing selected and nothing clicked is nothing to do",
+          bulk_check::contextTargets(entries, {}, -1).isEmpty());
+    check("a row named twice is one target",
+          bulk_check::contextTargets(entries, {3, 3, 0}, 3) == QList<int>({0, 3}));
+    check("list order, whichever way the selection was built",
+          bulk_check::contextTargets(entries, {4, 1, 0}, 3) == QList<int>({0, 1, 3, 4}));
 }
 
 static void run_folder_naming()

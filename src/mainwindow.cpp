@@ -823,7 +823,11 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *event)
             if (item && mod_row::isMod(item)
                      && (item->flags() & Qt::ItemIsUserCheckable)) {
                 QRect r = m_modList->visualItemRect(item);
-                if (me->pos().x() <= r.left() + 22)
+                const int indentPx = item->data(ModRole::HasInListDependency).toBool()
+                                         ? ModListDelegate::kDepIndentPx
+                                         : 0;
+                if (me->pos().x() >= r.left() + indentPx
+                    && me->pos().x() <= r.left() + indentPx + 22)
                     m_undoStack->pushUndo();
             }
         }
@@ -2906,6 +2910,12 @@ void MainWindow::scheduleSaveModList()
     // fires.  Safe to call before m_saveModListTimer is constructed
     // (very early in MainWindow ctor) - just no-ops.
     if (m_saveModListTimer) m_saveModListTimer->start();
+}
+
+void MainWindow::flushPendingSave()
+{
+    if (m_saveModListTimer && m_saveModListTimer->isActive())
+        saveModList();
 }
 
 void MainWindow::onAsyncWriteFailed(const QString &filePath, const QString &reason)

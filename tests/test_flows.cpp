@@ -2038,6 +2038,39 @@ static void testGroundcoverLeftOffIsOfferedBeforeLaunch()
     QSettings().clear();
 }
 
+void testConfirmLaunchRefreshesStaleMissingDeps()
+{
+    std::cout << "testConfirmLaunchRefreshesStaleMissingDeps\n";
+    QTemporaryDir tmp;
+    const QString modDir = tmp.filePath("LightPlacer");
+    writeFile(modDir + "/SKSE/Plugins/LightPlacer.dll", QStringLiteral("MZ"));
+
+    FakeShell shell;
+    shell.profile = false;   // skip deployed-data & save-check probes; focus on row scan
+    ModEntry m = ModEntry::named(QStringLiteral("Light Placer"));
+    m.modPath              = modDir;
+    m.installStatus        = 1;
+    m.checked              = true;
+    // Simulate a stale cached missing-dependency mark left over from before
+    // the user ticked Community Shaders back on.
+    m.hasMissingDependency = true;
+    m.missingDependencies  = {QStringLiteral("Community Shaders - disabled")};
+    shell.modelStore.append(m);
+
+    shell.onDepScan = [&shell] {
+        shell.modelStore.setRole(0, ModRole::HasMissingDependency, false);
+        shell.modelStore.setRole(0, ModRole::MissingDependencies, QStringList{});
+    };
+
+    DeployFlow flow(shell);
+    const bool ok = flow.confirmLaunchIfWarnings();
+    check("confirmLaunchIfWarnings flushes any pending debounced save",
+          shell.flushSaves == 1, QString::number(shell.flushSaves));
+    check("confirmLaunchIfWarnings refreshes missing-dependency flags before scanning",
+          shell.depScans == 1, QString::number(shell.depScans));
+    check("stale missing-dependency label cleared by rescan does not block launch", ok);
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", QByteArray("offscreen"));
@@ -2076,6 +2109,7 @@ int main(int argc, char **argv)
     testDeployFlowWritesKingdomComesLoadOrder();
     testStartScriptHookRunsBesideTheRunningGame();
     testGroundcoverLeftOffIsOfferedBeforeLaunch();
+    testConfirmLaunchRefreshesStaleMissingDeps();
 
     std::cout << "\n";
     if (s_failed == 0)

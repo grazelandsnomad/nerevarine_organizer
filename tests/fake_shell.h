@@ -14,6 +14,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 class FakeShell : public WindowShell {
 public:
     ModlistModel modelStore;
@@ -25,9 +27,9 @@ public:
     bool         profile = true;
     bool         replaceAnswer = true;
     bool         idle = true;
-    int          saves = 0, loadOrderSaves = 0, countUpdates = 0, sectionUpdates = 0,
-                 conflictScans = 0, sizeScans = 0, replaceAsked = 0, configSyncs = 0,
-                 masterScans = 0, repaints = 0;
+    int          saves = 0, flushSaves = 0, loadOrderSaves = 0, countUpdates = 0,
+                 sectionUpdates = 0, conflictScans = 0, sizeScans = 0, replaceAsked = 0,
+                 configSyncs = 0, masterScans = 0, depScans = 0, repaints = 0;
     QStringList  statuses;
     QStringList  installedFolders;
     QList<QPair<QString, QString>> reports;     // title, body
@@ -70,6 +72,7 @@ public:
     void    setOpenmwLauncherPath(const QString &path) override { launcher = path; }
 
     void saveModList() override { ++saves; }
+    void flushPendingSave() override { ++flushSaves; }
     void loadModList(const QString &path, const QString &remapFrom, const QString &remapTo) override
     {
         loadedPath = path; loadedRemapFrom = remapFrom; loadedRemapTo = remapTo;
@@ -79,6 +82,8 @@ public:
     void reconcileLoadOrder() override { ++reconciles; }
     void syncGameConfig() override { ++configSyncs; }
     void scanMissingMasters() override { ++masterScans; }
+    std::function<void()> onDepScan;
+    void scanMissingDependencies() override { ++depScans; if (onDepScan) onDepScan(); }
     void scheduleSizeScan() override { ++sizeScans; }
     void updateModCount() override { ++countUpdates; }
     void updateSectionCounts() override { ++sectionUpdates; }

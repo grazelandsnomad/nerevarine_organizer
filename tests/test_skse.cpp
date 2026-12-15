@@ -22,7 +22,10 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDir>
+#include <QFile>
 #include <QString>
+#include <QTemporaryDir>
 
 #include <iostream>
 
@@ -543,6 +546,91 @@ void testTheOtherTwoFindings()
         f.plugins.clear();
         check("a game with no script extender plugins is quiet",
               skse_check::evaluate(f).empty());
+    }
+    {   // Plugins deployed, but no script extender in the game folder at all:
+        // Start would silently fall back to the game's launcher and none of
+        // them would load.
+        auto f = reportedProfile();
+        f.loaderFile.clear();
+        f.loaderRuntime = pe_info::Version{};
+        const auto out = skse_check::evaluate(f);
+        check("deployed plugins with no extender DLL flag missingLoader",
+              out.missingLoader && !out.loaderMismatch && !out.empty()
+                  && out.pluginCount == f.plugins.size());
+    }
+    {   // Signature-scanner plugins still need the script extender to load,
+        // even though they never open the address library.
+        auto f = reportedProfile();
+        for (auto &p : f.plugins) p.declared.independence = 0x2;
+        f.databases.clear();
+        f.loaderFile.clear();
+        f.loaderRuntime = pe_info::Version{};
+        const auto out = skse_check::evaluate(f);
+        check("signature-scanner plugins with no extender still flag missingLoader",
+              out.missingLoader && !out.missingDatabase);
+    }
+    {   // Matching extender DLL present, but loader exe missing: Start still
+        // degrades to the vanilla launcher.
+        auto f = reportedProfile();
+        f.loaderExeMissing = true;
+        const auto out = skse_check::evaluate(f);
+        check("a missing loader executable flags missingLoader while keeping loaderFile",
+              out.missingLoader && !out.loaderMismatch
+                  && out.loaderFile == QLatin1String("skse64_1_7_99.dll"));
+    }
+    {   // Wrong-version extender reports loaderMismatch, not missingLoader.
+        auto f = reportedProfile();
+        f.loaderRuntime    = pe_info::decodeSkseVersion(0x01064920);
+        f.loaderExeMissing = true;
+        const auto out = skse_check::evaluate(f);
+        check("a mismatched extender does not double-report missingLoader",
+              out.loaderMismatch && !out.missingLoader);
+    }
+    {   // Vanilla profile: no plugins and no extender stays silent.
+        auto f = reportedProfile();
+        f.plugins.clear();
+        f.databases.clear();
+        f.loaderFile.clear();
+        f.loaderRuntime    = pe_info::Version{};
+        f.loaderExeMissing = true;
+        check("no plugins and no extender is quiet",
+              skse_check::evaluate(f).empty());
+    }
+    {   // End-to-end gather() on disk: catches both absent extender and
+        // partial install (runtime DLL without skse64_loader.exe).
+        QTemporaryDir tmp;
+        check("temp dir created for gather() test", tmp.isValid());
+        const QString root    = tmp.path();
+        const QString exe     = root + QStringLiteral("/SkyrimSE.exe");
+        const QString plugins = root + QStringLiteral("/Data/SKSE/Plugins");
+        QDir().mkpath(plugins);
+        auto writeBytes = [](const QString &path, const QByteArray &data) {
+            QFile file(path);
+            if (file.open(QIODevice::WriteOnly)) file.write(data);
+        };
+        PeSpec gameSpec;
+        gameSpec.verMajor = 1; gameSpec.verMinor = 7; gameSpec.verBuild = 104;
+        gameSpec.stamp = quint32(day(2026, 8, 24).toSecsSinceEpoch());
+        writeBytes(exe, buildPe(gameSpec));
+        writeBytes(plugins + QStringLiteral("/SomePlugin.dll"), QByteArray("stub"));
+
+        const auto none = skse_check::evaluate(
+            skse_check::gather(exe, root, plugins, {}));
+        check("gather() with neither loader DLL nor exe flags missingLoader",
+              none.missingLoader && none.loaderFile.isEmpty() && none.pluginCount == 1);
+
+        writeBytes(root + QStringLiteral("/skse64_1_7_104.dll"), QByteArray("stub"));
+        const auto noExe = skse_check::evaluate(
+            skse_check::gather(exe, root, plugins, {}));
+        check("gather() with runtime DLL but no loader exe flags missingLoader",
+              noExe.missingLoader
+                  && noExe.loaderFile == QLatin1String("skse64_1_7_104.dll"));
+
+        writeBytes(root + QStringLiteral("/skse64_loader.exe"), QByteArray("stub"));
+        const auto ok = skse_check::evaluate(
+            skse_check::gather(exe, root, plugins, {}));
+        check("gather() with both runtime DLL and loader exe clears missingLoader",
+              !ok.missingLoader && !ok.loaderMismatch && ok.empty());
     }
 }
 

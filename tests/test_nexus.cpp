@@ -1841,6 +1841,91 @@ static void testDeclaredDependentsNormalisesUrls()
           deps::urlKey(URL_BASE + "?tab=files"));
 }
 
+static void testFindDependentsCombinesDeclaredAndMasters()
+{
+    std::cout << "\n[findDependents merges declared deps and plugin masters]\n";
+    ModEntry optOnly = mk(2, "Alpha Optional", "", true, true, {URL_BASE + "?tab=files"});
+    optOnly.optionalDeps = {URL_BASE};
+    ModEntry optPlusMaster = mk(4, "Beta Both", "", true, true, {URL_BASE});
+    optPlusMaster.optionalDeps = {URL_BASE};
+
+    const QList<ModEntry> mods = {
+        mk(0, "Snozz's Resource Pack", URL_BASE),
+        mk(1, "Charlie Declared", URL_OTHER, true,  true, {URL_BASE}),
+        optOnly,
+        mk(3, "Delta Master Only", "",       true,  true, {}),
+        optPlusMaster,
+        mk(5, "Echo Disabled Master", "",    false, true, {}),
+        mk(6, "Unrelated", "",               true,  true, {}),
+    };
+    QHash<int, deps::ModPlugins> plugins;
+    plugins.insert(0, {{"SnozzResources.esp"}, {}});
+    plugins.insert(3, {{"Delta.esp"}, {"snozzresources.esp"}});
+    plugins.insert(4, {{"Beta.esp"}, {"SnozzResources.esp"}});
+    plugins.insert(5, {{"Echo.esp"}, {"SnozzResources.esp"}});
+    plugins.insert(6, {{"Unrelated.esp"}, {"Skyrim.esm"}});
+
+    const auto found = deps::findDependents(mods, 0, plugins);
+    check("five dependents found, deduped and excluding self/unrelated",
+          found.size() == 5, QString::number(found.size()));
+    if (found.size() == 5) {
+        // Order: enabled hard (Beta, Charlie, Delta) -> enabled optional (Alpha) -> disabled hard (Echo)
+        check("1st: enabled hard Beta (deduped)", found[0].idx == 4 && found[0].declared
+              && !found[0].optionalOnly
+              && found[0].neededMasters == QStringList{"SnozzResources.esp"});
+        check("2nd: enabled hard Charlie", found[1].idx == 1 && found[1].declared
+              && !found[1].optionalOnly && found[1].neededMasters.isEmpty());
+        check("3rd: enabled hard Delta (case-folded master)", found[2].idx == 3 && !found[2].declared
+              && !found[2].optionalOnly
+              && found[2].neededMasters == QStringList{"SnozzResources.esp"});
+        check("4th: enabled optional-only Alpha", found[3].idx == 2 && found[3].declared
+              && found[3].optionalOnly && found[3].neededMasters.isEmpty());
+        check("5th: disabled hard Echo", found[4].idx == 5 && !found[4].enabled
+              && found[4].neededMasters == QStringList{"SnozzResources.esp"});
+    }
+}
+
+static void testFindDependentsNoUrlAndUnused()
+{
+    std::cout << "\n[findDependents works without a Nexus URL and reports empty when unused]\n";
+    const QList<ModEntry> mods = {
+        mk(0, "Manual Resource Pack", ""),
+        mk(1, "Consumer", "", true, true, {}),
+        mk(2, "Unused Pack", ""),
+    };
+    QHash<int, deps::ModPlugins> plugins;
+    plugins.insert(0, {{"ManualRes.esm"}, {}});
+    plugins.insert(1, {{"Consumer.esp"}, {"ManualRes.esm"}});
+    plugins.insert(2, {{"UnusedRes.esp"}, {}});
+
+    const auto hit = deps::findDependents(mods, 0, plugins);
+    check("master match works even when target has no Nexus URL",
+          hit.size() == 1 && hit[0].idx == 1
+          && hit[0].neededMasters == QStringList{"ManualRes.esm"});
+    check("unused pack returns empty",
+          deps::findDependents(mods, 2, plugins).isEmpty());
+    check("invalid target index returns empty",
+          deps::findDependents(mods, 99, plugins).isEmpty());
+}
+
+static void testFindDependentsSkipsSelfProvidedMaster()
+{
+    std::cout << "\n[a base mod shipping its own plugin does not depend on its translation]\n";
+    const QList<ModEntry> mods = {
+        mk(0, "Dungeon - Spanish Translation", ""),
+        mk(1, "Dungeon", "", true, true, {}),
+        mk(2, "Dungeon - Lighting Patch", "", true, true, {}),
+    };
+    QHash<int, deps::ModPlugins> plugins;
+    plugins.insert(0, {{"Dungeon.esp"}, {}});
+    plugins.insert(1, {{"Dungeon.esp", "Dungeon - Extra.esp"}, {"Dungeon.esp"}});
+    plugins.insert(2, {{"Dungeon - Lighting.esp"}, {"Dungeon.esp"}});
+
+    const auto found = deps::findDependents(mods, 0, plugins);
+    check("base mod excluded because it ships Dungeon.esp itself",
+          found.size() == 1 && found[0].idx == 2, QString::number(found.size()));
+}
+
 static void run_deps_resolver()
 {
     testResolveEmptyDepsIsSilent();
@@ -1906,6 +1991,9 @@ static void run_deps_resolver()
     testBreakClosureTerminatesOnACycle();
     testDeclaredDependents();
     testDeclaredDependentsNormalisesUrls();
+    testFindDependentsCombinesDeclaredAndMasters();
+    testFindDependentsNoUrlAndUnused();
+    testFindDependentsSkipsSelfProvidedMaster();
 }
 
 // -- file_pick: what each file on a mod page is ------------------------

@@ -46,7 +46,9 @@
 #include "notify_banner.h"
 #include "column_header.h"
 #include "forbidden_mods.h"
+#include "game_adapter.h"
 #include "game_profiles.h"
+#include "install_layout.h"
 #include "conflict_inspector.h"
 #include "report_dialog.h"
 #include "toolbar_customization.h"
@@ -1192,21 +1194,27 @@ void MainWindow::onContextMenu(const QPoint &pos)
             menu.addAction(T("ctx_section_disable_all"), this,
                            [toggleSection] { toggleSection(false); });
         } else {
+            // The rows every entry below acts on: the selection, with the
+            // right-clicked row folded in. Worked out once, here, because
+            // three entries further down answer the same question and one of
+            // them used to answer it differently.
+            QList<int> picked;
+            {
+                QList<int> selected;
+                for (ModRow sel : m_modList->selectedItems())
+                    selected.append(m_modList->row(sel));
+                picked = bulk_check::contextTargets(m_model.all(), selected,
+                                                    m_modList->row(item));
+            }
+
             // Turn the selection on or off. Beside "all in section" above,
             // which is the same action with a different reach.
-            {
-                QList<int> picked;
-                for (ModRow sel : m_modList->selectedItems())
-                    if (mod_row::isMod(sel)) picked.append(m_modList->row(sel));
-                if (picked.isEmpty() && mod_row::isMod(item))
-                    picked.append(m_modList->row(item));
-                if (!picked.isEmpty()) {
-                    menu.addAction(T("ctx_enable_selected").arg(picked.size()), this,
-                                   [this, picked] { applyCheckState(picked, true); });
-                    menu.addAction(T("ctx_disable_selected").arg(picked.size()), this,
-                                   [this, picked] { applyCheckState(picked, false); });
-                    menu.addSeparator();
-                }
+            if (!picked.isEmpty()) {
+                menu.addAction(T("ctx_enable_selected").arg(picked.size()), this,
+                               [this, picked] { applyCheckState(picked, true); });
+                menu.addAction(T("ctx_disable_selected").arg(picked.size()), this,
+                               [this, picked] { applyCheckState(picked, false); });
+                menu.addSeparator();
             }
 
             // -- "Send to" submenu ---
@@ -1716,14 +1724,19 @@ void MainWindow::onContextMenu(const QPoint &pos)
                 }
             }
             if (installStatus != InstallStatus::Installing) { // don't allow toggling while installing
-                menu.addAction(
-                    item->checkState() == Qt::Checked
-                        ? T("ctx_disable") : T("ctx_enable"),
-                    this, [this, item]{
-                    m_undoStack->pushUndo();
-                    item->setCheckState(item->checkState() == Qt::Checked
-                        ? Qt::Unchecked : Qt::Checked);
-                    saveModList();
+                // Reads as the plainest way to turn a mod off, and so it is
+                // the one people reach for with a group selected - it took
+                // only the row under the cursor and left the other four on.
+                // Now it takes the same rows the counted pair above does,
+                // which is what the two toggles below it already did.
+                //
+                // The direction still comes from the clicked row, since that
+                // is what the label was read off: a mixed selection all ends
+                // up the way that one is about to go.
+                const bool turnOn = item->checkState() != Qt::Checked;
+                menu.addAction(turnOn ? T("ctx_enable") : T("ctx_disable"),
+                               this, [this, picked, turnOn]{
+                    applyCheckState(picked, turnOn);
                 });
 
                 // Utility-mod toggle: mark frameworks/libraries (Skill
@@ -2035,30 +2048,154 @@ void MainWindow::onItemDoubleClicked(ModRow item)
                 paintDep(cur, !cur->data(Qt::UserRole + 1).toBool());
         });
 
-        // "Required by" - read-only reverse lookup. Shared with the
-        // break-warning so the dialog and the warning never disagree about
-        // who declared what; it also matches a query-string variant of the
-        // same mod page, which the raw string compare here used to miss.
-        QStringList usedBy;
-        {
-            const QList<deps::ModEntry> snap = deps::snapshot(m_model.all());
-            for (int idx : deps::findDeclaredDependents(
-                     snap, {m_modList->row(item)})) {
-                ModRow dep = m_modList->item(idx);
-                if (dep) usedBy << dep->text();
+        // "Required by" - read-only reverse lookup combining declared
+        // DependsOn links and plugin MAST headers, so resource packs and
+        // frameworks show who uses them even when no DependsOn URL was saved.
+        bool checkedPlugins = false;
+        QHash<int, deps::ModPlugins> pluginsByIdx;
+        if (!m_profiles->isEmpty()) {
+            const GameAdapter *adapter = GameAdapterRegistry::find(currentProfile().id);
+            const bool bethesdaPlugins = adapter && listsPluginsTxt(adapter->loadOrderStyle());
+            const bool openmwPlugins   = adapter && adapter->loadOrderStyle() == LoadOrderStyle::OpenMW
+                                         && m_scans != nullptr;
+
+            auto readMastersFor = [this](const QString &pluginPath) -> QStringList {
+                return m_loadCtl ? m_loadCtl->cachedMasters(pluginPath)
+                                 : plugins::readMasters(pluginPath).names;
+            };
+
+            auto collectModPlugins = [&](const ModEntry &entry, bool readMasters) -> deps::ModPlugins {
+                deps::ModPlugins mp;
+                if (!entry.isMod() || !entry.isInstalled() || entry.modPath.isEmpty())
+                    return mp;
+                if (bethesdaPlugins) {
+                    static const QStringList kFilters = {
+                        QStringLiteral("*.esp"), QStringLiteral("*.esm"), QStringLiteral("*.esl")
+                    };
+                    const QDir root(install_layout::deployRoot(entry.modPath, m_modsDir));
+                    QDir pluginDir = root;
+                    QStringList files = pluginDir.entryList(kFilters, QDir::Files);
+                    if (files.isEmpty()) {
+                        for (const QString &sub : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                            if (sub.compare(QLatin1String("data"), Qt::CaseInsensitive) == 0) {
+                                QDir subDir(root.filePath(sub));
+                                QStringList subFiles = subDir.entryList(kFilters, QDir::Files);
+                                if (!subFiles.isEmpty()) {
+                                    pluginDir = subDir;
+                                    files = std::move(subFiles);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    mp.shipped = files;
+                    if (readMasters) {
+                        for (const QString &f : files)
+                            mp.requiredMasters.append(readMastersFor(pluginDir.filePath(f)));
+                    }
+                } else if (openmwPlugins) {
+                    static const QStringList kExts = {
+                        QStringLiteral(".esp"), QStringLiteral(".esm"), QStringLiteral(".omwaddon")
+                    };
+                    for (const auto &dir : m_scans->cachedDataFolders(entry.modPath, kExts)) {
+                        const QDir d(dir.first);
+                        for (const QString &f : dir.second) {
+                            mp.shipped.append(f);
+                            if (readMasters)
+                                mp.requiredMasters.append(readMastersFor(d.filePath(f)));
+                        }
+                    }
+                }
+                return mp;
+            };
+
+            if ((bethesdaPlugins || openmwPlugins)
+                && itemRow >= 0 && itemRow < modRows.size()) {
+                deps::ModPlugins targetPlugins = collectModPlugins(modRows.at(itemRow), false);
+                if (!targetPlugins.shipped.isEmpty()) {
+                    checkedPlugins = true;
+                    pluginsByIdx.insert(itemRow, std::move(targetPlugins));
+                    for (int i = 0; i < modRows.size(); ++i) {
+                        if (i == itemRow) continue;
+                        deps::ModPlugins other = collectModPlugins(modRows.at(i), true);
+                        if (!other.shipped.isEmpty() || !other.requiredMasters.isEmpty())
+                            pluginsByIdx.insert(i, std::move(other));
+                    }
+                }
             }
         }
-        if (!usedBy.isEmpty()) {
-            auto *usedGroup = new QGroupBox(T("mod_edit_required_by"));
-            auto *usedLayout = new QVBoxLayout(usedGroup);
+
+        const QList<deps::ModEntry> snap = deps::snapshot(modRows);
+        const QList<deps::Dependent> dependents =
+            deps::findDependents(snap, itemRow, pluginsByIdx);
+
+        auto *usedGroup  = new QGroupBox(T("mod_edit_required_by"));
+        auto *usedLayout = new QVBoxLayout(usedGroup);
+        if (dependents.isEmpty()) {
+            auto *noneLabel = new QLabel(
+                checkedPlugins ? T("mod_edit_required_by_none_plugins")
+                               : T("mod_edit_required_by_none"));
+            noneLabel->setWordWrap(true);
+            QPalette pal = noneLabel->palette();
+            pal.setColor(QPalette::WindowText,
+                         pal.color(QPalette::Disabled, QPalette::WindowText));
+            noneLabel->setPalette(pal);
+            usedLayout->addWidget(noneLabel);
+        } else {
+            int enabledCount = 0;
+            for (const deps::Dependent &d : dependents)
+                if (d.enabled) ++enabledCount;
+            const int disabledCount = dependents.size() - enabledCount;
+
+            QString summary;
+            if (enabledCount > 0 && disabledCount > 0)
+                summary = T("mod_edit_required_by_summary_both")
+                              .arg(enabledCount).arg(disabledCount);
+            else if (enabledCount > 0)
+                summary = T("mod_edit_required_by_summary_enabled").arg(enabledCount);
+            else
+                summary = T("mod_edit_required_by_summary_disabled").arg(disabledCount);
+
+            auto *summaryLabel = new QLabel(summary);
+            QPalette pal = summaryLabel->palette();
+            pal.setColor(QPalette::WindowText,
+                         pal.color(QPalette::Disabled, QPalette::WindowText));
+            summaryLabel->setPalette(pal);
+            usedLayout->addWidget(summaryLabel);
+
             auto *usedList = new QListWidget;
-            usedList->setMaximumHeight(90);
-            for (const QString &name : usedBy)
-                new QListWidgetItem(name, usedList);
-            usedList->setEnabled(false);
+            usedList->setMaximumHeight(110);
+            usedList->setSelectionMode(QAbstractItemView::NoSelection);
+            usedList->setEditTriggers(QAbstractItemView::NoEditTriggers);
+            usedList->setFocusPolicy(Qt::NoFocus);
+            const QColor mutedText =
+                usedList->palette().color(QPalette::Disabled, QPalette::Text);
+
+            for (const deps::Dependent &d : dependents) {
+                QString label = d.displayName;
+                if (!d.neededMasters.isEmpty()) {
+                    label += T("mod_edit_required_by_needs_master")
+                                 .arg(d.neededMasters.join(QStringLiteral(", ")));
+                } else if (d.optionalOnly) {
+                    label += T("mod_edit_deps_optional_suffix");
+                }
+                if (!d.installed)
+                    label += T("mod_edit_required_by_not_installed");
+                else if (!d.enabled)
+                    label += T("mod_edit_required_by_disabled");
+
+                auto *uiItem = new QListWidgetItem(label, usedList);
+                if (!d.enabled || !d.installed || d.optionalOnly) {
+                    QFont f = uiItem->font();
+                    f.setItalic(true);
+                    uiItem->setFont(f);
+                }
+                if (!d.enabled || !d.installed)
+                    uiItem->setForeground(mutedText);
+            }
             usedLayout->addWidget(usedList);
-            layout->addWidget(usedGroup);
         }
+        layout->addWidget(usedGroup);
         // -- End dependency section ---
 
         auto *btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);

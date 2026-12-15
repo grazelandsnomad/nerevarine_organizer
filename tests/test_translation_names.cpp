@@ -185,6 +185,32 @@ void testTheIsoCodeTrap()
           translation_names::pairs(es, QStringLiteral("german")).isEmpty());
     check("while the right target language pairs it",
           translation_names::pairs(es, QStringLiteral("spanish")).size() == 1);
+
+    const QList<Row> dashEs = mods({QStringLiteral("Civil War Battlefields"),
+                                    QStringLiteral("Civil War Battlefields - ES")});
+    check("a dash-delimited ISO code pairs for the target language",
+          sourceOf(dashEs, QStringLiteral("Civil War Battlefields - ES"))
+              == QStringLiteral("Civil War Battlefields"));
+    check("a dash-delimited ISO code needs a target language",
+          translation_names::pairs(dashEs, QString()).isEmpty());
+    check("and only answers for that one language",
+          translation_names::pairs(dashEs, QStringLiteral("german")).isEmpty());
+
+    const QList<Row> gluedEs = mods({QStringLiteral("The Isle Of Valefrost SE"),
+                                     QStringLiteral("The Isle Of Valefrost SE - ES (Spanish)"),
+                                     QStringLiteral("Heart of Cydonia"),
+                                     QStringLiteral("Heart of Cydonia-ES")});
+    check("dash-ES before a bracketed language still peels cleanly",
+          sourceOf(gluedEs, QStringLiteral("The Isle Of Valefrost SE - ES (Spanish)"))
+              == QStringLiteral("The Isle Of Valefrost SE"));
+    check("glued uppercase -ES pairs for the target language",
+          sourceOf(gluedEs, QStringLiteral("Heart of Cydonia-ES"))
+              == QStringLiteral("Heart of Cydonia"));
+
+    const QList<Row> hyphenWord = mods({QStringLiteral("Check"),
+                                        QStringLiteral("Check-it")});
+    check("a lowercase hyphenated word is not mistaken for an ISO code",
+          translation_names::pairs(hyphenWord, QStringLiteral("italian")).isEmpty());
 }
 
 void testWhatIsNotATranslation()

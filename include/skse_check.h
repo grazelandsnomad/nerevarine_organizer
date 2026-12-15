@@ -94,8 +94,12 @@ struct Plugin {
 struct Facts {
     pe_info::Version game;          // from the game executable
     QDateTime        gameBuilt;     // its linker stamp
-    QString          loaderFile;    // "skse64_1_7_99.dll", if one is there
-    pe_info::Version loaderRuntime; // the runtime that name claims
+    QString          loaderFile;       // "skse64_1_7_99.dll", if one is there
+    pe_info::Version loaderRuntime;    // the runtime that name claims
+    // Set by gather() when no *se64_loader.exe / *se_loader.exe sits in the
+    // game root. Default false so tests constructing Facts directly without a
+    // disk scan stay unaffected unless they exercise the missing-exe path.
+    bool             loaderExeMissing = false;
     QList<Database>  databases;
     QList<Plugin>    plugins;
     // Fallback date anchor: the newest address-library database's file
@@ -130,6 +134,12 @@ struct Findings {
     pe_info::Version game;
     QList<Stale>     stale;
     bool             loaderMismatch  = false;
+    // True when SKSE plugin DLLs are deployed in Data/SKSE/Plugins but the
+    // script extender itself (either its runtime DLL or its loader exe) is
+    // missing from the game root - without it, Start falls back to the game's
+    // launcher and none of those plugins load.
+    bool             missingLoader   = false;
+    int              pluginCount     = 0;
     // The script extender found beside the game, and the runtime it hooks.
     // Carried even when it matches, because "the extender is not what is out
     // of date here" is only worth saying with the file name behind it.
@@ -152,7 +162,8 @@ struct Findings {
     int              stopping = 0;
 
     bool empty() const {
-        return stale.isEmpty() && !loaderMismatch && !missingDatabase;
+        return stale.isEmpty() && !loaderMismatch && !missingLoader
+               && !missingDatabase;
     }
 };
 

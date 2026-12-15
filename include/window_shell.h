@@ -74,12 +74,14 @@ public:
 
     // --- Persistence, and the housekeeping after a change ----------------
     virtual void saveModList() = 0;
+    virtual void flushPendingSave() {}
     virtual void loadModList(const QString &path, const QString &remapFrom,
                              const QString &remapTo) = 0;
     virtual void saveLoadOrder() = 0;
     virtual void reconcileLoadOrder() = 0;
     virtual void syncGameConfig() = 0;
     virtual void scanMissingMasters() = 0;
+    virtual void scanMissingDependencies() = 0;
     virtual void scheduleSizeScan() = 0;
     virtual void updateModCount() = 0;
     virtual void updateSectionCounts() = 0;

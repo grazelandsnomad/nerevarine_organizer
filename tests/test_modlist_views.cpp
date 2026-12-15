@@ -7,6 +7,7 @@
 #include "mod_row.h"
 #include "modentry.h"
 #include "modlist_model.h"
+#include "modlistdelegate.h"
 #include "modlistview.h"
 #include "modrow.h"
 #include "modlist_sort.h"
@@ -25,6 +26,9 @@
 #include <QStringList>
 #include <QAction>
 #include <QLineEdit>
+#include <QMouseEvent>
+#include <QStyle>
+#include <QStyleOptionViewItem>
 
 #include <iostream>
 
@@ -500,6 +504,56 @@ void testFilterBarCountsTheStarAsAFilterAndClearsBoth()
     }
 }
 
+void testIndentedModCheckboxTogglesOnLeftClick()
+{
+    std::cout << "testIndentedModCheckboxTogglesOnLeftClick\n";
+    ModlistModel model;
+    ModEntry child = mod(QStringLiteral("Item Stacking Tweaks - SKSE"), false);
+    child.hasInListDependency = true;
+    model.append(child);
+
+    ModListView view;
+    view.setModel(&model);
+    ModListDelegate delegate(&view);
+    view.setItemDelegate(&delegate);
+
+    const QModelIndex idx = model.index(0);
+    QStyleOptionViewItem opt;
+    opt.rect       = QRect(0, 0, 400, 26);
+    opt.widget     = &view;
+    opt.state      = QStyle::State_Enabled;
+    opt.features   = QStyleOptionViewItem::HasCheckIndicator | QStyleOptionViewItem::HasDisplay;
+    opt.checkState = Qt::Unchecked;
+
+    // Where paint() actually draws the shifted checkbox.
+    QStyleOptionViewItem shifted = opt;
+    shifted.rect.setLeft(shifted.rect.left() + ModListDelegate::kDepIndentPx);
+    const QRect checkRect =
+        view.style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &shifted, &view);
+    const QPointF checkCenter(checkRect.center());
+
+    auto clickAt = [&](const QPointF &pt) {
+        QMouseEvent release(QEvent::MouseButtonRelease, pt, pt,
+                            Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        return static_cast<QAbstractItemDelegate *>(&delegate)->editorEvent(
+            &release, &model, opt, idx);
+    };
+
+    // Clicking the "↳" gutter (left of the shifted checkbox) must not toggle.
+    const QPointF gutterPt(2, opt.rect.center().y());
+    clickAt(gutterPt);
+    check("clicking the gutter arrow does not toggle an indented mod",
+          !model.at(0).checked);
+
+    // Clicking the painted shifted checkbox ticks it on, and again ticks it off.
+    check("clicking the shifted checkbox handles the event", clickAt(checkCenter));
+    check("indented mod becomes checked on left-click", model.at(0).checked);
+
+    opt.checkState = Qt::Checked;
+    check("clicking the shifted checkbox again handles the event", clickAt(checkCenter));
+    check("indented mod becomes unchecked on left-click", !model.at(0).checked);
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -515,6 +569,7 @@ int main(int argc, char **argv)
     testSizeOrderKeepsSeparatorsAsDividers();
     testDropOnSeparatorMovesAndKeepsEveryRow();
     testFilterBarCountsTheStarAsAFilterAndClearsBoth();
+    testIndentedModCheckboxTogglesOnLeftClick();
 
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;

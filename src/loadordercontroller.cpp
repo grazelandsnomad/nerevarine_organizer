@@ -490,6 +490,24 @@ void LoadOrderController::scanConflicts(
     worker->start(QThread::LowPriority);
 }
 
+QStringList LoadOrderController::cachedMasters(const QString &pluginPath) const
+{
+    if (pluginPath.isEmpty()) return {};
+    const QFileInfo fi(pluginPath);
+    if (!fi.exists()) return {};
+    const qint64 mtime = fi.lastModified().toMSecsSinceEpoch();
+    {
+        QMutexLocker lk(&m_mastersCache->mu);
+        auto it = m_mastersCache->byPath.constFind(pluginPath);
+        if (it != m_mastersCache->byPath.constEnd() && it.value().first == mtime)
+            return it.value().second;
+    }
+    const QStringList masters = plugins::readMasters(pluginPath).names;
+    QMutexLocker lk(&m_mastersCache->mu);
+    m_mastersCache->byPath.insert(pluginPath, { mtime, masters });
+    return masters;
+}
+
 void LoadOrderController::scanMissingMasters(
     const QList<MastersInput> &enabledMods,
     const QSet<QString> &availableLower)

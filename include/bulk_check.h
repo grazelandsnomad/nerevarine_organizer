@@ -29,4 +29,19 @@ namespace bulk_check {
 QList<int> rowsToSet(const QList<ModEntry> &entries, const QList<int> &candidates,
                      bool enable);
 
+// Which mod rows a context-menu entry acts on: every selected mod, plus the
+// row that was right-clicked when it is not among them. In list order, each
+// row once, separators and out-of-range indices dropped.
+//
+// Every entry in that menu has to answer this the same way, and one of them
+// did not: with five mods selected, "Disable" read as the obvious thing to
+// click and turned off only the row under the cursor, while "Mark as utility
+// mod" two lines below it took all five. (Reported 2026-12-15.)
+//
+// The clicked row is folded in because a right-click does not always join the
+// selection: Qt leaves it alone when Ctrl or Shift is held, so the cursor can
+// sit on a row that no action would otherwise reach.
+QList<int> contextTargets(const QList<ModEntry> &entries,
+                          const QList<int> &selectedRows, int clickedRow);
+
 } // namespace bulk_check

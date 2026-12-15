@@ -84,7 +84,8 @@ Facts gather(const QString &gameExePath, const QString &gameRoot,
 
     // The script extender names the runtime it hooks in its own file name,
     // which is the only place that number is written down.
-    for (const QString &dll : QDir(gameRoot).entryList(
+    const QDir rootDir(gameRoot);
+    for (const QString &dll : rootDir.entryList(
              { QStringLiteral("*se64_*_*_*.dll"), QStringLiteral("*se_*_*_*.dll") },
              QDir::Files, QDir::Name)) {
         const pe_info::Version v = pe_info::runtimeFromLoaderName(dll);
@@ -93,6 +94,11 @@ Facts gather(const QString &gameExePath, const QString &gameRoot,
         facts.loaderRuntime = v;
         break;
     }
+    facts.loaderExeMissing =
+        rootDir.entryList({ QStringLiteral("*se64_loader.exe"),
+                            QStringLiteral("*se_loader.exe") },
+                          QDir::Files, QDir::Name)
+            .isEmpty();
 
     const QDir plugins(pluginsDir);
     if (!plugins.exists()) return facts;
@@ -137,9 +143,16 @@ Findings evaluate(const Facts &facts)
 
     // The script extender itself names the runtime it hooks. When that is not
     // the runtime on disk, the game was updated and SKSE was not, and every
-    // other finding below would be noise on top of it.
+    // other finding below would be noise on top of it. When plugins are
+    // deployed but no extender (or no loader executable) sits in the game
+    // folder at all, Start silently degrades to the game's launcher and none
+    // of those plugins load - flag that instead of letting it pass in silence.
+    out.pluginCount = facts.plugins.size();
     if (facts.loaderRuntime.valid && !facts.loaderRuntime.sameRuntime(facts.game))
         out.loaderMismatch = true;
+    else if (!facts.plugins.isEmpty()
+             && (!facts.loaderRuntime.valid || facts.loaderExeMissing))
+        out.missingLoader = true;
 
     // Only plugins that say they use the address library are part of this. A
     // plugin with no version record at all says nothing, and silence is not

@@ -252,6 +252,24 @@ void addScriptExtender(Result &into, const skse_check::Findings &f,
             << T("launch_warn_skse_loader").arg(f.loaderRuntime.shortString(),
                                                 f.game.shortString());
     }
+    if (f.missingLoader) {
+        if (!f.loaderFile.isEmpty()) {
+            into.scriptExtenderNotes
+                << (f.pluginCount == 1
+                        ? T("launch_warn_skse_missing_loader_exe_one")
+                              .arg(f.loaderFile)
+                        : T("launch_warn_skse_missing_loader_exe")
+                              .arg(f.loaderFile, QString::number(f.pluginCount)));
+        } else {
+            into.scriptExtenderNotes
+                << (f.pluginCount == 1
+                        ? T("launch_warn_skse_missing_loader_one")
+                              .arg(f.game.shortString())
+                        : T("launch_warn_skse_missing_loader")
+                              .arg(QString::number(f.pluginCount),
+                                   f.game.shortString()));
+        }
+    }
     if (f.missingDatabase) {
         into.scriptExtenderNotes
             << T("launch_warn_skse_no_db").arg(f.game.shortString());
@@ -273,7 +291,7 @@ void addScriptExtender(Result &into, const skse_check::Findings &f,
 
     // Only with the file name behind it, and only when the check actually
     // looked: "the extender is fine" is a claim, not a reassurance.
-    if (!f.loaderMismatch && !f.loaderFile.isEmpty())
+    if (!f.loaderMismatch && !f.missingLoader && !f.loaderFile.isEmpty())
         explain << T("launch_warn_skse_not_the_extender").arg(f.loaderFile);
 
     // When the game kept a format an earlier version introduced, "rebuilt for
@@ -446,9 +464,11 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     body += formatSection(T("launch_warn_section_skse"),
                           warnings.scriptExtenderStale);
 
+    const QString trimmedBody = body.trimmed();
     QDialog dlg(parent);
     dlg.setWindowTitle(T("launch_warn_title"));
-    dlg.setMinimumSize(680, 440);
+    if (trimmedBody.isEmpty()) dlg.setMinimumWidth(680);
+    else                       dlg.setMinimumSize(680, 440);
     auto *v = new QVBoxLayout(&dlg);
 
     // A stale script-extender plugin does not "may misbehave": the game shows
@@ -477,12 +497,14 @@ Choice showDialog(QWidget *parent, const Result &warnings)
         v->addWidget(note);
     }
 
-    auto *txt = new QPlainTextEdit(&dlg);
-    txt->setReadOnly(true);
-    txt->setLineWrapMode(QPlainTextEdit::NoWrap);
-    txt->setFont(QFont("monospace"));
-    txt->setPlainText(body.trimmed());
-    v->addWidget(txt, 1);
+    if (!trimmedBody.isEmpty()) {
+        auto *txt = new QPlainTextEdit(&dlg);
+        txt->setReadOnly(true);
+        txt->setLineWrapMode(QPlainTextEdit::NoWrap);
+        txt->setFont(QFont("monospace"));
+        txt->setPlainText(trimmedBody);
+        v->addWidget(txt, 1);
+    }
 
     auto *suppress = new QCheckBox(T("launch_warn_suppress"), &dlg);
     v->addWidget(suppress);

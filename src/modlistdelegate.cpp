@@ -212,7 +212,7 @@ void ModListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     // parent-child relation, with a "↳" in the gutter. Checkbox moves with
     // the rect; child still toggles independently of parent.
     const bool indented = index.data(ModRole::HasInListDependency).toBool();
-    const int indentPx  = indented ? 16 : 0;
+    const int indentPx  = indented ? kDepIndentPx : 0;
 
     const InstallStatus installStatus = mod_row::installStatusOf(index);
     QStyleOptionViewItem nameOpt = option;
@@ -1258,6 +1258,15 @@ bool ModListDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
                 }
             }
         }
+    }
+    // Rows with an in-list dependency are painted shifted right by kDepIndentPx
+    // (leaving room for the "↳" gutter), so their checkbox lives at the shifted
+    // rect. Pass the same shifted rect to QStyledItemDelegate::editorEvent so
+    // left-clicking the painted checkbox toggles it.
+    if (mod_row::isMod(index) && index.data(ModRole::HasInListDependency).toBool()) {
+        QStyleOptionViewItem shifted = option;
+        shifted.rect.setLeft(shifted.rect.left() + kDepIndentPx);
+        return QStyledItemDelegate::editorEvent(event, model, shifted, index);
     }
     return QStyledItemDelegate::editorEvent(event, model, option, index);
 }

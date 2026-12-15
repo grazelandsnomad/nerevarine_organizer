@@ -12,6 +12,7 @@
 //   buildGraph            - the whole DependsOn web as nodes + edges, for the
 //                           dependency canvas.
 
+#include <QHash>
 #include <QList>
 #include <QMap>
 #include <QString>
@@ -302,6 +303,38 @@ QList<int> findDeclaredDependents(const QList<ModEntry> &allMods,
 // ".../mods/49042" and ".../mods/49042?tab=files" compare equal. Unparseable
 // URLs fall back to their trimmed selves.
 QString urlKey(const QString &url);
+
+// Plugin facts for one mod row, gathered by the caller so reverse-dependency
+// resolution stays pure QtCore (no disk I/O, no widgets).
+struct ModPlugins {
+    QStringList shipped;          // plugin filenames shipped by this mod
+    QStringList requiredMasters;  // MAST headers across this mod's plugins
+};
+
+// One mod in the current modlist that uses or requires the inspected mod.
+struct Dependent {
+    int         idx          = -1;     // row index in allMods
+    QString     displayName;
+    bool        enabled      = false;
+    bool        installed    = false;
+    bool        declared     = false;  // named target in DependsOn
+    bool        optionalOnly = false;  // declared optional only (no hard dep or master)
+    QStringList neededMasters;         // target plugins required via MAST headers
+};
+
+// Every mod in `allMods` that uses `targetIdx`:
+//   1. Declared dependencies: `dependsOn` matches target's nexusUrl (via
+//      urlKey), distinguishing optional-only declarations.
+//   2. Plugin masters: `pluginsByIdx[row].requiredMasters` names a plugin
+//      shipped by `targetIdx` that the candidate does not ship itself (so a
+//      base mod with an internal patch is not blamed on a translation mod
+//      overwriting its .esp).
+//
+// Deduplicated per row and sorted: enabled first, hard before optional-only,
+// then case-insensitive displayName. Never includes `targetIdx` itself.
+QList<Dependent> findDependents(const QList<ModEntry> &allMods,
+                                int targetIdx,
+                                const QHash<int, ModPlugins> &pluginsByIdx = {});
 
 } // namespace deps
 

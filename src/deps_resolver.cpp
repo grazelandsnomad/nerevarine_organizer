@@ -3,12 +3,11 @@
 #include "nxmurl.h"
 
 #include <QHash>
-#include <QSet>
-
-#include <QHash>
 #include <QRegularExpression>
 #include <QSet>
 #include <QStringView>
+
+#include <algorithm>
 
 namespace deps {
 
@@ -592,6 +591,101 @@ QList<int> findDeclaredDependents(const QList<ModEntry> &allMods,
             if (targetKeys.contains(urlKey(u))) { out.append(m.idx); break; }
         }
     }
+    return out;
+}
+
+QList<Dependent> findDependents(const QList<ModEntry> &allMods,
+                                int targetIdx,
+                                const QHash<int, ModPlugins> &pluginsByIdx)
+{
+    const ModEntry *target = nullptr;
+    for (const ModEntry &m : allMods) {
+        if (m.idx == targetIdx) { target = &m; break; }
+    }
+    if (!target) return {};
+
+    const QString targetKey =
+        target->nexusUrl.isEmpty() ? QString() : urlKey(target->nexusUrl);
+
+    QHash<QString, QString> targetShipped;
+    if (const auto tit = pluginsByIdx.constFind(targetIdx);
+        tit != pluginsByIdx.constEnd()) {
+        for (const QString &p : tit->shipped) {
+            const QString trimmed = p.trimmed();
+            const QString low = trimmed.toLower();
+            if (!low.isEmpty() && !targetShipped.contains(low))
+                targetShipped.insert(low, trimmed);
+        }
+    }
+
+    if (targetKey.isEmpty() && targetShipped.isEmpty()) return {};
+
+    QList<Dependent> out;
+    for (const ModEntry &m : allMods) {
+        if (m.idx == targetIdx) continue;
+
+        bool declared = false;
+        bool declaredHard = false;
+        if (!targetKey.isEmpty() && !m.dependsOn.isEmpty()) {
+            QSet<QString> optKeys;
+            optKeys.reserve(m.optionalDeps.size());
+            for (const QString &u : m.optionalDeps)
+                optKeys.insert(urlKey(u));
+            for (const QString &u : m.dependsOn) {
+                if (urlKey(u) != targetKey) continue;
+                declared = true;
+                if (!optKeys.contains(targetKey))
+                    declaredHard = true;
+            }
+        }
+
+        QStringList neededMasters;
+        if (!targetShipped.isEmpty()) {
+            const auto pit = pluginsByIdx.constFind(m.idx);
+            if (pit != pluginsByIdx.constEnd() && !pit->requiredMasters.isEmpty()) {
+                QSet<QString> ownLower;
+                ownLower.reserve(pit->shipped.size());
+                for (const QString &p : pit->shipped)
+                    ownLower.insert(p.trimmed().toLower());
+
+                QSet<QString> seenMasters;
+                for (const QString &req : pit->requiredMasters) {
+                    const QString low = req.trimmed().toLower();
+                    if (low.isEmpty() || ownLower.contains(low)) continue;
+                    const auto sit = targetShipped.constFind(low);
+                    if (sit != targetShipped.constEnd() && !seenMasters.contains(low)) {
+                        seenMasters.insert(low);
+                        neededMasters.append(sit.value());
+                    }
+                }
+            }
+        }
+
+        if (!declared && neededMasters.isEmpty()) continue;
+
+        std::sort(neededMasters.begin(), neededMasters.end(),
+                  [](const QString &a, const QString &b) {
+                      return a.compare(b, Qt::CaseInsensitive) < 0;
+                  });
+
+        Dependent d;
+        d.idx           = m.idx;
+        d.displayName   = m.displayName;
+        d.enabled       = m.enabled;
+        d.installed     = m.installed;
+        d.declared      = declared;
+        d.optionalOnly  = declared && !declaredHard && neededMasters.isEmpty();
+        d.neededMasters = std::move(neededMasters);
+        out.append(std::move(d));
+    }
+
+    std::sort(out.begin(), out.end(), [](const Dependent &a, const Dependent &b) {
+        if (a.enabled != b.enabled)           return a.enabled;
+        if (a.optionalOnly != b.optionalOnly) return !a.optionalOnly;
+        const int cmp = a.displayName.compare(b.displayName, Qt::CaseInsensitive);
+        if (cmp != 0) return cmp < 0;
+        return a.idx < b.idx;
+    });
     return out;
 }
 
