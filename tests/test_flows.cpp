@@ -2071,6 +2071,90 @@ void testConfirmLaunchRefreshesStaleMissingDeps()
     check("stale missing-dependency label cleared by rescan does not block launch", ok);
 }
 
+void testStaleDeployConfirmationBeforeLaunch()
+{
+    std::cout << "testStaleDeployConfirmationBeforeLaunch\n";
+    QSettings().clear();
+    QTemporaryDir tmp;
+    const QString game = tmp.path() + "/game";
+    const QString mods = tmp.path() + "/mods";
+    writeFile(game + "/bin/x64/Cyberpunk2077.exe", "MZ");
+    writeFile(mods + "/ModA/archive/pc/mod/a.archive", "A");
+    writeFile(mods + "/ModB/archive/pc/mod/b.archive", "B");
+
+    FakeShell shell;
+    shell.gameId       = QStringLiteral("cyberpunk2077");
+    shell.modsDirValue = mods;
+    ModEntry a = ModEntry::named(QStringLiteral("ModA"));
+    a.modPath = mods + "/ModA"; a.installStatus = 1; a.checked = true;
+    ModEntry b = ModEntry::named(QStringLiteral("ModB"));
+    b.modPath = mods + "/ModB"; b.installStatus = 1; b.checked = false;
+    shell.modelStore.append(a);
+    shell.modelStore.append(b);
+    Settings::setDataDir(shell.gameId, game);
+
+    const QString manifest    = resolveUserStatePath("deploy_manifest_modlist.json");
+    const QString fingerprint = resolveUserStatePath("deploy_manifest_modlist.fingerprint");
+    const QString backup      = resolveUserStatePath("deploy_backup_modlist");
+    writeFile(manifest, "{}");
+
+    DeployFlow flow(shell);
+    int asked = 0;
+    DeployFlow::StaleDeployAnswer nextAnswer = DeployFlow::StaleDeployAnswer::DeployAndLaunch;
+    flow.setStaleDeployQuestion([&](const QString &) {
+        ++asked;
+        return nextAnswer;
+    });
+
+    // Initial deploy records the fingerprint matching {ModA}.
+    bool ran = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; });
+    check("initial deploy with fresh manifest ran",
+          ran && QFileInfo::exists(game + "/archive/pc/mod/a.archive"));
+
+    // 1. Up-to-date list: never prompts.
+    asked = 0; ran = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; });
+    check("up-to-date deployment launches without asking", asked == 0 && ran);
+
+    // Enable ModB -> list is now stale relative to the recorded fingerprint.
+    shell.modelStore.setRole(1, Qt::CheckStateRole, int(Qt::Checked));
+
+    // 2. Cancel: asks, does not deploy ModB, does not launch, invokes onCancel.
+    nextAnswer = DeployFlow::StaleDeployAnswer::Cancel;
+    asked = 0; ran = false; bool cancelled = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; }, [&] { cancelled = true; });
+    check("Cancel asks, aborts launch, notifies onCancel, leaves ModB undeployed",
+          asked == 1 && !ran && cancelled
+          && !QFileInfo::exists(game + "/archive/pc/mod/b.archive"));
+
+    // 3. Start without deploying: asks, skips deploy, still launches.
+    nextAnswer = DeployFlow::StaleDeployAnswer::LaunchWithoutDeploy;
+    asked = 0; ran = false; cancelled = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; }, [&] { cancelled = true; });
+    check("Start without deploying asks, skips deploy, and proceeds to launch",
+          asked == 1 && ran && !cancelled
+          && !QFileInfo::exists(game + "/archive/pc/mod/b.archive"));
+
+    // 4. Deploy and start: asks, deploys ModB, updates fingerprint, and launches.
+    nextAnswer = DeployFlow::StaleDeployAnswer::DeployAndLaunch;
+    asked = 0; ran = false; cancelled = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; }, [&] { cancelled = true; });
+    check("Deploy and start asks, deploys ModB, and proceeds to launch",
+          asked == 1 && ran && !cancelled
+          && QFileInfo::exists(game + "/archive/pc/mod/b.archive"));
+
+    // 5. Now up to date again: does not prompt.
+    asked = 0; ran = false;
+    flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; });
+    check("after deploying, next launch does not ask again", asked == 0 && ran);
+
+    QFile::remove(manifest);
+    QFile::remove(fingerprint);
+    QDir(backup).removeRecursively();
+    QSettings().clear();
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", QByteArray("offscreen"));
@@ -2110,6 +2194,7 @@ int main(int argc, char **argv)
     testStartScriptHookRunsBesideTheRunningGame();
     testGroundcoverLeftOffIsOfferedBeforeLaunch();
     testConfirmLaunchRefreshesStaleMissingDeps();
+    testStaleDeployConfirmationBeforeLaunch();
 
     std::cout << "\n";
     if (s_failed == 0)

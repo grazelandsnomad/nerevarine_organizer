@@ -56,11 +56,19 @@ public:
     // into the same folder, a variant swapped in. The fingerprint cannot see
     // that, so the deploy recorded for `modlistFile` is marked stale by hand.
     void markDeployStale(const QString &modlistFile);
-    // Re-sync Data/ before launching, if deployed before. Best-effort, silent,
-    // except that a Creation the game downloaded is copied into the library
-    // first, behind a progress dialog. `then` runs once Data/ is in sync (at
-    // once when there was nothing to do): the launch itself.
-    void maybeDeployBeforeLaunch(const QString &id, std::function<void()> then = {});
+    // Re-sync Data/ before launching, if deployed before. When the list has
+    // changed since the last deploy, asks the user whether to deploy first,
+    // launch without deploying, or cancel (see StaleDeployAnswer). `then` runs
+    // once Data/ is ready; `onCancel` runs if the user cancels the prompt.
+    enum class StaleDeployAnswer { DeployAndLaunch, LaunchWithoutDeploy, Cancel };
+    void maybeDeployBeforeLaunch(const QString &id,
+                                 std::function<void()> then = {},
+                                 std::function<void()> onCancel = {});
+    // The question maybeDeployBeforeLaunch asks when an existing deployment is
+    // stale. A message box by default (when a dialogParent exists); a test
+    // answers it instead.
+    void setStaleDeployQuestion(
+        std::function<StaleDeployAnswer(const QString &dataDir)> ask);
     // The current game's script hook launcher (GameAdapter::scriptHookLauncher)
     // in the folder the last deploy went to, or empty: the game names none,
     // nothing was deployed, or the file is not there. One listing of the game
@@ -213,6 +221,8 @@ private:
     bool m_suppressLaunchSanityCheck = false;
     // offerGroundcover's question; a test answers it instead.
     std::function<GroundcoverAnswer(int)> m_askGroundcover;
+    // maybeDeployBeforeLaunch's stale-deploy question; a test answers it instead.
+    std::function<StaleDeployAnswer(const QString &)> m_askStaleDeploy;
     // Whether offerGroundcover asked this session, whatever the answer.
     bool m_groundcoverAsked = false;
 

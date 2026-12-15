@@ -2142,58 +2142,66 @@ void MainWindow::onItemDoubleClicked(ModRow item)
             noneLabel->setPalette(pal);
             usedLayout->addWidget(noneLabel);
         } else {
-            int enabledCount = 0;
-            for (const deps::Dependent &d : dependents)
-                if (d.enabled) ++enabledCount;
-            const int disabledCount = dependents.size() - enabledCount;
-
-            QString summary;
-            if (enabledCount > 0 && disabledCount > 0)
-                summary = T("mod_edit_required_by_summary_both")
-                              .arg(enabledCount).arg(disabledCount);
-            else if (enabledCount > 0)
-                summary = T("mod_edit_required_by_summary_enabled").arg(enabledCount);
-            else
-                summary = T("mod_edit_required_by_summary_disabled").arg(disabledCount);
-
-            auto *summaryLabel = new QLabel(summary);
-            QPalette pal = summaryLabel->palette();
-            pal.setColor(QPalette::WindowText,
-                         pal.color(QPalette::Disabled, QPalette::WindowText));
-            summaryLabel->setPalette(pal);
-            usedLayout->addWidget(summaryLabel);
-
-            auto *usedList = new QListWidget;
-            usedList->setMaximumHeight(110);
-            usedList->setSelectionMode(QAbstractItemView::NoSelection);
-            usedList->setEditTriggers(QAbstractItemView::NoEditTriggers);
-            usedList->setFocusPolicy(Qt::NoFocus);
-            const QColor mutedText =
-                usedList->palette().color(QPalette::Disabled, QPalette::Text);
-
+            QList<deps::Dependent> activeDeps;
+            QList<deps::Dependent> inactiveDeps;
             for (const deps::Dependent &d : dependents) {
-                QString label = d.displayName;
-                if (!d.neededMasters.isEmpty()) {
-                    label += T("mod_edit_required_by_needs_master")
-                                 .arg(d.neededMasters.join(QStringLiteral(", ")));
-                } else if (d.optionalOnly) {
-                    label += T("mod_edit_deps_optional_suffix");
-                }
-                if (!d.installed)
-                    label += T("mod_edit_required_by_not_installed");
-                else if (!d.enabled)
-                    label += T("mod_edit_required_by_disabled");
-
-                auto *uiItem = new QListWidgetItem(label, usedList);
-                if (!d.enabled || !d.installed || d.optionalOnly) {
-                    QFont f = uiItem->font();
-                    f.setItalic(true);
-                    uiItem->setFont(f);
-                }
-                if (!d.enabled || !d.installed)
-                    uiItem->setForeground(mutedText);
+                if (d.enabled && d.installed) activeDeps.append(d);
+                else                          inactiveDeps.append(d);
             }
-            usedLayout->addWidget(usedList);
+
+            auto populateDepBox = [&](const QString &title,
+                                      const QList<deps::Dependent> &rows,
+                                      const QString &emptyText,
+                                      bool mutedRows) {
+                auto *box = new QGroupBox(title);
+                auto *bl  = new QVBoxLayout(box);
+                bl->setContentsMargins(6, 4, 6, 6);
+                if (rows.isEmpty()) {
+                    auto *emptyLbl = new QLabel(emptyText);
+                    QPalette pal = emptyLbl->palette();
+                    pal.setColor(QPalette::WindowText,
+                                 pal.color(QPalette::Disabled, QPalette::WindowText));
+                    emptyLbl->setPalette(pal);
+                    bl->addWidget(emptyLbl);
+                } else {
+                    auto *lw = new QListWidget;
+                    lw->setMaximumHeight(85);
+                    lw->setSelectionMode(QAbstractItemView::NoSelection);
+                    lw->setEditTriggers(QAbstractItemView::NoEditTriggers);
+                    lw->setFocusPolicy(Qt::NoFocus);
+                    const QColor mutedText =
+                        lw->palette().color(QPalette::Disabled, QPalette::Text);
+                    for (const deps::Dependent &d : rows) {
+                        QString label = d.displayName;
+                        if (!d.neededMasters.isEmpty()) {
+                            label += T("mod_edit_required_by_needs_master")
+                                         .arg(d.neededMasters.join(QStringLiteral(", ")));
+                        } else if (d.optionalOnly) {
+                            label += T("mod_edit_deps_optional_suffix");
+                        }
+                        if (!d.installed)
+                            label += T("mod_edit_required_by_not_installed");
+
+                        auto *uiItem = new QListWidgetItem(label, lw);
+                        if (mutedRows || d.optionalOnly) {
+                            QFont f = uiItem->font();
+                            f.setItalic(true);
+                            uiItem->setFont(f);
+                        }
+                        if (mutedRows)
+                            uiItem->setForeground(mutedText);
+                    }
+                    bl->addWidget(lw);
+                }
+                usedLayout->addWidget(box);
+            };
+
+            populateDepBox(T("mod_edit_required_by_active").arg(activeDeps.size()),
+                           activeDeps, T("mod_edit_required_by_active_none"),
+                           /*mutedRows=*/false);
+            populateDepBox(T("mod_edit_required_by_inactive").arg(inactiveDeps.size()),
+                           inactiveDeps, T("mod_edit_required_by_inactive_none"),
+                           /*mutedRows=*/true);
         }
         layout->addWidget(usedGroup);
         // -- End dependency section ---

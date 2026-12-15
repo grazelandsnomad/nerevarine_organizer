@@ -1769,6 +1769,32 @@ DeployFlow::DeployFlow(WindowShell &shell, QObject *parent)
         if (box.clickedButton() == never) return GroundcoverAnswer::Never;
         return GroundcoverAnswer::NotNow;
     };
+    m_askStaleDeploy = [this](const QString &dataDir) {
+        if (!m_shell.dialogParent()) return StaleDeployAnswer::DeployAndLaunch;
+        QMessageBox box(m_shell.dialogParent());
+        box.setIcon(QMessageBox::Question);
+        box.setWindowTitle(T("deploy_stale_launch_title"));
+        box.setText(T("deploy_stale_launch_body")
+                        .arg(QDir::toNativeSeparators(dataDir)));
+        QPushButton *deploy =
+            box.addButton(T("deploy_stale_launch_deploy"), QMessageBox::AcceptRole);
+        QPushButton *skip =
+            box.addButton(T("deploy_stale_launch_skip"), QMessageBox::DestructiveRole);
+        QPushButton *cancel =
+            box.addButton(T("deploy_stale_launch_cancel"), QMessageBox::RejectRole);
+        box.setDefaultButton(deploy);
+        box.setEscapeButton(cancel);
+        box.exec();
+        if (box.clickedButton() == deploy) return StaleDeployAnswer::DeployAndLaunch;
+        if (box.clickedButton() == skip) return StaleDeployAnswer::LaunchWithoutDeploy;
+        return StaleDeployAnswer::Cancel;
+    };
+}
+
+void DeployFlow::setStaleDeployQuestion(
+    std::function<StaleDeployAnswer(const QString &)> ask)
+{
+    m_askStaleDeploy = std::move(ask);
 }
 
 void DeployFlow::setGroundcoverQuestion(std::function<GroundcoverAnswer(int)> ask)
@@ -2358,7 +2384,9 @@ void DeployFlow::onUndeployBethesda()
 // vanilla game starts with nothing said but a banner the user had already
 // read past. So it asks - once, because after a yes there is a manifest and
 // every later launch takes the silent path above - and a no still launches.
-void DeployFlow::maybeDeployBeforeLaunch(const QString &id, std::function<void()> then)
+void DeployFlow::maybeDeployBeforeLaunch(const QString &id,
+                                         std::function<void()> then,
+                                         std::function<void()> onCancel)
 {
     const auto go = [&then] { if (then) then(); };
     // Not while the list is still assumptions. Everything below reads
@@ -2377,6 +2405,7 @@ void DeployFlow::maybeDeployBeforeLaunch(const QString &id, std::function<void()
         go();
         return;
     }
+    m_shell.flushPendingSave();
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
     if (!adapter || adapter->dataSubdir().isEmpty()) { go(); return; }
     QString manifestPath, backupDir;
@@ -2396,6 +2425,35 @@ void DeployFlow::maybeDeployBeforeLaunch(const QString &id, std::function<void()
                 << "first-launch deploy declined; starting the game as it is";
             go();
             return;
+        }
+    } else {
+        // Already deployed once: check the same staleness rule updateDeployHint
+        // uses. When the list changed since the last deploy, ask the user
+        // before modifying the game folder (or let them launch as-is / cancel).
+        const QString recorded = readSmallFile(bethesdaFingerprintPath(m_shell.modlistPath()));
+        bool stale = false;
+        if (recorded.isEmpty()) {
+            const QFileInfo modlist(m_shell.modlistPath());
+            stale = modlist.exists()
+                    && modlist.lastModified() > QFileInfo(manifestPath).lastModified();
+        } else {
+            stale = recorded != deployFingerprint();
+        }
+        if (stale && m_askStaleDeploy) {
+            switch (m_askStaleDeploy(dataDir)) {
+            case StaleDeployAnswer::DeployAndLaunch:
+                break;
+            case StaleDeployAnswer::LaunchWithoutDeploy:
+                qCInfo(logging::lcLaunch)
+                    << "stale-deploy prompt: starting game without deploying";
+                go();
+                return;
+            case StaleDeployAnswer::Cancel:
+                qCInfo(logging::lcLaunch)
+                    << "stale-deploy prompt: launch cancelled";
+                if (onCancel) onCancel();
+                return;
+            }
         }
     }
     // Creations the game downloaded move into the library first, behind a
@@ -3366,7 +3424,9 @@ void DeployFlow::onLaunchSteamLauncher()
     // leaving this out meant Launcher played the set deployed last time
     // while Start played the current one, with nothing saying why they
     // differed.
-    maybeDeployBeforeLaunch(id, [this, id] { launchLauncherNow(id); });
+    maybeDeployBeforeLaunch(id,
+                            [this, id] { launchLauncherNow(id); },
+                            [this] { emit launcherFinished(); });
 }
 
 void DeployFlow::launchLauncherNow(const QString &id)
@@ -3641,7 +3701,9 @@ void DeployFlow::onLaunchGame()
     // to the current list before the game starts (best-effort; it only waits
     // when a Creation the game downloaded is being copied into the library,
     // behind a progress dialog). The launch itself follows in launchGameNow.
-    maybeDeployBeforeLaunch(id, [this, id] { launchGameNow(id); });
+    maybeDeployBeforeLaunch(id,
+                            [this, id] { launchGameNow(id); },
+                            [this] { emit launchFinished(); });
 }
 
 void DeployFlow::watchLaunch(const QString &gameExe)
