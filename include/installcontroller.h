@@ -46,9 +46,13 @@ public:
     // MD5) and expectedSize (bytes, <=0 = skip size). Both skipped -> verified()
     // fires immediately.
     //
-    // Size check runs on the calling thread (just a stat). MD5 runs on a
-    // QtConcurrent worker; its result signal comes back via QueuedConnection so
-    // the connected slot runs on the GUI thread.
+    // When MD5 is given, it runs on a QtConcurrent worker and is authoritative
+    // even if Nexus's size_in_bytes disagrees. When only expectedSize is given:
+    // matching size passes immediately (just a stat), while a mismatch falls
+    // back to a worker-thread structural/CRC check (download_integrity::
+    // testArchiveStructure) so inaccurate Nexus metadata (e.g. off-by-1
+    // size_in_bytes) does not reject an intact archive while corrupt/truncated
+    // files still fail with VerifyFailKind::Size.
     //
     // installToken is the placeholder's stable id - echoed back unchanged; the
     // controller never reads ModRole or touches a widget.

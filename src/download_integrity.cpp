@@ -3,6 +3,7 @@
 #include "archive_magic.h"
 #include "subprocess.h"
 
+#include <QFile>
 #include <QStringList>
 
 namespace download_integrity {
@@ -43,6 +44,45 @@ QString structuralProblem(const QString &path)
     if (code > 0)
         return QStringLiteral("7z-test-failed exit=%1").arg(code);
     return {};
+}
+
+StructuralResult testArchiveStructure(const QString &path)
+{
+    QByteArray header;
+    {
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) return StructuralResult::Unavailable;
+        header = f.read(16);
+    }
+    const archive_magic::Format fmt = archive_magic::sniff(header);
+    if (fmt == archive_magic::Format::Unknown)
+        return StructuralResult::Unavailable;
+
+    constexpr int kTimeoutMs = 60000;
+    int code = -1;
+    if (fmt == archive_magic::Format::Rar) {
+        code = subprocess::execute(QStringLiteral("unrar"),
+                                   {QStringLiteral("t"), QStringLiteral("-idq"), path},
+                                   kTimeoutMs);
+        if (code < 0) {
+            code = subprocess::execute(QStringLiteral("7z"),
+                                       {QStringLiteral("t"), path},
+                                       kTimeoutMs);
+        }
+    } else {
+        code = subprocess::execute(QStringLiteral("7z"),
+                                   {QStringLiteral("t"), path},
+                                   kTimeoutMs);
+        if (code < 0 && fmt == archive_magic::Format::Zip) {
+            code = subprocess::execute(QStringLiteral("unzip"),
+                                       {QStringLiteral("-tq"), path},
+                                       kTimeoutMs);
+        }
+    }
+
+    if (code == 0) return StructuralResult::Valid;
+    if (code > 0)  return StructuralResult::Corrupt;
+    return StructuralResult::Unavailable;
 }
 
 } // namespace download_integrity

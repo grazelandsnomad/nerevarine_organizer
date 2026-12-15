@@ -3,6 +3,7 @@
 #include "install_layout.h"
 #include "archive_magic.h"
 #include "async_guarded.h"
+#include "download_integrity.h"
 #include "logging.h"
 
 #include <QByteArray>
@@ -40,33 +41,61 @@ void InstallController::verifyArchive(const QString &archivePath,
                                       const QString &expectedMd5Lower,
                                       qint64 expectedSize)
 {
+    const QString md5 = expectedMd5Lower.trimmed();
+
     // Nothing to check against.
-    if (expectedMd5Lower.isEmpty() && expectedSize <= 0) {
+    if (md5.isEmpty() && expectedSize <= 0) {
         emit verified(archivePath, installToken);
         return;
     }
 
-    // Free size check catches truncated downloads before we burn MD5 cycles on
-    // a multi-hundred-MB file.
-    if (expectedSize > 0) {
+    // Size-only verification (modern Nexus uploads omit md5). An exact match
+    // passes immediately. When the disk size disagrees with Nexus's
+    // size_in_bytes, run a structural CRC test on a worker before condemning
+    // the file: Nexus's metadata database occasionally disagrees with its own
+    // CDN object (e.g. Cloud Shadows: 997 bytes from CDN vs 996 in files.json),
+    // while genuinely truncated or corrupt archives fail the archive test.
+    if (md5.isEmpty()) {
         const qint64 actualSize = QFileInfo(archivePath).size();
-        if (actualSize != expectedSize) {
-            emit verificationFailed(archivePath, installToken,
-                                    VerifyFailKind::Size,
-                                    QString::number(actualSize),
-                                    QString::number(expectedSize));
+        if (actualSize == expectedSize) {
+            emit verified(archivePath, installToken);
             return;
         }
-    }
-
-    // Size matched, no md5 to check.
-    if (expectedMd5Lower.isEmpty()) {
-        emit verified(archivePath, installToken);
+        emit verificationStarted(archivePath);
+        async::guarded(this,
+            [archivePath](InstallController *) {
+                return download_integrity::testArchiveStructure(archivePath);
+            },
+            [archivePath, installToken, actualSize, expectedSize](
+                InstallController *self,
+                download_integrity::StructuralResult res) {
+                if (self->takeCancelled(installToken)) {
+                    emit self->extractionCancelled(archivePath, QString(),
+                                                   installToken);
+                    return;
+                }
+                if (res == download_integrity::StructuralResult::Valid) {
+                    qCWarning(logging::lcInstall).nospace()
+                        << "verifyArchive: size mismatch for "
+                        << QFileInfo(archivePath).fileName()
+                        << " (disk=" << actualSize
+                        << ", nexus=" << expectedSize
+                        << ") but archive passed structural test; proceeding";
+                    emit self->verified(archivePath, installToken);
+                    return;
+                }
+                emit self->verificationFailed(archivePath, installToken,
+                                              VerifyFailKind::Size,
+                                              QString::number(actualSize),
+                                              QString::number(expectedSize));
+            });
         return;
     }
 
-    // MD5 is expensive: hash on a worker thread. async::guarded drops the
-    // result (and the emit) if the controller is destroyed mid-hash at shutdown.
+    // MD5 is authoritative when present: hash on a worker thread rather than
+    // short-circuiting on size_in_bytes, so a matching cryptographic hash is
+    // never rejected over stale Nexus size metadata.
+    const qint64 actualSize = expectedSize > 0 ? QFileInfo(archivePath).size() : 0;
     emit verificationStarted(archivePath);
     async::guarded(this,
         [archivePath](InstallController *) -> QString {
@@ -87,7 +116,7 @@ void InstallController::verifyArchive(const QString &archivePath,
             }
             return actualMd5;
         },
-        [archivePath, installToken, expectedMd5Lower](
+        [archivePath, installToken, md5, actualSize, expectedSize](
             InstallController *self, QString actualMd5) {
             // A cancel during the (minutes-long, for big archives) hash beats
             // both outcomes: don't proceed to extraction, don't show a
@@ -97,15 +126,23 @@ void InstallController::verifyArchive(const QString &archivePath,
                                                installToken);
                 return;
             }
-            if (actualMd5.compare(expectedMd5Lower, Qt::CaseInsensitive) != 0) {
+            if (actualMd5.compare(md5, Qt::CaseInsensitive) != 0) {
                 emit self->verificationFailed(
                     archivePath, installToken,
                     VerifyFailKind::Md5,
                     actualMd5.isEmpty()
                         ? QStringLiteral("(read error)")
                         : actualMd5,
-                    expectedMd5Lower);
+                    md5);
                 return;
+            }
+            if (expectedSize > 0 && actualSize != expectedSize) {
+                qCInfo(logging::lcInstall).nospace()
+                    << "verifyArchive: size mismatch for "
+                    << QFileInfo(archivePath).fileName()
+                    << " (disk=" << actualSize
+                    << ", nexus=" << expectedSize
+                    << ") overridden by matching MD5";
             }
             emit self->verified(archivePath, installToken);
         });

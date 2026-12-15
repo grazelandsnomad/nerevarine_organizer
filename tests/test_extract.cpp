@@ -6,6 +6,7 @@
 
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -179,6 +180,7 @@ static void writeBytes(const QString &path, const QByteArray &bytes)
 // Collects one flag per controller outcome for an install attempt.
 struct CancelProbe {
     int cancelled = 0, succeeded = 0, failed = 0, verified = 0, verifyFailed = 0;
+    InstallController::VerifyFailKind lastVerifyFailKind = InstallController::VerifyFailKind::Size;
     QString cancelledExtractDir;
 
     explicit CancelProbe(InstallController &ctl)
@@ -197,8 +199,11 @@ struct CancelProbe {
             [this](const QString &, const QUuid &) { ++verified; });
         QObject::connect(&ctl, &InstallController::verificationFailed,
             [this](const QString &, const QUuid &,
-                   InstallController::VerifyFailKind, const QString &,
-                   const QString &) { ++verifyFailed; });
+                   InstallController::VerifyFailKind kind, const QString &,
+                   const QString &) {
+                ++verifyFailed;
+                lastVerifyFailKind = kind;
+            });
     }
 
     // Spin the event loop until any outcome lands (or 10s passes - a hang
@@ -437,6 +442,130 @@ static void testStructuralProblem()
     check("a corrupt one is condemned",
           download_integrity::structuralProblem(broken).startsWith("7z-test-failed"),
           download_integrity::structuralProblem(broken));
+
+    using download_integrity::StructuralResult;
+    check("testArchiveStructure reports Valid for a sound 7z",
+          download_integrity::testArchiveStructure(good) == StructuralResult::Valid);
+    check("testArchiveStructure reports Corrupt for a broken 7z",
+          download_integrity::testArchiveStructure(broken) == StructuralResult::Corrupt);
+
+    const QString goodZip = tmp.filePath("good.zip");
+    QProcess::execute(QStringLiteral("7z"),
+                      {"a", "-tzip", "-bso0", "-bsp0", goodZip, src.fileName()});
+    check("testArchiveStructure reports Valid for a sound zip",
+          download_integrity::testArchiveStructure(goodZip) == StructuralResult::Valid);
+
+    const QString loose = tmp.filePath("loose.esp");
+    writeBytes(loose, QByteArray("TES4\0\0\0\0", 8));
+    check("testArchiveStructure reports Unavailable for a loose non-archive",
+          download_integrity::testArchiveStructure(loose) == StructuralResult::Unavailable);
+}
+
+// Cloud Shadows (Skyrim mod 139185, file 752480): Nexus's files.json reports
+// size_in_bytes=996 while the Nexus CDN serves the intact 997-byte .7z (with
+// no MD5). Verify must accept intact archives whose Nexus size metadata is
+// stale while still rejecting genuinely truncated/corrupt or unverifiable ones.
+static void testVerifyArchiveHandlesInaccurateNexusSize()
+{
+    std::cout << "\n[verifyArchive: Nexus size_in_bytes mismatch falls back to MD5 or CRC test]\n";
+    if (QStandardPaths::findExecutable(QStringLiteral("7z")).isEmpty()) {
+        std::cout << "  (7z not installed - skipped)\n";
+        return;
+    }
+    QTemporaryDir tmp;
+    const QString payload = tmp.filePath("CloudShadows.hlsl");
+    writeBytes(payload, QByteArray(1200, 'c'));
+
+    const QString good7z = tmp.filePath("cloud_shadows.7z");
+    QProcess::execute(QStringLiteral("7z"), {"a", "-bso0", "-bsp0", good7z, payload});
+    const qint64 goodSize = QFileInfo(good7z).size();
+    check("test 7z created", goodSize > 0);
+
+    // 1. No MD5 + intact .7z + off-by-1 expectedSize -> verified via 7z t.
+    {
+        InstallController ctl;
+        CancelProbe probe(ctl);
+        ctl.verifyArchive(good7z, QUuid::createUuid(), QString(), goodSize - 1);
+        probe.waitForAnyOutcome();
+        check("intact 7z with off-by-1 Nexus size passes via structural check",
+              probe.verified == 1 && probe.verifyFailed == 0);
+    }
+
+    // 2. No MD5 + truncated .7z + mismatched expectedSize -> fails with Size.
+    {
+        QFile f(good7z);
+        QByteArray bytes;
+        if (f.open(QIODevice::ReadOnly)) bytes = f.readAll();
+        const QString truncated = tmp.filePath("truncated.7z");
+        writeBytes(truncated, bytes.left(bytes.size() / 2));
+
+        InstallController ctl;
+        CancelProbe probe(ctl);
+        ctl.verifyArchive(truncated, QUuid::createUuid(), QString(), goodSize);
+        probe.waitForAnyOutcome();
+        check("truncated 7z with mismatched size still fails with Size",
+              probe.verifyFailed == 1
+              && probe.lastVerifyFailKind == InstallController::VerifyFailKind::Size
+              && probe.verified == 0);
+    }
+
+    // 3. No MD5 + loose non-archive + mismatched expectedSize -> fails with Size.
+    {
+        const QString loose = tmp.filePath("plugin.esp");
+        writeBytes(loose, QByteArray("TES4\0\0\0\0abcdefgh", 16));
+
+        InstallController ctl;
+        CancelProbe probe(ctl);
+        ctl.verifyArchive(loose, QUuid::createUuid(), QString(), 32);
+        probe.waitForAnyOutcome();
+        check("unverifiable loose file with mismatched size still fails with Size",
+              probe.verifyFailed == 1
+              && probe.lastVerifyFailKind == InstallController::VerifyFailKind::Size
+              && probe.verified == 0);
+    }
+
+    // 4. Matching MD5 + mismatched expectedSize -> MD5 overrides stale size.
+    QString goodMd5;
+    {
+        QFile f(good7z);
+        if (f.open(QIODevice::ReadOnly))
+            goodMd5 = QString::fromLatin1(
+                QCryptographicHash::hash(f.readAll(), QCryptographicHash::Md5).toHex());
+    }
+    {
+        InstallController ctl;
+        CancelProbe probe(ctl);
+        ctl.verifyArchive(good7z, QUuid::createUuid(), goodMd5, goodSize - 1);
+        probe.waitForAnyOutcome();
+        check("matching MD5 overrides mismatched Nexus size",
+              probe.verified == 1 && probe.verifyFailed == 0);
+    }
+
+    // 5. Mismatching MD5 + mismatched expectedSize -> fails with Md5.
+    {
+        InstallController ctl;
+        CancelProbe probe(ctl);
+        ctl.verifyArchive(good7z, QUuid::createUuid(),
+                          QStringLiteral("00000000000000000000000000000000"),
+                          goodSize - 1);
+        probe.waitForAnyOutcome();
+        check("wrong MD5 with mismatched size fails with Md5",
+              probe.verifyFailed == 1
+              && probe.lastVerifyFailKind == InstallController::VerifyFailKind::Md5
+              && probe.verified == 0);
+    }
+
+    // 6. Cancel during structural fallback -> extractionCancelled.
+    {
+        InstallController ctl;
+        CancelProbe probe(ctl);
+        const QUuid token = QUuid::createUuid();
+        ctl.verifyArchive(good7z, token, QString(), goodSize - 1);
+        ctl.cancelInstall(token);
+        probe.waitForAnyOutcome();
+        check("cancelInstall during structural fallback emits extractionCancelled",
+              probe.cancelled == 1 && probe.verified == 0 && probe.verifyFailed == 0);
+    }
 }
 
 int main(int argc, char **argv)
@@ -465,6 +594,7 @@ int main(int argc, char **argv)
     std::cout << "\n=== InstallController cancel ===\n";
     testCancelBeforeExtractShortCircuits();
     testCancelDuringVerifyBeatsTheHash();
+    testVerifyArchiveHandlesInaccurateNexusSize();
     testZipFallsBackTo7z();
 
     std::cout << "\n"

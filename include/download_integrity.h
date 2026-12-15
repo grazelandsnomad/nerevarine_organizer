@@ -55,4 +55,19 @@ inline bool expectationsApply(qint64 expectedFileId, qint64 pendingFileId)
 // missing, timed out), which is no reason to condemn a download.
 QString structuralProblem(const QString &path);
 
+// Positive structural verification of an archive on disk (headers + internal
+// CRCs). Distinguishes Valid (exit 0) from Unavailable (not an archive, tool
+// missing, or timed out) so callers overriding a Nexus size_in_bytes mismatch
+// never treat an inability to test as a pass.
+enum class StructuralResult {
+    Valid,       // archive tool ran and exited 0
+    Corrupt,     // archive tool ran and exited > 0
+    Unavailable, // not a recognized archive, tool missing, or timed out
+};
+
+// Blocking structural check (run on a worker). Sniffs container magic and
+// runs unrar t (RAR, falling back to 7z t) or 7z t (7z/ZIP/etc., falling back
+// to unzip -tq for ZIP).
+StructuralResult testArchiveStructure(const QString &path);
+
 } // namespace download_integrity
