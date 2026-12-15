@@ -2080,6 +2080,16 @@ void MainWindow::onMoveUp()
 {
     int row = m_modList->currentRow();
     if (row <= 0) return;
+    if (m_model.at(row).isSeparator() && m_model.at(row).collapsed) {
+        int prevSep = -1;
+        for (int i = row - 1; i >= 0; --i)
+            if (m_model.at(i).isSeparator()) { prevSep = i; break; }
+        if (prevSep < 0) return;
+        const QList<ModRow> moved =
+            m_modList->moveCollapsedSections({row}, prevSep, /*belowTarget=*/false);
+        if (!moved.isEmpty()) m_modList->setCurrentItem(moved.first());
+        return;
+    }
     dropViewSortKeepingOrder();   // a manual move commits the current display as saved order
     m_undoStack->pushUndo();
     revealMovedRows(m_modList->moveRowsTo({row}, row - 1));
@@ -2091,6 +2101,15 @@ void MainWindow::onMoveDown()
 {
     int row = m_modList->currentRow();
     if (row < 0 || row >= m_modList->count() - 1) return;
+    if (m_model.at(row).isSeparator() && m_model.at(row).collapsed) {
+        int nextSep = row + 1;
+        while (nextSep < m_model.count() && !m_model.at(nextSep).isSeparator()) ++nextSep;
+        if (nextSep >= m_model.count()) return;
+        const QList<ModRow> moved =
+            m_modList->moveCollapsedSections({row}, nextSep, /*belowTarget=*/true);
+        if (!moved.isEmpty()) m_modList->setCurrentItem(moved.first());
+        return;
+    }
     dropViewSortKeepingOrder();   // a manual move commits the current display as saved order
     m_undoStack->pushUndo();
     revealMovedRows(m_modList->moveRowsTo({row}, row + 1));

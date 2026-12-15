@@ -554,6 +554,101 @@ void testIndentedModCheckboxTogglesOnLeftClick()
     check("indented mod becomes unchecked on left-click", !model.at(0).checked);
 }
 
+void testMoveCollapsedSections()
+{
+    std::cout << "testMoveCollapsedSections\n";
+    ModlistModel model;
+    ModListView view;
+    view.setModel(&model);
+
+    auto mkCollapsedSep = [&](const QString &name) {
+        ModEntry s = sep(name);
+        s.collapsed = true;
+        return view.addItem(s);
+    };
+    auto mkHiddenMod = [&](const QString &name) {
+        ModEntry m = mod(name);
+        m.hidden = true;
+        return view.addItem(m);
+    };
+
+    // Layout:
+    //  0: Orphan (visible, above first separator)
+    //  1: SepA (collapsed) -> 2: A1 (hidden), 3: A2 (hidden)
+    //  4: SepB (collapsed) -> 5: B1 (hidden)
+    //  6: SepC (expanded)  -> 7: C1 (visible)
+    //  8: SepD (collapsed) -> 9: D1 (hidden)
+    view.addItem(mod(QStringLiteral("Orphan")));
+    mkCollapsedSep(QStringLiteral("SepA"));
+    mkHiddenMod(QStringLiteral("A1"));
+    mkHiddenMod(QStringLiteral("A2"));
+    mkCollapsedSep(QStringLiteral("SepB"));
+    mkHiddenMod(QStringLiteral("B1"));
+    view.addItem(sep(QStringLiteral("SepC")));
+    view.addItem(mod(QStringLiteral("C1")));
+    mkCollapsedSep(QStringLiteral("SepD"));
+    mkHiddenMod(QStringLiteral("D1"));
+
+    int aboutTo = 0, reordered = 0;
+    QList<ModRow> lastMoved;
+    QObject::connect(&view, &ModListView::aboutToReorderRows, [&] { ++aboutTo; });
+    QObject::connect(&view, &ModListView::rowsReordered,
+                     [&](const QList<ModRow> &m) { ++reordered; lastMoved = m; });
+
+    auto names = [&] {
+        QStringList out;
+        for (int i = 0; i < model.count(); ++i) out << model.at(i).displayName;
+        return out;
+    };
+
+    // 1. Move SepD up above SepA (onto top half of SepA, row 1).
+    const QList<ModRow> m1 = view.moveCollapsedSections({8}, 1, false);
+    check("moving SepD above SepA returns the moved separator handle only",
+          m1.size() == 1 && m1.first()->text() == QStringLiteral("SepD"));
+    check("SepD carries D1 with it above SepA while Orphan stays first",
+          names() == QStringList({"Orphan", "SepD", "D1", "SepA", "A1", "A2",
+                                  "SepB", "B1", "SepC", "C1"}),
+          names().join(", "));
+    check("view hidden flags follow the moved rows (D1 hidden, SepD/SepA/C1 visible)",
+          !view.isRowHidden(0) && !view.isRowHidden(1) && view.isRowHidden(2)
+          && !view.isRowHidden(3) && view.isRowHidden(4) && view.isRowHidden(5)
+          && !view.isRowHidden(6) && view.isRowHidden(7)
+          && !view.isRowHidden(8) && !view.isRowHidden(9));
+    check("one undo/reorder pair emitted", aboutTo == 1 && reordered == 1);
+
+    // 2. Move SepD down below SepB (row 6, belowTarget=true -> lands after B1, before SepC).
+    const QList<ModRow> m2 = view.moveCollapsedSections({1}, 6, true);
+    check("moving SepD below collapsed SepB lands past SepB's hidden mods",
+          !m2.isEmpty()
+          && names() == QStringList({"Orphan", "SepA", "A1", "A2", "SepB", "B1",
+                                     "SepD", "D1", "SepC", "C1"}),
+          names().join(", "));
+    check("hidden flags stay synced after downward move",
+          !view.isRowHidden(6) && view.isRowHidden(7) && !view.isRowHidden(8) && !view.isRowHidden(9));
+
+    // 3. Dropping SepA (row 1) onto Orphan (row 0) is a no-op (snaps to firstSep = 1).
+    const int beforeNoop = aboutTo;
+    check("dropping first section onto orphan is a no-op",
+          view.moveCollapsedSections({1}, 0, false).isEmpty());
+    check("dropping a section onto itself (top or bottom half) is a no-op",
+          view.moveCollapsedSections({4}, 4, false).isEmpty()
+          && view.moveCollapsedSections({4}, 4, true).isEmpty());
+    check("no-op moves emit no reorder signals", aboutTo == beforeNoop);
+
+    // 4. Move SepA (row 1) to empty viewport below list (targetRow = -1).
+    check("dropping on empty viewport moves section to the end",
+          !view.moveCollapsedSections({1}, -1, false).isEmpty()
+          && names() == QStringList({"Orphan", "SepB", "B1", "SepD", "D1",
+                                     "SepC", "C1", "SepA", "A1", "A2"}),
+          names().join(", "));
+    check("hidden flags synced at end of list",
+          !view.isRowHidden(7) && view.isRowHidden(8) && view.isRowHidden(9));
+
+    // 5. Expanded separator (SepC at row 5) is refused by moveCollapsedSections.
+    check("expanded separator is not moved as a collapsed block",
+          view.moveCollapsedSections({5}, 1, false).isEmpty());
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -570,6 +665,7 @@ int main(int argc, char **argv)
     testDropOnSeparatorMovesAndKeepsEveryRow();
     testFilterBarCountsTheStarAsAFilterAndClearsBoth();
     testIndentedModCheckboxTogglesOnLeftClick();
+    testMoveCollapsedSections();
 
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;

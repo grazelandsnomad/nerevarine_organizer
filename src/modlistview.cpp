@@ -43,8 +43,11 @@ void ModListView::setModel(QAbstractItemModel *model)
         if (!m_inDrop) emit rowsReordered({});
         else m_dropMoved = true;
     });
-    // A reset forgets the view's hidden rows; an insert may bring a hidden one.
+    // A reset or reorder moves rows across indices while QListView tracks
+    // hidden state by row number; an insert may bring a hidden row in.
     connect(m_model, &QAbstractItemModel::modelReset, this,
+            [this] { syncHiddenRows(0, m_model->count() - 1); });
+    connect(m_model, &QAbstractItemModel::layoutChanged, this,
             [this] { syncHiddenRows(0, m_model->count() - 1); });
     connect(m_model, &QAbstractItemModel::rowsInserted, this,
             [this](const QModelIndex &, int first, int last) { syncHiddenRows(first, last); });
@@ -210,6 +213,94 @@ QList<ModRow> ModListView::dropSelectionOnSeparator(int sepRow)
     return moved;
 }
 
+QList<ModRow> ModListView::moveCollapsedSections(const QList<int> &sepRows,
+                                                 int targetRow, bool belowTarget)
+{
+    if (!m_model || sepRows.isEmpty()) return {};
+    const int n = m_model->count();
+
+    QList<int> seps = sepRows;
+    std::sort(seps.begin(), seps.end());
+    seps.erase(std::unique(seps.begin(), seps.end()), seps.end());
+    for (int s : seps) {
+        if (s < 0 || s >= n) return {};
+        const ModEntry &e = m_model->at(s);
+        if (!e.isSeparator() || !e.collapsed) return {};
+    }
+
+    auto sectionEnd = [this, n](int sep) {
+        int end = sep + 1;
+        while (end < n && !m_model->at(end).isSeparator()) ++end;
+        return end;
+    };
+
+    int firstSep = n;
+    for (int i = 0; i < n; ++i) {
+        if (m_model->at(i).isSeparator()) { firstSep = i; break; }
+    }
+
+    // Expand each selected collapsed separator into its whole section block.
+    QList<int> blockRows;
+    for (int s : seps) {
+        const int end = sectionEnd(s);
+        for (int r = s; r < end; ++r) blockRows.append(r);
+    }
+
+    // Snap destination to a clean section boundary so we never split another
+    // section or swallow orphan mods above the first separator.
+    int destRow = n;
+    if (targetRow >= 0 && targetRow < n) {
+        if (targetRow < firstSep) {
+            destRow = firstSep;
+        } else if (m_model->at(targetRow).isSeparator()) {
+            destRow = belowTarget ? sectionEnd(targetRow) : targetRow;
+        } else {
+            int secStart = targetRow;
+            while (secStart > 0 && !m_model->at(secStart).isSeparator()) --secStart;
+            destRow = belowTarget ? sectionEnd(secStart) : secStart;
+        }
+    }
+    destRow = std::clamp(destRow, firstSep, n);
+
+    int insertAt = destRow;
+    for (int r : blockRows) if (r < destRow) --insertAt;
+
+    QList<int> remaining;
+    remaining.reserve(n - blockRows.size());
+    for (int i = 0; i < n; ++i)
+        if (!std::binary_search(blockRows.cbegin(), blockRows.cend(), i))
+            remaining.append(i);
+    insertAt = std::clamp(insertAt, 0, int(remaining.size()));
+
+    bool changed = false;
+    {
+        int pos = 0;
+        for (int k = 0; k < insertAt && !changed; ++k, ++pos)
+            if (remaining.at(k) != pos) changed = true;
+        for (int r : blockRows) {
+            if (r != pos) { changed = true; break; }
+            ++pos;
+        }
+        for (int k = insertAt; k < remaining.size() && !changed; ++k, ++pos)
+            if (remaining.at(k) != pos) changed = true;
+    }
+    if (!changed) return {};
+
+    QList<QUuid> sepIds;
+    sepIds.reserve(seps.size());
+    for (int s : seps) sepIds.append(m_model->rowId(s));
+
+    emit aboutToReorderRows();
+    moveRowsTo(blockRows, insertAt);
+    QList<ModRow> movedSeps;
+    movedSeps.reserve(sepIds.size());
+    for (const QUuid &id : sepIds) movedSeps.append(ModRow(m_model, id));
+    // Emit only the separator handles (not their hidden child mods) so
+    // revealMovedRows leaves the moved collapsed sections collapsed.
+    emit rowsReordered(movedSeps);
+    return movedSeps;
+}
+
 ModEntry ModListView::takeItem(int row) { return m_model ? m_model->takeAt(row) : ModEntry(); }
 
 void ModListView::removeRow(int row) { if (m_model) m_model->removeAt(row); }
@@ -268,22 +359,40 @@ void ModListView::dropEvent(QDropEvent *event)
     }
 
     const QModelIndex target = indexAt(event->position().toPoint());
-    if (m_model && event->source() == this && target.isValid()
-        && m_model->at(target.row()).isSeparator()) {
-        // Dropped onto a section header: the selection joins that section,
-        // right under the header, in its own top-to-bottom order.
-        if (dropSelectionOnSeparator(target.row()).isEmpty()) { event->ignore(); return; }
-        event->acceptProposedAction();
-        // Then QListView sees the drop, already accepted. That is the one
-        // place Qt learns a subclass moved the rows itself (it sets
-        // dropEventMoved; 6.4 and 6.12 alike); it skips its own move and
-        // resets the drag state. Skipped, QAbstractItemView::startDrag reads
-        // the MoveAction as unhandled once QDrag::exec returns and removes
-        // the current selection - which follows the moved rows, so it deleted
-        // exactly the mods just dropped, and the next save made it stick
-        // (GitHub issue #3).
-        QListView::dropEvent(event);
-        return;
+    if (m_model && event->source() == this) {
+        const QList<int> sel = visibleSelectedRows();
+        const bool allCollapsedSeps = !sel.isEmpty() && std::all_of(
+            sel.cbegin(), sel.cend(), [this](int r) {
+                const ModEntry &e = m_model->at(r);
+                return e.isSeparator() && e.collapsed;
+            });
+        if (allCollapsedSeps) {
+            const bool below = target.isValid()
+                && event->position().y() >= visualRect(target).center().y();
+            if (moveCollapsedSections(sel, target.isValid() ? target.row() : -1, below).isEmpty()) {
+                event->ignore();
+                return;
+            }
+            event->acceptProposedAction();
+            QListView::dropEvent(event);
+            return;
+        }
+        if (target.isValid() && m_model->at(target.row()).isSeparator()) {
+            // Dropped onto a section header: the selection joins that section,
+            // right under the header, in its own top-to-bottom order.
+            if (dropSelectionOnSeparator(target.row()).isEmpty()) { event->ignore(); return; }
+            event->acceptProposedAction();
+            // Then QListView sees the drop, already accepted. That is the one
+            // place Qt learns a subclass moved the rows itself (it sets
+            // dropEventMoved; 6.4 and 6.12 alike); it skips its own move and
+            // resets the drag state. Skipped, QAbstractItemView::startDrag reads
+            // the MoveAction as unhandled once QDrag::exec returns and removes
+            // the current selection - which follows the moved rows, so it deleted
+            // exactly the mods just dropped, and the next save made it stick
+            // (GitHub issue #3).
+            QListView::dropEvent(event);
+            return;
+        }
     }
     // A drag between rows: Qt calls moveRow once per selected row. Report
     // the whole drop as one reorder, so an eleven-row drag is one undo step

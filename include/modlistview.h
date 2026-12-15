@@ -67,6 +67,15 @@ public:
     // as aboutToReorderRows / rowsReordered(moved); returns the moved rows.
     QList<ModRow> dropSelectionOnSeparator(int sepRow);
 
+    // Move collapsed separator section(s) (`sepRows`, each carrying every mod
+    // under it up to the next separator) to the section boundary indicated by
+    // `targetRow` (-1 = end of list) and `belowTarget`. Keeps orphan mods
+    // above the first separator intact and never splits another section. One
+    // reorder, reported as aboutToReorderRows / rowsReordered(movedSeps) only
+    // when the order actually changes; returns the moved separator handles.
+    QList<ModRow> moveCollapsedSections(const QList<int> &sepRows,
+                                        int targetRow, bool belowTarget);
+
     // The rows. addItem/insertItem return the handle of the new row.
     ModRow   addItem(ModEntry e);
     ModRow   insertItem(int row, ModEntry e);
