@@ -67,6 +67,13 @@ void applyEnv(QProcess &p)
     p.setProcessEnvironment(childEnvironment());
 }
 
+void applyEnv(QProcess &p, const QList<QPair<QString, QString>> &extraEnv)
+{
+    QProcessEnvironment env = childEnvironment();
+    for (const auto &kv : extraEnv) env.insert(kv.first, kv.second);
+    p.setProcessEnvironment(env);
+}
+
 bool startDetached(const QString &program, const QStringList &args)
 {
     // The instance startDetached() honours a custom env; the static one

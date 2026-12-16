@@ -124,6 +124,10 @@ set(CORE_SOURCES
     src/skse_check.cpp
     src/kid_check.cpp
     src/save_check.cpp
+    src/wine_path.cpp
+    src/proton_tools.cpp
+    src/tool_presets.cpp
+    src/plugin_deleted.cpp
     src/mod_aliases.cpp
     src/mod_match.cpp
     src/bain_hint.cpp
@@ -367,6 +371,10 @@ set(CORE_SOURCES
     include/download_watch.h
     include/dep_graph.h
     include/settings.h
+    include/wine_path.h
+    include/proton_tools.h
+    include/tool_presets.h
+    include/plugin_deleted.h
 )
 
 # Linux only. A Windows cross build (MXE) was carried for a while, unbuilt

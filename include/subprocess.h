@@ -18,6 +18,8 @@
 // ::execute, so the scrub is structural. Has regressed before - LOOT and the
 // OpenMW Launcher both need it.
 
+#include <QList>
+#include <QPair>
 #include <QProcessEnvironment>
 #include <QString>
 #include <QStringList>
@@ -33,6 +35,10 @@ QProcessEnvironment childEnvironment();
 // Apply childEnvironment() to a QProcess you drive yourself (when you need
 // stdout, signals, or waitForFinished). Call before start().
 void applyEnv(QProcess &p);
+
+// The same with extra variables layered on top - a Proton tool run that is
+// watched rather than detached (proton_tools.h).
+void applyEnv(QProcess &p, const QList<QPair<QString, QString>> &extraEnv);
 
 // Fire-and-forget launch with the scrub. Like QProcess::startDetached
 // (true on successful spawn).

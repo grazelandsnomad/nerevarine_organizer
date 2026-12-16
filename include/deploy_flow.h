@@ -52,6 +52,14 @@ public:
     // enabled installed mods in load order, each as path + install date, and
     // the plugin load order. Different from the recorded one = stale.
     QString deployFingerprint() const;
+    // Whether this list was ever deployed (its manifest exists), and whether
+    // Data/ still matches it: the recorded fingerprint against the current
+    // one, or, for a deployment made before the record existed, the modlist
+    // file newer than the manifest. The one rule the hint banner, the
+    // pre-launch re-sync and the LOD wizard all read. Never stale when never
+    // deployed.
+    bool everDeployed() const;
+    bool deployIsStale() const;
     // A mod's files changed on disk without the list changing - a reinstall
     // into the same folder, a variant swapped in. The fingerprint cannot see
     // that, so the deploy recorded for `modlistFile` is marked stale by hand.

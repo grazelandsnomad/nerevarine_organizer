@@ -64,6 +64,9 @@ endfunction()
 #   test_separator_theme        a separator's colours in dark mode, the shared contrast maths
 #   test_nvrs                   Fallout: New Vegas under nv-rs: the adapter, the seeded
 #                               forbidden list, the DLL check, what Start runs
+#   test_proton_tools           Z:\ paths, the Proton prefix and runner for a tool,
+#                               the TexGen/DynDOLOD/xEdit presets and their verdicts
+#   test_plugin_deleted         deleted references in a plugin's record headers
 set(UNIT_TESTS
     test_openmw_config
     test_fomod
@@ -105,6 +108,8 @@ set(UNIT_TESTS
     test_crash_report
     test_separator_theme
     test_nvrs
+    test_proton_tools
+    test_plugin_deleted
 )
 foreach(t IN LISTS UNIT_TESTS)
     nrv_test(${t})

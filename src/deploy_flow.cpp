@@ -32,6 +32,7 @@
 #include "store_scan.h"
 #include <functional>
 #include "proton_paths.h"
+#include "proton_tools.h"
 #include "dll_overrides.h"
 #include "modlist_summary_dialog.h"
 #include "nexuscontroller.h"
@@ -1883,6 +1884,30 @@ QString DeployFlow::deployFingerprint() const
     return bethesda_deploy::sourceFingerprint(mods, m_shell.loadOrder());
 }
 
+bool DeployFlow::everDeployed() const
+{
+    QString manifestPath, backupDir;
+    bethesdaStatePaths(m_shell.modlistPath(), manifestPath, backupDir);
+    return QFileInfo::exists(manifestPath);
+}
+
+bool DeployFlow::deployIsStale() const
+{
+    QString manifestPath, backupDir;
+    bethesdaStatePaths(m_shell.modlistPath(), manifestPath, backupDir);
+    const QFileInfo manifest(manifestPath);
+    if (!manifest.exists()) return false;
+    const QString recorded =
+        readSmallFile(bethesdaFingerprintPath(m_shell.modlistPath()));
+    if (recorded.isEmpty()) {
+        // Deployed before the record existed: the mtime rule, until the next
+        // deploy writes a fingerprint.
+        const QFileInfo modlist(m_shell.modlistPath());
+        return modlist.exists() && modlist.lastModified() > manifest.lastModified();
+    }
+    return recorded != deployFingerprint();
+}
+
 void DeployFlow::markDeployStale(const QString &modlistFile)
 {
     // Only a recorded fingerprint can be contradicted. With none, either
@@ -1952,20 +1977,8 @@ void DeployFlow::updateDeployHint()
     // stays only for deployments made before the record existed, until their
     // next deploy writes one. A false positive still costs one redeploy and a
     // false negative a broken game, so where this cannot tell, it says stale.
-    QString manifestPath, backupDir;
-    bethesdaStatePaths(m_shell.modlistPath(), manifestPath, backupDir);
-    const QFileInfo manifest(manifestPath);
-    const bool deployed = manifest.exists();
-    bool stale = false;
-    if (deployed) {
-        const QString recorded = readSmallFile(bethesdaFingerprintPath(m_shell.modlistPath()));
-        if (recorded.isEmpty()) {
-            const QFileInfo modlist(m_shell.modlistPath());
-            stale = modlist.exists() && modlist.lastModified() > manifest.lastModified();
-        } else {
-            stale = recorded != deployFingerprint();
-        }
-    }
+    const bool deployed = everDeployed();
+    const bool stale    = deployIsStale();
     if (deployed && !stale) { clear(); return; }
 
     m_shell.setStickyKind(StickyKind::DeployHint);
@@ -2430,15 +2443,7 @@ void DeployFlow::maybeDeployBeforeLaunch(const QString &id,
         // Already deployed once: check the same staleness rule updateDeployHint
         // uses. When the list changed since the last deploy, ask the user
         // before modifying the game folder (or let them launch as-is / cancel).
-        const QString recorded = readSmallFile(bethesdaFingerprintPath(m_shell.modlistPath()));
-        bool stale = false;
-        if (recorded.isEmpty()) {
-            const QFileInfo modlist(m_shell.modlistPath());
-            stale = modlist.exists()
-                    && modlist.lastModified() > QFileInfo(manifestPath).lastModified();
-        } else {
-            stale = recorded != deployFingerprint();
-        }
+        const bool stale = deployIsStale();
         if (stale && m_askStaleDeploy) {
             switch (m_askStaleDeploy(dataDir)) {
             case StaleDeployAnswer::DeployAndLaunch:
@@ -3241,54 +3246,15 @@ static ProtonLaunch launchViaProton(QWidget *parent, const QString &appId,
 {
     if (appId.isEmpty() || exePath.isEmpty()) return ProtonLaunch::NoCommand;
 
-    // The prefix lives in the SAME library as the game, which for a
-    // multi-drive setup is not the one under $HOME. Cut the exe path at its
-    // "steamapps" component rather than walking up a fixed number of levels -
-    // exes sit at different depths (Skyrim at the game root, Cyberpunk under
-    // bin/x64) and a "/.." suffix has to be cleaned before it matches anything.
-    QString compatdata;
-    {
-        const QString clean = QDir::cleanPath(exePath);
-        const int at = clean.indexOf(QLatin1String("/steamapps/"));
-        if (at > 0) {
-            const QString c = clean.left(at) + "/steamapps/compatdata/" + appId;
-            if (QDir(c).exists()) compatdata = c;
-        }
-    }
-    if (compatdata.isEmpty()) {
-        // Fall back to the default library under $HOME.
-        for (const QString &lib : {QDir::homePath() + "/.local/share/Steam",
-                                   QDir::homePath() + "/.steam/steam"}) {
-            const QString c = lib + "/steamapps/compatdata/" + appId;
-            if (QDir(c).exists()) { compatdata = c; break; }
-        }
-    }
-    if (compatdata.isEmpty()) {
-        qCWarning(logging::lcLaunch) << "proton: no compatdata for app" << appId;
-        return ProtonLaunch::NoCommand;
-    }
-
-    QFile info(compatdata + "/config_info");
-    if (!info.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        qCWarning(logging::lcLaunch) << "proton: unreadable" << info.fileName();
-        return ProtonLaunch::NoCommand;
-    }
-    const QStringList lines =
-        QString::fromUtf8(info.readAll()).split('\n');
-    info.close();
-    if (lines.size() < 4) {
-        qCWarning(logging::lcLaunch) << "proton: config_info too short";
-        return ProtonLaunch::NoCommand;
-    }
-    const QString marker = lines.value(1).trimmed();
-    const int filesAt = marker.indexOf(QLatin1String("/files/"));
-    if (filesAt <= 0) {
-        qCWarning(logging::lcLaunch) << "proton: cannot find the runner from" << marker;
-        return ProtonLaunch::NoCommand;
-    }
-    const QString protonRoot   = marker.left(filesAt);
-    QString       runner       = protonRoot + "/proton";
-    const QString steamClient  = lines.value(3).trimmed();
+    // The prefix, the runner config_info records and the Steam client path:
+    // proton_tools.h, shared with the Proton tool runs. Only the two paths are
+    // needed here; whether the recorded runner still exists is checked below,
+    // after the running game's runner has had its say.
+    const proton_tools::Prefix pfx = proton_tools::resolvePrefix(appId, exePath);
+    if (pfx.compatdata.isEmpty() || pfx.runner.isEmpty()) return ProtonLaunch::NoCommand;
+    const QString compatdata  = pfx.compatdata;
+    QString       runner      = pfx.runner;
+    const QString steamClient = pfx.steamClient;
     if (!gameRunner.isEmpty()) {
         // Canonical on both sides: ~/.steam/steam and ~/.local/share/Steam
         // are one folder by two names.

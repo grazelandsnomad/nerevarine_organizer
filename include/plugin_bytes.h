@@ -18,6 +18,10 @@ constexpr quint32 kFlagLocalized  = 0x00000080;
 // Any record: the body is a 4-byte little-endian uncompressed size followed
 // by a raw zlib stream.
 constexpr quint32 kFlagCompressed = 0x00040000;
+// Any record: deleted. On a REFR this is what xEdit's QuickAutoClean undoes
+// (undelete and disable) and what DynDOLOD refuses to run over when the
+// reference is a large one - see plugin_deleted.h.
+constexpr quint32 kFlagDeleted = 0x00000020;
 
 inline quint32 le32(const char *p)
 {
