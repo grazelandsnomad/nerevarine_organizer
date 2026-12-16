@@ -128,6 +128,9 @@ set(CORE_SOURCES
     src/proton_tools.cpp
     src/tool_presets.cpp
     src/plugin_deleted.cpp
+    src/process_log_dialog.cpp
+    src/tool_runner.cpp
+    src/lod_flow.cpp
     src/mod_aliases.cpp
     src/mod_match.cpp
     src/bain_hint.cpp
@@ -375,6 +378,9 @@ set(CORE_SOURCES
     include/proton_tools.h
     include/tool_presets.h
     include/plugin_deleted.h
+    include/process_log_dialog.h
+    include/tool_runner.h
+    include/lod_flow.h
 )
 
 # Linux only. A Windows cross build (MXE) was carried for a while, unbuilt

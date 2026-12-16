@@ -70,6 +70,12 @@ public slots:
     // definition then), when the references are incomplete, and when so many
     // folders read as unused that a modlist has probably failed to load.
     void adoptNewFolders();
+    // Hold adoption while a tool writes into the mod library (lod_flow.h):
+    // the tool's output folder is registered by the flow itself, as a ticked
+    // row at the bottom, and a pass landing first would make it an unticked
+    // row in the middle. Window activation keeps firing under a modal
+    // dialog, so the pass has to be told, not just not called.
+    void setAdoptionPaused(bool paused) { m_adoptionPaused = paused; }
     // Rename the mod folders that carry no readable name - the bare download
     // ids a Nexus CDN link leaves behind - to the mod they hold.
     //
@@ -188,6 +194,7 @@ private:
     // it, profile A's folders land in profile B's list.
     quint64 m_scanEpoch       = 0;
     bool    m_adoptScanning   = false;
+    bool    m_adoptionPaused  = false;
     bool    m_cleanupScanning = false;
     // The mods directory's own mtime at the last adoption pass. A folder
     // added or removed changes it, so an unchanged stamp means the whole

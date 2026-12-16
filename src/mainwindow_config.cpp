@@ -51,6 +51,7 @@
 #include "logging.h"
 #include "prompts.h"
 #include "subprocess.h"
+#include "process_log_dialog.h"
 #include <QPushButton>
 #include <QTimer>
 #include <algorithm>
@@ -615,100 +616,33 @@ void MainWindow::autoSortLoadOrder()
     // reads & writes whatever is in the cfg.
     syncGameConfig();
 
-    // Modal dialog that streams LOOT's merged stdout/stderr so the user can
-    // see progress (LOOT prints per-plugin lines while it works) and any
-    // warnings before the dialog is dismissed.  QProcess is parented to the
-    // dialog; closing the dialog mid-run kills the process.
-    QDialog dlg(this);
-    dlg.setWindowTitle(T("loot_dialog_title"));
-    dlg.setMinimumSize(720, 460);
-    auto *v = new QVBoxLayout(&dlg);
-
-    auto *header = new QLabel(T("loot_dialog_header"), &dlg);
-    header->setWordWrap(true);
-    header->setStyleSheet("padding: 4px 2px;");
-    v->addWidget(header);
-
-    // Native LOOT runs directly; a Flatpak LOOT is wrapped in `flatpak run`
-    // with filesystem grants so the sandbox can reach the mods + openmw.cfg.
+    // The streaming dialog (process_log_dialog.h): LOOT's merged
+    // stdout/stderr as it comes, Cancel while it runs, Close afterwards, so
+    // any warning can be read before the dialog goes. Native LOOT runs
+    // directly; a Flatpak LOOT is wrapped in `flatpak run` with filesystem
+    // grants so the sandbox can reach the mods + openmw.cfg.
     const QStringList lootArgs{"--auto-sort", "--game", game};
     const auto [prog, args] = lootCommand(loot, lootArgs);
-    auto *cmdLbl = new QLabel(
-        T("loot_dialog_command").arg(prog + " " + args.join(' ')), &dlg);
-    cmdLbl->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    cmdLbl->setStyleSheet("color: #666; font-family: monospace;");
-    v->addWidget(cmdLbl);
-
-    auto *log = new QPlainTextEdit(&dlg);
-    log->setReadOnly(true);
-    log->setLineWrapMode(QPlainTextEdit::NoWrap);
-    log->setFont(QFont("monospace"));
-    v->addWidget(log, 1);
-
-    auto *statusLbl = new QLabel(T("loot_dialog_running"), &dlg);
-    statusLbl->setStyleSheet("font-weight: bold; padding: 2px;");
-    v->addWidget(statusLbl);
-
-    auto *btns = new QDialogButtonBox(&dlg);
-    auto *actBtn = btns->addButton(T("loot_dialog_cancel"),
-                                   QDialogButtonBox::RejectRole);
-    v->addWidget(btns);
-
-    auto *proc = new QProcess(&dlg);
-    proc->setProcessChannelMode(QProcess::MergedChannels);
-    // Strip our AppImage's Qt/library env so LOOT (also Qt) loads its own
-    // plugins instead of ours. See subprocess::childEnvironment().
-    subprocess::applyEnv(*proc);
-
-    // Track outcome on the dialog instance so the code after exec() knows
-    // whether to splice the new load order back.  Default = "we didn't
-    // successfully finish", which matches every failure/cancel path.
-    bool finishedOk = false;
-
-    connect(proc, &QProcess::readyReadStandardOutput, log, [proc, log]() {
-        log->moveCursor(QTextCursor::End);
-        log->insertPlainText(QString::fromUtf8(proc->readAllStandardOutput()));
-        log->moveCursor(QTextCursor::End);
-    });
-
-    connect(proc, &QProcess::errorOccurred, &dlg,
-            [statusLbl, actBtn](QProcess::ProcessError) {
-        statusLbl->setText(T("loot_dialog_crashed"));
-        actBtn->setText(T("loot_dialog_close"));
-    });
-
-    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-            &dlg, [&, statusLbl, actBtn](int code, QProcess::ExitStatus st) {
-        if (st == QProcess::NormalExit && code == 0) {
-            finishedOk = true;
-            statusLbl->setText(T("loot_dialog_done_ok"));
-        } else {
-            statusLbl->setText(T("loot_dialog_done_nonzero").arg(code));
-        }
-        actBtn->setText(T("loot_dialog_close"));
-    });
-
-    // While running this button cancels (kills proc, rejects dialog).
-    // After finish (whether OK or not) we repurpose it as "Close"; the
-    // button still maps to reject so the dialog just closes.
-    connect(actBtn, &QPushButton::clicked, &dlg, [&]() {
-        if (proc->state() != QProcess::NotRunning) {
-            proc->kill();
-            proc->waitForFinished(2000);
-            statusLbl->setText(T("loot_dialog_cancelled"));
-        }
-        dlg.reject();
-    });
-
-    proc->start(prog, args);
-    if (!proc->waitForStarted(5000)) {
+    ProcessLogDialog::Labels labels;
+    labels.title       = T("loot_dialog_title");
+    labels.header      = T("loot_dialog_header");
+    labels.command     = T("loot_dialog_command");
+    labels.running     = T("loot_dialog_running");
+    labels.cancel      = T("loot_dialog_cancel");
+    labels.close       = T("loot_dialog_close");
+    labels.cancelled   = T("loot_dialog_cancelled");
+    labels.crashed     = T("loot_dialog_crashed");
+    labels.doneOk      = T("loot_dialog_done_ok");
+    labels.doneNonzero = T("loot_dialog_done_nonzero");
+    ProcessLogDialog dlg(this, labels, prog, args, {}, QString(), QString());
+    const ProcessLogDialog::Outcome out = dlg.run();
+    if (!out.started) {
         statusBar()->showMessage(T("loot_launch_failed"), 6000);
         return;
     }
-
-    dlg.exec();
-
-    if (!finishedOk) return;
+    // Only a clean exit splices the new order back; a cancel or a crash
+    // leaves loadOrderRef() as it was.
+    if (out.cancelled || out.crashed || out.exitCode != 0) return;
 
     // Pull the new order back from openmw.cfg and splice it into loadOrderRef(),
     // preserving the relative positions of plugins whose mods are disabled

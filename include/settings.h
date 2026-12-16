@@ -65,6 +65,16 @@ struct Settings {
     static void    setMovedFromDataDir(const QString &gameId, const QString &dir);
     static QString pluginsTxtPath(const QString &gameId);
     static void    setPluginsTxtPath(const QString &gameId, const QString &path);
+    // Where a Windows tool lives for this game, by tool_presets key:
+    // "dyndolod" is the folder holding TexGenx64.exe and DynDOLODx64.exe,
+    // "xedit" the xEdit folder, "xlodgen" xLODGen's. Empty until the user
+    // picked (or downloaded) one; no folder is ever assumed. The user's own
+    // tools for the Run-tool dialog are "label\texe\targs" lines.
+    static QString     toolDir(const QString &gameId, const QString &toolKey);
+    static void        setToolDir(const QString &gameId, const QString &toolKey,
+                                  const QString &dir);
+    static QStringList customTools(const QString &gameId);
+    static void        setCustomTools(const QString &gameId, const QStringList &entries);
     // Bethesda.net Creations the game downloaded: whether a download with no
     // row becomes a row on its own (default yes; no UI, the key is the switch),
     // and the ids of waiting rows the user removed, which stay out until the

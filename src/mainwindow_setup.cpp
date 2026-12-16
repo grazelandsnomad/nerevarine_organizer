@@ -7,6 +7,8 @@
 #include "creations.h"
 #include "deploy_flow.h"
 #include "library_flow.h"
+#include "lod_flow.h"
+#include "tool_presets.h"
 #include "import_flow.h"
 #include "mainwindow_internal.h"
 #include "modlist_model.h"
@@ -175,6 +177,15 @@ void MainWindow::onWebLinksDropped(const QStringList &urls)
         if (creations::parseCreationUrl(u)) addCreationRow(u);
 }
 
+// The Tools menu shows for a game with a Data/ folder that at least one of
+// the Proton tools knows (tool_presets::gameSwitch): the Skyrims, Enderal,
+// the Fallouts, Oblivion, Starfield. Not OpenMW, not the non-Bethesda games.
+static bool toolsMenuVisibleFor(const QString &gameId)
+{
+    const GameAdapter *a = GameAdapterRegistry::find(gameId);
+    return a && !a->dataSubdir().isEmpty() && !tool_presets::gameSwitch(gameId).isEmpty();
+}
+
 void MainWindow::setupMenuBar()
 {
     auto *fileMenu = menuBar()->addMenu(T("menu_file"));
@@ -262,6 +273,19 @@ void MainWindow::setupMenuBar()
     modsMenu->addAction(T("menu_log_triage"),      this, &MainWindow::onTriageOpenMWLog);
     modsMenu->addAction(T("menu_diag_bundle"),     this, &MainWindow::onCreateDiagnosticBundle);
     modsMenu->addAction(T("menu_edit_load_order"), this, &MainWindow::onEditLoadOrder);
+
+    // Tools: the Windows tools a Bethesda list is finished with (TexGen,
+    // DynDOLOD, xLODGen, xEdit), run in the game's own Proton prefix
+    // (lod_flow.h). The whole menu goes for games none of them know;
+    // updateGameButton() keeps it in step with the profile.
+    m_toolsMenu = menuBar()->addMenu(T(Tk::menu_tools));
+    m_toolsMenu->addAction(T(Tk::tools_run_in_proton), m_lodFlow,
+                           &LodFlow::onRunToolInProton);
+    m_toolsMenu->addAction(T(Tk::tools_tool_locations), m_lodFlow,
+                           &LodFlow::onToolLocations);
+    m_toolsMenu->menuAction()->setVisible(toolsMenuVisibleFor(currentProfile().id));
+    qCInfo(logging::lcTools) << "tools: menu for" << currentProfile().id
+                             << (toolsMenuVisibleFor(currentProfile().id) ? "shown" : "hidden");
 
     // View: what is shown, as opposed to how things work (Settings). Built
     // before the toolbar exists like the rest of this: the handlers run on
@@ -1926,6 +1950,7 @@ void MainWindow::updateGameButton()
     // (those with a Data subdir).  Experimental; hidden for OpenMW/Morrowind.
     if (m_actDeployBethesda)
         m_actDeployBethesda->setVisible(adapter && !adapter->dataSubdir().isEmpty());
+    if (m_toolsMenu) m_toolsMenu->menuAction()->setVisible(toolsMenuVisibleFor(curId));
     if (m_actUndeployBethesda)
         m_actUndeployBethesda->setVisible(adapter && !adapter->dataSubdir().isEmpty());
     if (m_actInspectDeployment)

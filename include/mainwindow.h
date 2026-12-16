@@ -70,6 +70,7 @@ class BulkInstallQueue;
 class ImportFlow;
 class DeployFlow;
 class LibraryFlow;
+class LodFlow;
 
 class MainWindow : public QMainWindow, public WindowShell {
     Q_OBJECT
@@ -100,6 +101,9 @@ public:
     void scheduleSizeScan() override;
     void repaintList() override;
     void installFolderAsMod(const QString &dirPath) override;
+    void                   setRowChecked(const QUuid &row, bool on) override;
+    void                   moveRowToEnd(const QUuid &row) override;
+    void          moveRowBelow(const QUuid &row, const QString &targetPath) override;
     bool downloadsIdle() const override;
     QWidget *dialogParent() override { return this; }
     void showStatus(const QString &msg, int ms) override;
@@ -995,6 +999,7 @@ private:
     ImportFlow                       *m_importFlow   = nullptr;
     DeployFlow                       *m_deployFlow   = nullptr;
     LibraryFlow                      *m_libraryFlow  = nullptr;
+    LodFlow                          *m_lodFlow      = nullptr;
 
     ModListView                      *m_modList      = nullptr;
     ModListDelegate                  *m_delegate     = nullptr;
@@ -1171,6 +1176,7 @@ private:
     QAction               *m_actUndeployBethesda      = nullptr;  // "Remove deployed mods" - Bethesda titles only (Mods menu)
     QAction               *m_actInspectDeployment     = nullptr;  // "Inspect deployment" diagnostics - Bethesda titles only
     QAction               *m_actAddFromBethesdaNet    = nullptr;  // "Add from Bethesda.net" - games the Creations site serves
+    QMenu *m_toolsMenu = nullptr; // Tools - games the Proton tools know (lod_flow.h)
 
     // User-customizable toolbar actions - registry/visibility/customize-dialog
     // logic in ToolbarCustomization.

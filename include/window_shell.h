@@ -14,6 +14,7 @@
 // needs stays in that flow.
 
 #include "modentry.h"
+#include "modlist_model.h"
 #include "modrow.h"
 
 #include <QList>
@@ -87,6 +88,31 @@ public:
     virtual void updateSectionCounts() = 0;
     virtual void scheduleConflictScan() = 0;
     virtual void repaintList() = 0;
+
+    // --- Rows moved or ticked by a flow ----------------------------------
+    // What a tool's output folder needs once it is a row (lod_flow.h): ticked,
+    // and at the bottom of the list, or right below the row it must override.
+    // The defaults work on the model alone and are what a test's shell gets;
+    // the window overrides them to go through its undo, view-sort and save
+    // paths, exactly as a drag or a click on the checkbox would.
+    virtual void setRowChecked(const QUuid &row, bool on)
+    {
+        if (ModRow r = rowById(row)) r->setCheckState(on ? Qt::Checked : Qt::Unchecked);
+    }
+    virtual void moveRowToEnd(const QUuid &row)
+    {
+        const int r = model().findByRowId(row);
+        if (r >= 0) model().move(r, model().count() - 1);
+    }
+    virtual void moveRowBelow(const QUuid &row, const QString &targetPath)
+    {
+        const int r = model().findByRowId(row);
+        const int t = model().findByModPath(targetPath);
+        if (r < 0 || t < 0 || r == t) return;
+        // move() lands the row AT its destination in the post-move numbering:
+        // from above, the target shifts up one, so `t` is right below it.
+        model().move(r, r < t ? t : t + 1);
+    }
 
     // --- The install side ------------------------------------------------
     // A folder on disk becomes a row (addModFromPath without a placeholder).

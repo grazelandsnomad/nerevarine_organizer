@@ -719,7 +719,7 @@ constexpr int kMaxAdoptedPerPass = 20;
 
 void LibraryFlow::adoptNewFolders()
 {
-    if (!m_shell.hasProfile() || m_adoptScanning) return;
+    if (!m_shell.hasProfile() || m_adoptScanning || m_adoptionPaused) return;
     const QString gameId = m_shell.currentGameId();
     if (!Settings::autoAdoptFolders(gameId)) return;
     if (!libraryIsSettled(m_shell)) return;

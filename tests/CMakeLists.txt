@@ -67,6 +67,8 @@ endfunction()
 #   test_proton_tools           Z:\ paths, the Proton prefix and runner for a tool,
 #                               the TexGen/DynDOLOD/xEdit presets and their verdicts
 #   test_plugin_deleted         deleted references in a plugin's record headers
+#   test_lod_flow               a tool's output folder as a row, a tool run through
+#                               a stand-in proton, what follows each verdict
 set(UNIT_TESTS
     test_openmw_config
     test_fomod
@@ -110,6 +112,7 @@ set(UNIT_TESTS
     test_nvrs
     test_proton_tools
     test_plugin_deleted
+    test_lod_flow
 )
 foreach(t IN LISTS UNIT_TESTS)
     nrv_test(${t})

@@ -26,6 +26,8 @@ Q_DECLARE_LOGGING_CATEGORY(lcModList)    // modlist load/save/import/export
 Q_DECLARE_LOGGING_CATEGORY(lcLaunch)     // OpenMW / Steam / GOG launch flow
 Q_DECLARE_LOGGING_CATEGORY(lcFomod)      // FOMOD wizard + path resolution
 Q_DECLARE_LOGGING_CATEGORY(lcUi)         // UI plumbing (zoom, filter, banner, columns)
+Q_DECLARE_LOGGING_CATEGORY(
+    lcTools) // Windows tools run in the game's prefix (TexGen, DynDOLOD, xEdit)
 
 // Path of the active log file. Empty until initialize() runs.
 QString currentLogPath();

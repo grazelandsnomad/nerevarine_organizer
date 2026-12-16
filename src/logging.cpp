@@ -39,6 +39,7 @@ Q_LOGGING_CATEGORY(lcModList,    "nerev.modlist")
 Q_LOGGING_CATEGORY(lcLaunch,     "nerev.launch")
 Q_LOGGING_CATEGORY(lcFomod,      "nerev.fomod")
 Q_LOGGING_CATEGORY(lcUi,         "nerev.ui")
+Q_LOGGING_CATEGORY(lcTools, "nerev.tools")
 
 namespace {
 

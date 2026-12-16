@@ -259,6 +259,38 @@ void Settings::setPluginsTxtPath(const QString &gameId, const QString &path)
     QSettings().setValue(gameKey(gameId, "plugins_txt_path"), path);
 }
 
+QString Settings::toolDir(const QString &gameId, const QString &toolKey)
+{
+    return QSettings()
+        .value(gameKey(gameId, "tools") + QLatin1Char('/') + toolKey +
+               QStringLiteral("_dir"))
+        .toString();
+}
+
+void Settings::setToolDir(const QString &gameId, const QString &toolKey,
+                          const QString &dir)
+{
+    const QString key =
+        gameKey(gameId, "tools") + QLatin1Char('/') + toolKey + QStringLiteral("_dir");
+    if (dir.isEmpty())
+        QSettings().remove(key);
+    else
+        QSettings().setValue(key, dir);
+}
+
+QStringList Settings::customTools(const QString &gameId)
+{
+    return QSettings().value(gameKey(gameId, "tools/custom")).toStringList();
+}
+
+void Settings::setCustomTools(const QString &gameId, const QStringList &entries)
+{
+    if (entries.isEmpty())
+        QSettings().remove(gameKey(gameId, "tools/custom"));
+    else
+        QSettings().setValue(gameKey(gameId, "tools/custom"), entries);
+}
+
 // -- Modlist profiles ---
 
 bool Settings::autoAdoptFolders(const QString &gameId)

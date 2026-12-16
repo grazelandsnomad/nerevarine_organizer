@@ -2,6 +2,7 @@
 #include "creations.h"
 #include "deploy_flow.h"
 #include "library_flow.h"
+#include "lod_flow.h"
 #include "import_flow.h"
 #include "mainwindow_internal.h"
 #include "async_guarded.h"
@@ -226,6 +227,31 @@ void MainWindow::repaintList()
 void MainWindow::installFolderAsMod(const QString &dirPath)
 {
     addModFromPath(dirPath, nullptr, /*adoptInPlace=*/true);
+}
+
+void MainWindow::setRowChecked(const QUuid &row, bool on)
+{
+    const int r = m_model.findByRowId(row);
+    if (r >= 0) applyCheckState({r}, on);
+}
+
+void MainWindow::moveRowToEnd(const QUuid &row)
+{
+    const int fromRow = m_model.findByRowId(row);
+    if (fromRow < 0 || fromRow == m_model.count() - 1) return;
+    // The same path as a drag to the bottom (see moveModAdjacentTo): undo,
+    // the displayed order committed, then the move, the save, the counts.
+    m_undoStack->pushUndo();
+    dropViewSortKeepingOrder();
+    m_modList->moveRowsTo({fromRow}, m_modList->count());
+    saveModList();
+    updateSectionCounts();
+    scheduleConflictScan();
+}
+
+void MainWindow::moveRowBelow(const QUuid &row, const QString &targetPath)
+{
+    moveModAdjacentTo(ModRow(&m_model, row), targetPath, /*after=*/true);
 }
 
 // A folder dropped on the window or the list. Registered where it lies, the
@@ -507,6 +533,20 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_deployFlow, &DeployFlow::gameFolderChanged, this,
             &MainWindow::updateScriptHookAction);
     m_libraryFlow  = new LibraryFlow(*this, this);
+    // The Windows tools (TexGen, DynDOLOD, xEdit) run in the game's prefix.
+    // While one runs, folder adoption waits: the flow registers the tool's
+    // output folder itself, as a ticked row at the bottom, and a pass landing
+    // first would have made it an unticked row in the middle.
+    m_lodFlow      = new LodFlow(*this, *m_deployFlow, this);
+    connect(m_lodFlow, &LodFlow::toolStarted, this, [this](const QString &label) {
+        m_libraryFlow->setAdoptionPaused(true);
+        statusBar()->showMessage(T(Tk::tools_started_status).arg(label), 0);
+    });
+    connect(m_lodFlow, &LodFlow::toolFinished, this, [this] {
+        m_libraryFlow->setAdoptionPaused(false);
+        statusBar()->clearMessage();
+        m_libraryFlow->adoptNewFolders();
+    });
     setupMenuBar();
     setupToolbar();
     setupCentralWidget();
