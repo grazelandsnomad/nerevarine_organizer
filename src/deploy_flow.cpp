@@ -3012,8 +3012,22 @@ static QHash<QString, QString> manifestOwners(const QString &manifestPath)
     QFile                   mf(manifestPath);
     if (!mf.open(QIODevice::ReadOnly)) return owners;
     const auto man = bethesda_deploy::manifestFromJson(QString::fromUtf8(mf.readAll()));
-    for (const auto &df : man.files) owners.insert(df.rel.toLower(), df.sourceMod);
+    for (const auto &df : man.files) {
+        // '/'-separated like every other Data-relative path in the app, so a
+        // manifest written from a Windows spelling still answers (gameData()
+        // normalises the same way).
+        QString rel = df.rel.toLower();
+        rel.replace(QLatin1Char('\\'), QLatin1Char('/'));
+        owners.insert(rel, df.sourceMod);
+    }
     return owners;
+}
+
+QHash<QString, QString> DeployFlow::deployedOwners() const
+{
+    QString manifestPath, backupDir;
+    bethesdaStatePaths(m_shell.modlistPath(), manifestPath, backupDir);
+    return manifestOwners(manifestPath);
 }
 
 // The paths for skse_check::gather, which does the reading. Only the "where"

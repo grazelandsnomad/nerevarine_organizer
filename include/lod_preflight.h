@@ -137,6 +137,23 @@ Scan scanMasters(const QString &dataDir, const QStringList &names,
 // The Creation Club plugins the game's .ccc names that are present in Data/.
 QStringList creationClubMasters(const QString &gameRoot, const QString &dataDir);
 
+// What an earlier TexGen/DynDOLOD generation leaves in `dataDir`, as
+// Data-relative '/'-separated paths in the spelling found on disk.
+//
+// TexGen stops on its own earlier output ("Found stitched object LOD textures
+// from earlier TexGen generation installed in game folder", 2026-12-18), and
+// DynDOLOD will not regenerate over its own plugins, so the wizard has to know
+// what is still there after it has taken its output rows back out. Only marks
+// that a generation writes: `TexGen_<tag>.ini` and `version.ini` in the LOD
+// texture folder, the stitched `DynDOLOD_<worldspace>.dds` atlases, and the
+// three output plugins. Not the tree billboards (`textures/terrain/lodgen`,
+// `textures/DynDOLOD/lod/trees`) - mods ship those and no tool stops on them.
+//
+// Mods ship stitched atlases too (Beyond Skyrim: Bruma ships one for its
+// worldspace), so a hit is not by itself a leftover: the caller tells the two
+// apart by asking the deploy manifest who owns the path.
+QStringList generatedLodFiles(const QString &dataDir, const QString &gameTag);
+
 // Pure. Findings in the order the report shows them: tool, the two DynDOLOD
 // mods, tree overhauls, deleted references, deploy state, the game.
 Findings evaluate(const Facts &facts);

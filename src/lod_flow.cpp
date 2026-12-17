@@ -158,6 +158,24 @@ LodFlow::LodFlow(WindowShell &shell, DeployFlow &deploy, QObject *parent)
                    ? YesNo::Yes
                    : YesNo::No;
     };
+    m_askStray = [this](const QStringList &rels) {
+        QWidget *w = m_shell.dialogParent();
+        if (!w) return YesNo::No;
+        // The paths are the question: nothing leaves the game folder without
+        // the user having read which files. No is the default button - this
+        // one deletes, and Data/ is shared with the game.
+        constexpr int kShow = 20;
+        QStringList   shown = rels.mid(0, kShow);
+        if (rels.size() > kShow)
+            shown << T(Tk::lod_stray_more).arg(rels.size() - kShow);
+        QMessageBox box(w);
+        box.setIcon(QMessageBox::Question);
+        box.setWindowTitle(T(Tk::lod_stray_title));
+        box.setText(T(Tk::lod_stray_body).arg(shown.join(QLatin1Char('\n'))));
+        box.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+        box.setDefaultButton(QMessageBox::No);
+        return box.exec() == QMessageBox::Yes ? YesNo::Yes : YesNo::No;
+    };
     m_askXEditSource = [this] {
         QWidget *w = m_shell.dialogParent();
         if (!w) return XEditSource::Cancel;
@@ -600,6 +618,9 @@ QString LodFlow::renderFindings(const lod_preflight::Findings &findings,
 
 void LodFlow::onGenerateLods()
 {
+    // A wizard is a chain of modal runs and asynchronous deploys; a second one
+    // started over it would take the Wizard out from under the first.
+    if (m_wizard) return;
     const std::optional<Context> ctx = context(/*tell=*/true);
     if (!ctx) return;
     runPreflight(*ctx);
@@ -771,6 +792,118 @@ void LodFlow::onPreflightPassed(const Context &ctx)
     m_wizard->ctx     = ctx;
     m_wizard->toolDir = Settings::toolDir(ctx.gameId, QStringLiteral("dyndolod"));
     m_shell.showStatus(T(Tk::lod_preflight_passed), 5000);
+    clearPreviousOutputs();
+}
+
+void LodFlow::clearPreviousOutputs()
+{
+    if (!m_wizard) return;
+    bool cleared = false;
+    for (const tool_presets::Kind kind :
+         {tool_presets::Kind::TexGen, tool_presets::Kind::DynDOLOD}) {
+        const tool_presets::Preset *preset = tool_presets::find(kind);
+        if (!preset) continue;
+        const QString dir = tool_presets::outputDir(*preset, m_wizard->ctx.paths);
+        if (dir.isEmpty() || !QDir(dir).exists() || QDir(dir).isEmpty()) continue;
+        if (m_askClear(QFileInfo(dir).fileName()) != YesNo::Yes) {
+            // Kept on purpose. The tool will see it and stop; say so in the
+            // report rather than let the run look like it failed for nothing.
+            m_wizard->notes << T(Tk::lod_output_kept).arg(QFileInfo(dir).fileName());
+            continue;
+        }
+        // The contents, not the folder: a row whose folder is gone reads as
+        // uninstalled, and this one stands empty for the hour DynDOLOD takes.
+        QDir d(dir);
+        for (const QFileInfo &e :
+             d.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden |
+                             QDir::System)) {
+            if (e.isDir() && !e.isSymLink()) QDir(e.absoluteFilePath()).removeRecursively();
+            else QFile::remove(e.absoluteFilePath());
+        }
+        qCInfo(logging::lcTools) << "lod: emptied" << dir;
+        cleared = true;
+    }
+    if (!cleared) {
+        // Nothing was in the library to take out of the game folder: the deploy
+        // would have nothing to remove, and it costs minutes on a large list.
+        afterOutputsCleared(QString(), true);
+        return;
+    }
+    // From here the LODs are on their way out of the game folder, so the record
+    // that called them this list's stops being true now, not at the end: a run
+    // stopped in between must not leave the button grey over LODs that are not
+    // in the game any more.
+    QFile::remove(lodStatePath(m_shell.modlistPath()));
+    m_wizard->clearedOutputs = true;
+    // The emptied folders are still deployed. This deploy is what takes them
+    // out of Data/ (the manifest diff removes what is gone), and it reconciles
+    // the load order, so DynDOLOD's own plugins leave the game's plugin list.
+    m_shell.reconcileLoadOrder();
+    m_deploy.deployNow(/*quiet=*/true, [this](const DeployFlow::DeployReport &r) {
+        afterOutputsCleared(r.summary, r.ok);
+    });
+}
+
+void LodFlow::afterOutputsCleared(const QString &summary, bool ok)
+{
+    if (!m_wizard) return;
+    if (!ok) {
+        abortWizard(T(Tk::lod_wizard_title), T(Tk::lod_deploy_failed).arg(summary));
+        return;
+    }
+    // What an earlier generation still leaves in the game folder, and whose it
+    // is. Asked only now the deploy has had its say: while the old output was
+    // deployed it won every one of these paths, and the mods that ship their
+    // own object LOD textures were invisible underneath it.
+    const QStringList found = lod_preflight::generatedLodFiles(
+        m_wizard->ctx.dataDir, tool_presets::gameTag(m_wizard->ctx.gameId));
+    if (!found.isEmpty()) {
+        const QHash<QString, QString> owners = m_deploy.deployedOwners();
+        QStringList                   mods, stray;
+        for (const QString &rel : found) {
+            const QString owner = owners.value(rel.toLower());
+            if (owner.isEmpty()) stray << rel;
+            else if (!mods.contains(owner)) mods << owner;
+        }
+        if (!mods.isEmpty()) {
+            // A mod in the list ships them (Beyond Skyrim: Bruma ships one for
+            // its worldspace). They stay; TexGen asks about them, and the
+            // answer is Ignore - said in the run window, where it is needed.
+            m_wizard->modTexturesNote =
+                T(Tk::lod_mod_lod_textures).arg(mods.mid(0, 4).join(QStringLiteral(", ")));
+            m_wizard->notes << m_wizard->modTexturesNote;
+            qCInfo(logging::lcTools).noquote()
+                << "lod: object LOD textures of the list's own:"
+                << mods.join(QStringLiteral(", "));
+        }
+        if (!stray.isEmpty()) {
+            qCInfo(logging::lcTools)
+                << "lod:" << stray.size() << "file(s) of an earlier generation no row owns";
+            if (m_askStray(stray) == YesNo::Yes) {
+                const QString root = QDir::cleanPath(m_wizard->ctx.dataDir);
+                QStringList   dirs;
+                int           gone = 0;
+                for (const QString &rel : stray) {
+                    const QString path = caseless::resolve(m_wizard->ctx.dataDir, rel);
+                    if (path.isEmpty()) continue;
+                    if (QFile::remove(path)) {
+                        ++gone;
+                        dirs << QFileInfo(path).path();
+                    }
+                }
+                // The folders they leave empty, never the game's Data/ itself.
+                dirs.removeDuplicates();
+                for (const QString &d : dirs) {
+                    QString up = QDir::cleanPath(d);
+                    while (up.startsWith(root + QLatin1Char('/')) && QDir().rmdir(up))
+                        up = QFileInfo(up).path();
+                }
+                qCInfo(logging::lcTools) << "lod: removed" << gone << "stray file(s)";
+            } else {
+                m_wizard->notes << T(Tk::lod_stray_kept).arg(stray.size());
+            }
+        }
+    }
     runTexGen();
 }
 
@@ -791,22 +924,22 @@ bool LodFlow::wizardStep(const tool_presets::Preset &preset, const QString &labe
                         .arg(w.toolDir));
         return false;
     }
-    // An earlier run's folder: the tools want it empty. It may be a deployed
-    // row; the deploy after this run diffs against the manifest and removes
-    // what is gone.
-    if (QDir(outputDir).exists() && !QDir(outputDir).isEmpty() &&
-        m_askClear(QFileInfo(outputDir).fileName()) == YesNo::Yes) {
-        QDir(outputDir).removeRecursively();
-        qCInfo(logging::lcTools) << "lod: emptied" << outputDir;
-    }
-
+    // The output folders were emptied and deployed away before the first tool
+    // started (clearPreviousOutputs): by here there is nothing of an earlier
+    // generation left to clear, and TexGen's fresh output must not be touched.
     Run run;
-    run.preset                  = &preset;
-    run.label                   = label;
-    run.exePath                 = exe;
-    run.args                    = tool_presets::arguments(preset, w.ctx.gameId, paths);
-    run.outputDir               = outputDir;
-    run.logPath                 = tool_presets::logPath(preset, paths, w.ctx.gameId);
+    run.preset    = &preset;
+    run.label     = label;
+    run.exePath   = exe;
+    run.args      = tool_presets::arguments(preset, w.ctx.gameId, paths);
+    run.outputDir = outputDir;
+    run.logPath   = tool_presets::logPath(preset, paths, w.ctx.gameId);
+    // Object LOD textures a mod ships are in Data/ whatever the wizard does;
+    // both tools ask about them, so the window says what to answer. labelsFor
+    // replaces the generic header outright, so it is composed again here.
+    if (!w.modTexturesNote.isEmpty())
+        run.header = T(Tk::tools_dialog_header).arg(label) + QStringLiteral("\n\n") +
+                     w.modTexturesNote;
     const tool_runner::Result r = runTool(w.ctx, run);
 
     using V = tool_presets::Verdict;
@@ -819,10 +952,19 @@ bool LodFlow::wizardStep(const tool_presets::Preset &preset, const QString &labe
     if (v == V::Uncertain)
         v = m_askUncertain(label) == YesNo::Yes ? V::Success : V::Failed;
     if (v != V::Success) {
-        abortWizard(
-            T(Tk::tools_failed_title).arg(label),
+        QString body =
             T(Tk::tools_failed_body)
-                .arg(r.judgement.reason, r.judgement.evidence.join(QLatin1Char('\n'))));
+                .arg(r.judgement.reason, r.judgement.evidence.join(QLatin1Char('\n')));
+        // The one message the wizard has already done everything about: what
+        // is left in the game folder belongs to the list, so the answer in the
+        // tool is Ignore, not Exit.
+        for (const QString &line : r.judgement.evidence)
+            if (line.contains(QStringLiteral("installed in game folder"),
+                              Qt::CaseInsensitive)) {
+                body += QStringLiteral("\n\n") + T(Tk::lod_tool_old_output_hint);
+                break;
+            }
+        abortWizard(T(Tk::tools_failed_title).arg(label), body);
         return false;
     }
     registered = registerOutput(outputDir);
@@ -947,7 +1089,12 @@ void LodFlow::finishWizard(bool ok)
 
 void LodFlow::abortWizard(const QString &title, const QString &body)
 {
-    m_shell.reportResult(title, body, /*warning=*/true);
+    QString full = body;
+    // Whatever stopped the run, the user has to know the game folder is
+    // without the LODs it had: they were taken out for this run.
+    if (m_wizard && m_wizard->clearedOutputs)
+        full += QStringLiteral("\n\n") + T(Tk::lod_abort_no_lods);
+    m_shell.reportResult(title, full, /*warning=*/true);
     finishWizard(false);
 }
 

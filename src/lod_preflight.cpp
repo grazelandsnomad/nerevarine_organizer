@@ -123,6 +123,43 @@ QStringList creationClubMasters(const QString &gameRoot, const QString &dataDir)
     return out;
 }
 
+QStringList generatedLodFiles(const QString &dataDir, const QString &gameTag)
+{
+    if (dataDir.isEmpty()) return {};
+    QStringList out;
+    // The LOD texture folder: TexGen's two marker files and the stitched
+    // atlases. The underscore in the wildcard is what keeps DynDOLOD
+    // Resources' own dyndolodtreelod.dds and holycow.dds out of it.
+    const QString lodDir = QStringLiteral("textures/DynDOLOD/lod");
+    const QString onDisk = caseless::resolve(dataDir, lodDir);
+    if (!onDisk.isEmpty()) {
+        // The folder as this disk spells it, so the paths read back the way
+        // they can be removed and looked up.
+        const QString spelled = QDir(dataDir).relativeFilePath(onDisk);
+        QStringList   wildcards{QStringLiteral("DynDOLOD_*.dds"),
+                              QStringLiteral("version.ini")};
+        if (!gameTag.isEmpty())
+            wildcards << QStringLiteral("TexGen_") + gameTag + QStringLiteral(".ini");
+        for (const QString &w : wildcards)
+            for (const QString &name : caseless::files(dataDir, lodDir, w))
+                out << spelled + QLatin1Char('/') + name;
+    }
+    // TexGen writes its settings file into the root of its output too, so a
+    // deployed generation leaves one at the root of Data/.
+    if (!gameTag.isEmpty())
+        for (const QString &name :
+             caseless::files(dataDir, QString(),
+                             QStringLiteral("TexGen_") + gameTag + QStringLiteral(".ini")))
+            out << name;
+    // DynDOLOD's own plugins, which it refuses to generate over.
+    for (const char *p : {"DynDOLOD.esm", "DynDOLOD.esp", "Occlusion.esp"}) {
+        const QString found = caseless::resolve(dataDir, QLatin1String(p));
+        if (!found.isEmpty()) out << QFileInfo(found).fileName();
+    }
+    out.sort(Qt::CaseInsensitive);
+    return out;
+}
+
 const QList<QPair<QString, QString>> &exclusiveTreePairs()
 {
     static const QList<QPair<QString, QString>> pairs = {

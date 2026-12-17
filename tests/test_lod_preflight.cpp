@@ -388,6 +388,50 @@ void testEvaluate()
     }
 }
 
+// What an earlier TexGen/DynDOLOD run leaves in the game folder, told from
+// what mods ship there - the two live in the same folder, and the tools stop
+// on the first kind.
+void testGeneratedLodFiles()
+{
+    std::cout << "\n[lod_preflight: an earlier generation's files in Data/]\n";
+    QTemporaryDir tmp;
+    const QString data = tmp.path() + QStringLiteral("/Data");
+    // A generation's own marks, in the spellings a Windows tool writes.
+    writeFile(data + QStringLiteral("/Textures/DynDOLOD/LOD/DynDOLOD_Tamriel.dds"));
+    writeFile(data + QStringLiteral("/Textures/DynDOLOD/LOD/TexGen_SSE.ini"));
+    writeFile(data + QStringLiteral("/Textures/DynDOLOD/LOD/version.ini"));
+    writeFile(data + QStringLiteral("/Occlusion.esp"));
+    // What DynDOLOD Resources and the game ship in the same places. One
+    // spelling of "Textures" throughout, as a deployed folder has.
+    writeFile(data + QStringLiteral("/Textures/DynDOLOD/LOD/dyndolodtreelod.dds"));
+    writeFile(data + QStringLiteral("/Textures/DynDOLOD/LOD/holycow.dds"));
+    writeFile(data + QStringLiteral("/Textures/DynDOLOD/LOD/trees/pine_01.dds"));
+    writeFile(data + QStringLiteral("/Textures/terrain/lodgen/tree_0004b016.dds"));
+    writeFile(data + QStringLiteral("/Skyrim.esm"));
+
+    const QStringList found = generatedLodFiles(data, QStringLiteral("SSE"));
+    check("the atlases, TexGen's two marker files and the output plugin, "
+          "whatever the case",
+          found == QStringList{QStringLiteral("Occlusion.esp"),
+                               QStringLiteral("Textures/DynDOLOD/LOD/DynDOLOD_Tamriel.dds"),
+                               QStringLiteral("Textures/DynDOLOD/LOD/TexGen_SSE.ini"),
+                               QStringLiteral("Textures/DynDOLOD/LOD/version.ini")},
+          found.join(','));
+    check("and nothing a mod ships: no billboards, no Resources textures",
+          !found.join(',').contains(QStringLiteral("holycow")) &&
+              !found.join(',').contains(QStringLiteral("treelod")) &&
+              !found.join(',').contains(QStringLiteral("lodgen")) &&
+              !found.join(',').contains(QStringLiteral("trees/")),
+          found.join(','));
+    check("another game's tag leaves its TexGen ini alone",
+          !generatedLodFiles(data, QStringLiteral("TES5"))
+               .contains(QStringLiteral("Textures/DynDOLOD/LOD/TexGen_SSE.ini")));
+    check("a game folder with none of it: nothing",
+          generatedLodFiles(tmp.path() + QStringLiteral("/nowhere"),
+                            QStringLiteral("SSE"))
+              .isEmpty());
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -396,6 +440,7 @@ int main(int argc, char **argv)
     testGather();
     testScan();
     testEvaluate();
+    testGeneratedLodFiles();
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;
 }

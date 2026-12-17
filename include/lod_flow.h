@@ -15,6 +15,14 @@
 // hand on 2026-12-16 for TexGen_Output and DynDOLOD_Output, and what every
 // LOD guide tells people to do in their mod manager.
 //
+// What the wizard does before any of that: empties the two output folders and
+// deploys, so the game folder holds no earlier generation when the tools read
+// it. The tools refuse otherwise - TexGen stops on "Found stitched object LOD
+// textures from earlier TexGen generation installed in game folder" and
+// DynDOLOD will not generate over its own plugins - and emptying the folder
+// alone is not enough, because the files are in Data/ until a deploy diffs
+// them away (2026-12-18: that deploy used to run after the tool, not before).
+//
 // Why the run is modal and adoption is paused while it lasts: the tools read
 // Data/ for up to an hour, so a deploy under them would have them generate
 // from a mixture of two lists; and the output folder appears in the library
@@ -183,11 +191,18 @@ public:
         m_askDeploy = std::move(f);
     }
     // "The output folder from an earlier run is there; empty it first?" Yes
-    // without a window: the tools want a clean folder, and a later deploy
-    // diffs against the manifest anyway.
+    // without a window: the tools stop on their own earlier output, so a run
+    // that keeps it is a run that does not happen.
     void setClearOutputQuestion(std::function<YesNo(const QString &folder)> f)
     {
         m_askClear = std::move(f);
+    }
+    // "An earlier generation's files are in the game folder and no row owns
+    // them; delete them?" No without a window: Data/ is shared with the game
+    // and nothing we did not put there is taken out unasked (bethesda_deploy.h).
+    void setStrayOutputQuestion(std::function<YesNo(const QStringList &relPaths)> f)
+    {
+        m_askStray = std::move(f);
     }
     // Where xEdit comes from when no folder is set: the pinned 4.0.4 download,
     // a folder the user picks, or nothing.
@@ -257,9 +272,26 @@ private:
         QString     texGenOut, dyndolodOut, toolDir;
         QStringList notes; // warnings for the final report
         QString     deploySummary;
+        // Object LOD textures a mod in the list ships, found in Data/ after the
+        // earlier generation was taken out: the line that tells the user to
+        // answer "Ignore" when TexGen asks about them.
+        QString modTexturesNote;
+        // An earlier generation was taken out of the game folder for this run,
+        // so until it finishes the game has no distant LOD. Every report after
+        // that point says so.
+        bool clearedOutputs = false;
     };
     std::unique_ptr<Wizard> m_wizard;
-    void                    runTexGen();
+    // Before the first tool: both output folders emptied and the deploy run, so
+    // the game folder holds no earlier generation while the tools read it. The
+    // deploy's manifest diff is what takes the old files out of Data/, and it
+    // has to happen BEFORE the run - a deploy afterwards is too late, which is
+    // what stopped TexGen on 2026-12-18.
+    void clearPreviousOutputs();
+    // That deploy's epilogue: what an earlier generation still leaves in Data/,
+    // told apart by who owns it, then the first tool.
+    void afterOutputsCleared(const QString &summary, bool ok);
+    void runTexGen();
     void                    afterTexGenDeployed(const QString &summary, bool ok);
     void                    runDynDOLOD();
     void                    afterDynDOLODDeployed(const QString &summary, bool ok);
@@ -278,6 +310,7 @@ private:
     std::function<YesNo(const QString &)>   m_askUncertain;
     std::function<YesNo(const QString &)>   m_askDeploy;
     std::function<YesNo(const QString &)>   m_askClear;
+    std::function<YesNo(const QStringList &)> m_askStray;
     std::function<XEditSource()>            m_askXEditSource;
     std::function<QString(const QString &)> m_pickXEditFolder;
     Downloader                              m_download;

@@ -13,6 +13,7 @@
 #include <QDialog>
 #include <QObject>
 #include <QPointer>
+#include <QHash>
 #include <QSet>
 #include <QString>
 
@@ -64,6 +65,17 @@ public:
     // deployed.
     bool everDeployed() const;
     bool deployIsStale() const;
+    // Which mod the last deploy of this list says put each file in the game's
+    // Data/ there: lower-cased, '/'-separated Data-relative path -> the mod's
+    // label, out of this profile's manifest. Empty when the list was never
+    // deployed, which means nothing in the game folder came from here.
+    //
+    // gameData() answers the same question with a set of paths; this one keeps
+    // the owner, which is what the LOD wizard's leftover sweep needs - it has
+    // to tell a file a mod in the list ships (nothing to do but let the tool
+    // ignore it) from one a generation outside this manager left behind, and
+    // then name the mod. Never prompts, nothing cached.
+    QHash<QString, QString> deployedOwners() const;
     // A mod's files changed on disk without the list changing - a reinstall
     // into the same folder, a variant swapped in. The fingerprint cannot see
     // that, so the deploy recorded for `modlistFile` is marked stale by hand.

@@ -729,8 +729,12 @@ void testPreflight()
 // The whole wizard over a scratch game: a stand-in proton that plays TexGen
 // and DynDOLOD, a real DeployFlow deploying into the scratch Data/, and the
 // list and Plugins.txt read back at the end.
+//
+// `staleRel` plays TexGen's own refusal: a Data-relative path that, if it is
+// still in the game folder when TexGen starts, makes it log the message of
+// 2026-12-18 and exit instead of generating. Empty = no check.
 QString fakeProtonForBoth(const QString &dir, const QString &templatePlugin,
-                          const QString &ranFile)
+                          const QString &ranFile, const QString &staleRel = {})
 {
     const QString path = dir + QStringLiteral("/proton");
     writeFile(
@@ -740,11 +744,17 @@ QString fakeProtonForBoth(const QString &dir, const QString &templatePlugin,
             "echo \"$*\" >> '%1'\n"
             "exedir=$(dirname \"$2\")\n"
             "out=\n"
+            "data=\n"
             "for a in \"$@\"; do case \"$a\" in -o:Z:*) out=$(printf '%s' \"$a\" | "
-            "sed 's/^-o:Z://; s#\\\\#/#g') ;; esac; done\n"
+            "sed 's/^-o:Z://; s#\\\\#/#g') ;; -d:Z:*) data=$(printf '%s' \"$a\" | "
+            "sed 's/^-d:Z://; s#\\\\#/#g') ;; esac; done\n"
             "mkdir -p \"$exedir/Logs\"\n"
             "case \"$(basename \"$2\")\" in\n"
             "  TexGenx64.exe)\n"
+            "    if [ -n '%3' ] && [ -e \"$data/%3\" ]; then printf 'TexGen starting "
+            "session\\nError: Found stitched object LOD textures from earlier TexGen "
+            "generation installed in game folder.\\n' >> "
+            "\"$exedir/Logs/TexGen_SSE_log.txt\"; exit 1; fi\n"
             "    mkdir -p \"$out/textures/terrain/lodgen\"\n"
             "    : > \"$out/textures/terrain/lodgen/treepineforest01_0004b016.dds\"\n"
             "    printf 'TexGen starting session\\n[01:59] TexGen completed "
@@ -762,7 +772,7 @@ QString fakeProtonForBoth(const QString &dir, const QString &templatePlugin,
             "\"$exedir/Logs/DynDOLOD_SSE_log.txt\" ;;\n"
             "esac\n"
             "exit 0\n")
-            .arg(ranFile, templatePlugin),
+            .arg(ranFile, templatePlugin, staleRel),
         /*executable=*/true);
     return path;
 }
@@ -938,6 +948,180 @@ void testWizardStopsOnAFailedTool()
     check("Data/ was left alone",
           !QFileInfo::exists(rig.data + QStringLiteral("/textures")));
     QFile::remove(manifest);
+}
+
+// A manifest saying these Data-relative paths were deployed from `mod`, which
+// is what lets the next deploy's diff take them back out of Data/.
+QString markDeployedFiles(const QList<QPair<QString, QString>> &relsAndMods)
+{
+    QStringList files;
+    for (const auto &rm : relsAndMods)
+        files << QStringLiteral(
+                     "{\"rel\":\"%1\",\"mod\":\"%2\",\"method\":\"hardlink\"}")
+                     .arg(rm.first, rm.second);
+    const QString path =
+        resolveUserStatePath(QStringLiteral("deploy_manifest_modlist.json"));
+    writeFile(path, QStringLiteral("{\"format\":\"nerevarine_deploy_manifest\","
+                                   "\"version\":1,\"files\":[%1]}")
+                        .arg(files.join(QLatin1Char(','))));
+    return path;
+}
+
+// What the test rigs leave beside the test binary.
+void clearDeployState()
+{
+    QFile::remove(resolveUserStatePath(QStringLiteral("deploy_manifest_modlist.json")));
+    QFile::remove(
+        resolveUserStatePath(QStringLiteral("deploy_manifest_modlist.fingerprint")));
+    QFile::remove(
+        resolveUserStatePath(QStringLiteral("lod_generated_modlist.fingerprint")));
+    QDir(resolveUserStatePath(QStringLiteral("deploy_backup_modlist")))
+        .removeRecursively();
+}
+
+// The failure of 2026-12-18: the output folder was emptied, but its files were
+// still in Data/ when TexGen started, because the deploy that takes them out
+// ran after the tool. The stand-in TexGen refuses exactly as the real one did,
+// so this fails unless the clearing deploy happens first.
+void testWizardTakesTheOldGenerationOutOfDataFirst()
+{
+    std::cout << "\n[lod_flow: the earlier generation leaves Data/ before TexGen "
+                 "starts]\n";
+    PreRig rig(/*dirtyUpdate=*/false, /*dllNgAbove=*/false);
+    writeBytes(rig.data + QStringLiteral("/Skyrim.esm"), syntheticPlugin(0));
+    const QString templatePlugin = rig.root + QStringLiteral("/template.esp");
+    writeBytes(templatePlugin, syntheticPlugin(0));
+    const QString local =
+        rig.root + QStringLiteral("/steamapps/compatdata/489830/pfx/drive_c/users/"
+                                  "steamuser/AppData/Local/Skyrim Special Edition");
+    writeFile(local + QStringLiteral("/Plugins.txt"), QStringLiteral("# header\r\n"));
+
+    // The earlier run's output: a ticked row, and its files in Data/.
+    const QString texOut = rig.mods + QStringLiteral("/TexGen_Output");
+    const QString stale =
+        QStringLiteral("textures/DynDOLOD/lod/DynDOLOD_Tamriel.dds");
+    writeFile(texOut + QLatin1Char('/') + stale, QStringLiteral("old"));
+    writeFile(rig.data + QLatin1Char('/') + stale, QStringLiteral("old"));
+    // A mod of the user's that ships an object LOD texture of its own: it stays
+    // whatever the wizard does, so the run window has to say so.
+    const QString bruma = rig.mods + QStringLiteral("/Beyond Skyrim Bruma");
+    const QString shipped =
+        QStringLiteral("textures/DynDOLOD/lod/DynDOLOD_BSHeartland.dds");
+    writeFile(bruma + QLatin1Char('/') + shipped, QStringLiteral("mod"));
+    writeFile(rig.data + QLatin1Char('/') + shipped, QStringLiteral("mod"));
+    rig.shell.modelStore.append(modRow(bruma, true));
+    rig.shell.modelStore.append(modRow(texOut, true));
+    const QString manifest = markDeployedFiles(
+        {{stale, QStringLiteral("TexGen_Output")},
+         {shipped, QStringLiteral("Beyond Skyrim Bruma")}});
+
+    const QString ran = rig.root + QStringLiteral("/ran.txt");
+    rig.prefix.runner = fakeProtonForBoth(rig.root, templatePlugin, ran, stale);
+    const proton_tools::Prefix prefix = rig.prefix;
+    rig.flow.setPrefixResolver(
+        [prefix](const QString &, const QString &) { return prefix; });
+    rig.answer = [](int) { return LodFlow::PreflightAnswer::Continue; };
+    QStringList cleared;
+    rig.flow.setClearOutputQuestion([&](const QString &folder) {
+        cleared << folder;
+        return LodFlow::YesNo::Yes;
+    });
+    QList<QStringList> strayAsked;
+    rig.flow.setStrayOutputQuestion([&](const QStringList &rels) {
+        strayAsked << rels;
+        return LodFlow::YesNo::No;
+    });
+    int  wizardEnds = 0;
+    bool wizardOk   = false;
+    QObject::connect(&rig.flow, &LodFlow::wizardFinished, [&](bool ok) {
+        ++wizardEnds;
+        wizardOk = ok;
+    });
+
+    rig.flow.onGenerateLods();
+    check("the wizard ran to its end", waitFor([&] { return wizardEnds == 1; }, 30000),
+          QString::number(wizardEnds));
+    check("TexGen generated instead of stopping on the earlier output", wizardOk,
+          rig.shell.reports.isEmpty() ? QString() : rig.shell.reports.last().second);
+    check("the stale texture was gone from Data/ before TexGen read it",
+          !QFileInfo::exists(rig.data + QLatin1Char('/') + stale));
+    check("the output folder was emptied first", cleared == QStringList{
+                                                     QStringLiteral("TexGen_Output")},
+          cleared.join(','));
+    check("the mod's own LOD texture stayed",
+          QFileInfo::exists(rig.data + QLatin1Char('/') + shipped));
+    check("and nothing was called stray: the list owns it", strayAsked.isEmpty(),
+          strayAsked.isEmpty() ? QString() : strayAsked.first().join(','));
+    check("the report says to answer Ignore if TexGen asks about it",
+          !rig.shell.reports.isEmpty() &&
+              rig.shell.reports.last().second.contains(QStringLiteral("Ignore")),
+          rig.shell.reports.isEmpty() ? QString() : rig.shell.reports.last().second);
+    QFile::remove(manifest);
+    clearDeployState();
+}
+
+// Files of a generation this manager never deployed - a run the user made by
+// hand - cannot be taken out by a manifest diff. They are deleted only on an
+// explicit yes.
+void testWizardAsksAboutStrayLodFiles()
+{
+    std::cout << "\n[lod_flow: an earlier generation nothing owns, in the game "
+                 "folder]\n";
+    for (const bool erase : {true, false}) {
+        PreRig rig(/*dirtyUpdate=*/false, /*dllNgAbove=*/false);
+        writeBytes(rig.data + QStringLiteral("/Skyrim.esm"), syntheticPlugin(0));
+        const QString templatePlugin = rig.root + QStringLiteral("/template.esp");
+        writeBytes(templatePlugin, syntheticPlugin(0));
+        const QString local =
+            rig.root + QStringLiteral("/steamapps/compatdata/489830/pfx/drive_c/users/"
+                                      "steamuser/AppData/Local/Skyrim Special Edition");
+        writeFile(local + QStringLiteral("/Plugins.txt"), QStringLiteral("# header\r\n"));
+        const QString marker =
+            QStringLiteral("textures/DynDOLOD/lod/TexGen_SSE.ini");
+        const QString version = QStringLiteral("textures/DynDOLOD/lod/version.ini");
+        writeFile(rig.data + QLatin1Char('/') + marker, QStringLiteral("x"));
+        writeFile(rig.data + QLatin1Char('/') + version, QStringLiteral("x"));
+        const QString manifest = rig.markDeployed(); // "{}" - nothing is ours
+
+        rig.prefix.runner = fakeProtonForBoth(
+            rig.root, templatePlugin, rig.root + QStringLiteral("/ran.txt"));
+        const proton_tools::Prefix prefix = rig.prefix;
+        rig.flow.setPrefixResolver(
+            [prefix](const QString &, const QString &) { return prefix; });
+        rig.answer = [](int) { return LodFlow::PreflightAnswer::Continue; };
+        QList<QStringList> asked;
+        rig.flow.setStrayOutputQuestion([&](const QStringList &rels) {
+            asked << rels;
+            return erase ? LodFlow::YesNo::Yes : LodFlow::YesNo::No;
+        });
+        int wizardEnds = 0;
+        QObject::connect(&rig.flow, &LodFlow::wizardFinished,
+                         [&](bool) { ++wizardEnds; });
+
+        rig.flow.onGenerateLods();
+        check("the wizard ran to its end", waitFor([&] { return wizardEnds == 1; }, 30000),
+              QString::number(wizardEnds));
+        check("asked about both files of the earlier generation, by path",
+              asked.size() == 1 &&
+                  asked.first() == QStringList{marker, version},
+              asked.isEmpty() ? QString() : asked.first().join(','));
+        if (erase) {
+            check("yes: they are gone from the game folder",
+                  !QFileInfo::exists(rig.data + QLatin1Char('/') + marker) &&
+                      !QFileInfo::exists(rig.data + QLatin1Char('/') + version));
+        } else {
+            check("no: they are left where they are",
+                  QFileInfo::exists(rig.data + QLatin1Char('/') + marker));
+            check("and the report says the tools may stop on them",
+                  !rig.shell.reports.isEmpty() &&
+                      rig.shell.reports.last().second.contains(
+                          T(Tk::lod_stray_kept).arg(2)),
+                  rig.shell.reports.isEmpty() ? QString()
+                                              : rig.shell.reports.last().second);
+        }
+        QFile::remove(manifest);
+        clearDeployState();
+    }
 }
 
 // A stand-in proton playing xEdit's QuickAutoClean: it puts the clean copy
@@ -1150,6 +1334,8 @@ int main(int argc, char **argv)
     testHelpers();
     testPreflight();
     testWizard();
+    testWizardTakesTheOldGenerationOutOfDataFirst();
+    testWizardAsksAboutStrayLodFiles();
     testWizardStopsOnAFailedTool();
     testQuickAutoClean();
     testQuickAutoCleanWithNothingToClean();

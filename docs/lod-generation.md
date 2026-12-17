@@ -35,14 +35,40 @@ untick, reinstall or reorder anything and the button comes back; untick or lose
    plugins listed in `Skyrim.ccc`) for the deletions DynDOLOD stops on. Each
    finding comes with its fix: enable the row, move it below, deploy, pick the
    folder. The report is re-run after every fix.
-2. **TexGen** runs in its own window; let it finish and close it. Its output
+2. **The earlier generation goes first.** If `TexGen_Output` or
+   `DynDOLOD_Output` already holds a generation, the organizer offers to empty
+   it **and then deploys**, so those files leave the game's `Data/` before
+   TexGen looks at it. The order is the whole point: the tools read `Data/`,
+   and TexGen stops outright on *"Found stitched object LOD textures from
+   earlier TexGen generation installed in game folder"*, while DynDOLOD will
+   not generate over its own active plugins. From here until the wizard
+   finishes the game has no distant LOD and no DynDOLOD plugins - a run you
+   abort halfway leaves it that way until you run it again, and the **▲ LODs**
+   button goes back to "never generated" so you can. A first run has nothing
+   to empty and makes no extra deploy.
+3. **TexGen** runs in its own window; let it finish and close it. Its output
    folder `TexGen_Output` in your mod library becomes a row at the bottom of
    the list, enabled, and is deployed at once: DynDOLOD reads it from `Data/`.
-3. **DynDOLOD** runs the same way (around an hour on a large list). Finish
+4. **DynDOLOD** runs the same way (around an hour on a large list). Finish
    with its **Save and Exit**. `DynDOLOD_Output` becomes the last row and is
    deployed; `DynDOLOD.esm`, `DynDOLOD.esp` and `Occlusion.esp` are activated
    in the game's plugin list.
-4. Start the game, wait for DynDOLOD's message that it initialised, save.
+5. Start the game, wait for DynDOLOD's message that it initialised, save.
+
+### What cannot be taken out, and what to answer
+
+Mods ship object LOD textures of their own - Beyond Skyrim: Bruma ships
+`textures/dyndolod/lod/dyndolod_bsheartland_alpha00.dds`, Sleepwalking Into A
+Nightmare ships four `DynDOLOD_*.dds` - and while an earlier generation was
+deployed those lost the load-order fight and nobody ever saw them. With it gone
+they are what TexGen finds. They belong to the list, so there is nothing to
+uninstall: the organizer names the mods in the tool's window and the answer in
+the tool is **Ignore**, not Exit.
+
+Files of a generation the organizer never deployed - one you ran by hand - have
+no row to take them out. It lists those and asks before deleting any of them,
+and never removes anything from `Data/` that it did not put there without being
+asked.
 
 Do not deploy or change the list while a tool runs: the tools read `Data/` for
 the whole run. The organizer disables those actions until the tool exits.
