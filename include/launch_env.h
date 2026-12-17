@@ -64,6 +64,27 @@ QSize renderSizeFor(const QString &mode, const QSize &output);
 // malformed render size produces garbage with no diagnostic on this side.
 bool isValidCustomMode(const QString &text);
 
+// Every resolution the display reports it can be set to, largest area first.
+//
+// EMPTY MEANS UNKNOWN, never "none": not every desktop reports modes and the
+// probe may be missing, so callers must stay silent on an empty list rather
+// than claiming nothing is supported.
+//
+// This exists because a preset ratio can land on a size the panel does not have.
+// Ultra Quality asks for 2954x1662 on a 4K screen, which is not a real mode on
+// a typical TV, and the game then falls back to native - leaving FSR nothing
+// below the display resolution to upscale, so upscaling silently does nothing.
+QList<QSize> displayModes();
+
+// The sizes in a mode listing (kscreen-doctor, wlr-randr). Pure, so the parse is
+// testable without a compositor. Deliberately permissive: over-collecting makes
+// the caller warn LESS, which is the safe direction for a hint.
+QList<QSize> parseModeList(const QString &text);
+
+// The largest of `modes` that is strictly smaller than `output` in both axes, or
+// an invalid QSize if there is none. The best a preset could honestly offer.
+QSize largestModeBelow(const QList<QSize> &modes, const QSize &output);
+
 // Pure. Ready for subprocess::startDetachedWithEnv, FSR variables first and the
 // user's extras last, so an extra of the same name is the one that survives
 // QProcessEnvironment::insert().

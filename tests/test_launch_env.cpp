@@ -215,6 +215,67 @@ void testRenderSizeForAPreset()
           !launch_env::renderSizeFor(QStringLiteral("quality"), QSize()).isValid());
 }
 
+void testModeListParsing()
+{
+    std::cout << "display mode list\n";
+
+    // A trimmed kscreen-doctor -o listing, the shape this actually reads.
+    const QString kscreen = QStringLiteral(
+        "Output: 1 HDMI-A-1\n\tenabled\n\tconnected\n\tGeometry: 0,0 1920x1080\n\tScale: 2\n"
+        "\tModes: 1:3840x2160@60.00! 2:4096x2160@119.88 10:3840x2160@119.88* "
+        "17:2560x1440@120.00 18:1920x1080@119.88 28:1280x720@59.94\n");
+    const QList<QSize> modes = launch_env::parseModeList(kscreen);
+    check("the real modes are found", modes.contains(QSize(3840, 2160))
+                                          && modes.contains(QSize(2560, 1440))
+                                          && modes.contains(QSize(1920, 1080))
+                                          && modes.contains(QSize(1280, 720)),
+          QString::number(modes.size()));
+    check("duplicates collapse (3840x2160 listed twice)",
+          modes.count(QSize(3840, 2160)) == 1);
+    check("largest area first", !modes.isEmpty() && modes.first() == QSize(4096, 2160),
+          modes.isEmpty() ? QStringLiteral("empty")
+                          : QStringLiteral("%1x%2").arg(modes.first().width()).arg(
+                                modes.first().height()));
+    // The exact size that broke upscaling is absent, which is the whole point.
+    check("2954x1662 is not in the list", !modes.contains(QSize(2954, 1662)));
+
+    // wlr-randr's shape has no '@'.
+    const QList<QSize> wlr = launch_env::parseModeList(
+        QStringLiteral("  2560x1440 px, 120.000000 Hz (preferred)\n"
+                       "  1920x1080 px, 60.000000 Hz (current)\n"));
+    check("wlr-randr output parses too",
+          wlr.contains(QSize(2560, 1440)) && wlr.contains(QSize(1920, 1080)),
+          QString::number(wlr.size()));
+
+    check("nothing parseable gives an empty list",
+          launch_env::parseModeList(QStringLiteral("no modes here")).isEmpty());
+}
+
+void testLargestModeBelow()
+{
+    std::cout << "largest usable mode\n";
+
+    const QList<QSize> modes = {QSize(4096, 2160), QSize(3840, 2160), QSize(2560, 1440),
+                                QSize(1920, 1080), QSize(1280, 720)};
+    const QSize        uhd(3840, 2160);
+
+    // On this panel 1440p really is the ceiling below native - there is nothing
+    // between it and 4K, which is why Ultra Quality has nowhere to land.
+    check("below 4K the best is 2560x1440",
+          launch_env::largestModeBelow(modes, uhd) == QSize(2560, 1440));
+    check("below 1440p the best is 1920x1080",
+          launch_env::largestModeBelow(modes, QSize(2560, 1440)) == QSize(1920, 1080));
+    check("nothing is below the smallest mode",
+          !launch_env::largestModeBelow(modes, QSize(1280, 720)).isValid());
+    check("an unknown output gives nothing",
+          !launch_env::largestModeBelow(modes, QSize()).isValid());
+    check("an empty mode list gives nothing",
+          !launch_env::largestModeBelow({}, uhd).isValid());
+    // 4096x2160 is wider but not shorter, so it is not "below" 4K.
+    check("a mode must be smaller on BOTH axes",
+          launch_env::largestModeBelow({QSize(4096, 2160)}, uhd).isValid() == false);
+}
+
 void testExtraVariables()
 {
     std::cout << "extra variables\n";
@@ -274,6 +335,8 @@ int main(int argc, char **argv)
     testCustomModeValidation();
     testModeAndCustomAreMutuallyExclusive();
     testRenderSizeForAPreset();
+    testModeListParsing();
+    testLargestModeBelow();
     testExtraVariables();
 
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";

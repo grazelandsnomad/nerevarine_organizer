@@ -1,9 +1,14 @@
 #include "launch_env.h"
 
 #include "settings.h"
+#include "subprocess.h"
 
 #include <QHash>
+#include <QProcess>
 #include <QRegularExpression>
+#include <QStandardPaths>
+
+#include <algorithm>
 
 namespace {
 
@@ -62,6 +67,68 @@ bool isValidCustomMode(const QString &text)
     static const QRegularExpression re(QRegularExpression::anchoredPattern(
         QStringLiteral("[1-9][0-9]{0,4}x[1-9][0-9]{0,4}")));
     return re.match(text).hasMatch();
+}
+
+QList<QSize> parseModeList(const QString &text)
+{
+    // Matches the WIDTHxHEIGHT in "2560x1440@120.00" (kscreen-doctor) and
+    // "2560x1440 px, 120.000 Hz" (wlr-randr) alike. Three digits minimum keeps
+    // it off version numbers and colour depths.
+    static const QRegularExpression re(QStringLiteral("([0-9]{3,5})x([0-9]{3,5})"));
+    QList<QSize>                    out;
+    QRegularExpressionMatchIterator it = re.globalMatch(text);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        const QSize s(m.captured(1).toInt(), m.captured(2).toInt());
+        if (s.isValid() && !out.contains(s)) out.append(s);
+    }
+    std::sort(out.begin(), out.end(), [](const QSize &a, const QSize &b) {
+        return static_cast<qint64>(a.width()) * a.height()
+             > static_cast<qint64>(b.width()) * b.height();
+    });
+    return out;
+}
+
+QList<QSize> displayModes()
+{
+    struct Probe {
+        const char *exe;
+        QStringList args;
+    };
+    // xrandr is left out on purpose: its mode lines carry no size/refresh
+    // separator this parse can anchor on without also eating its position and
+    // dimension columns.
+    const QList<Probe> probes = {{"kscreen-doctor", {QStringLiteral("-o")}},
+                                 {"wlr-randr", {}}};
+    for (const Probe &probe : probes) {
+        const QString exe = QStandardPaths::findExecutable(QLatin1String(probe.exe));
+        if (exe.isEmpty()) continue;
+        QProcess p;
+        subprocess::applyEnv(p);
+        p.start(exe, probe.args);
+        if (!p.waitForFinished(2000)) {
+            p.kill();
+            p.waitForFinished(500);
+            continue;
+        }
+        const QList<QSize> modes = parseModeList(QString::fromUtf8(p.readAllStandardOutput()));
+        if (!modes.isEmpty()) return modes;
+    }
+    return {};
+}
+
+QSize largestModeBelow(const QList<QSize> &modes, const QSize &output)
+{
+    if (output.isEmpty()) return {};
+    QSize best;
+    for (const QSize &m : modes) {
+        if (m.width() >= output.width() || m.height() >= output.height()) continue;
+        if (!best.isValid()
+            || static_cast<qint64>(m.width()) * m.height()
+                   > static_cast<qint64>(best.width()) * best.height())
+            best = m;
+    }
+    return best;
 }
 
 QList<QPair<QString, QString>> compose(const Config &cfg)

@@ -3995,6 +3995,15 @@ void DeployFlow::onLaunchSettings()
     renders->setWordWrap(true);
     renders->setEnabled(false);
 
+    // A preset ratio can land on a size the panel simply does not have - Ultra
+    // Quality wants 2954x1662 on a 4K screen - and the game then falls back to
+    // native, where FSR has nothing below the display resolution to work on and
+    // silently does nothing. Warn instead of letting that look like a bug.
+    auto *unsupported = new QLabel(&dlg);
+    unsupported->setWordWrap(true);
+    unsupported->setStyleSheet(QStringLiteral("color: palette(link-visited);"));
+    unsupported->hide();
+
     auto *strength = new QSpinBox(inner);
     strength->setRange(-1, 5);
     // -1 is the "unset" spelling. 0 has to stay reachable: it is the sharpest
@@ -4006,6 +4015,7 @@ void DeployFlow::onLaunchSettings()
     form->addRow(usePreset, mode);
     form->addRow(useCustom, custom);
     form->addRow(QString(), renders);
+    form->addRow(QString(), unsupported);
     form->addRow(T(Tk::launch_settings_fsr_strength), strength);
     fsrCol->addWidget(inner);
     v->addWidget(fsrBox);
@@ -4032,6 +4042,10 @@ void DeployFlow::onLaunchSettings()
         }
         return launch_env::renderSizeFor(mode->currentData().toString(), output);
     };
+    // Empty means unknown, not "nothing supported", so an unobtainable list
+    // simply disables the check rather than warning about everything.
+    const QList<QSize> modes = launch_env::displayModes();
+
     const auto refresh = [=] {
         mode->setEnabled(usePreset->isChecked());
         custom->setEnabled(useCustom->isChecked());
@@ -4046,6 +4060,19 @@ void DeployFlow::onLaunchSettings()
             renders->setText(T(Tk::launch_settings_fsr_renders_unknown));
         else
             renders->clear();
+
+        const QSize fallback = launch_env::largestModeBelow(modes, output);
+        const bool  bad      = render.isValid() && !modes.isEmpty() && !modes.contains(render)
+                      && fallback.isValid();
+        unsupported->setVisible(bad);
+        if (bad)
+            unsupported->setText(T(Tk::launch_settings_fsr_mode_unsupported)
+                                     .arg(render.width())
+                                     .arg(render.height())
+                                     .arg(output.width())
+                                     .arg(output.height())
+                                     .arg(fallback.width())
+                                     .arg(fallback.height()));
     };
     connect(usePreset, &QRadioButton::toggled, &dlg, refresh);
     connect(mode, &QComboBox::currentIndexChanged, &dlg, refresh);
