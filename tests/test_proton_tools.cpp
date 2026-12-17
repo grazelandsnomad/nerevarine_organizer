@@ -312,7 +312,7 @@ void testPresets()
           arguments(*qac, kAE, paths, QStringLiteral("Update.esm")) ==
               QStringList{
                   QStringLiteral("-sse"), QStringLiteral("-quickautoclean"),
-                  QStringLiteral("-IKnowWhatImDoing"),
+                  QStringLiteral("-IKnowWhatImDoing"), QStringLiteral("-d:") + kDataZ,
                   QStringLiteral("-B:Z:\\home\\j\\.cache\\nerevarine\\xedit\\backup\\"),
                   QStringLiteral("-C:Z:\\home\\j\\.cache\\nerevarine\\xedit\\cache\\"),
                   QStringLiteral("Update.esm")},

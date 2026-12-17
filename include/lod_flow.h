@@ -44,6 +44,7 @@
 
 class DeployFlow;
 class GameAdapter;
+class QNetworkAccessManager;
 class QTimer;
 class WindowShell;
 
@@ -59,6 +60,9 @@ public slots:
     // Tools > Run a tool in the game's Proton prefix: pick a preset or an
     // exe, see the arguments, run, and have the output registered.
     void onRunToolInProton();
+    // Tools > Clean the game's masters with xEdit QuickAutoClean: the plugins
+    // DynDOLOD would stop on, cleaned one at a time with the originals kept.
+    void onRunQuickAutoClean();
     // Tools > Tool folders: where DynDOLOD, xEdit and xLODGen live for this game.
     void onToolLocations();
 
@@ -83,6 +87,7 @@ public:
         QStringList                 args;
         QString                     outputDir; // registered on success when non-empty
         bool    registerOutput = true;         // on success, make that folder a row
+        QString header;  // the dialog's header; the generic one when empty
         QString logPath; // the tool's own log, tailed and judged; may be empty
     };
     // The run alone: toolStarted, the program, toolFinished, the verdict.
@@ -96,6 +101,13 @@ public:
     // changed for the deploy and moved; a new one is installed in place.
     // Missing when the folder does not exist. Never makes a second row.
     enum class Registered { Missing, Added, Reused };
+
+    // The guided cleaning: xEdit found (downloaded or picked), the originals
+    // copied to <modsDir>/_Original_Master_Backups and that folder a DISABLED
+    // row at the bottom, then QuickAutoClean on each plugin and a rescan.
+    // True when every plugin came out clean; false stops at the first that
+    // did not, or when xEdit could not be had.
+    bool       cleanMasters(const Context &ctx, const QStringList &plugins);
     Registered registerOutput(const QString &folder);
 
     // The folder remembered for a preset (TexGen and DynDOLOD share one).
@@ -153,6 +165,21 @@ public:
     {
         m_askClear = std::move(f);
     }
+    // Where xEdit comes from when no folder is set: the pinned 4.0.4 download,
+    // a folder the user picks, or nothing.
+    enum class XEditSource { Download, Pick, Cancel };
+    void setXEditSourceQuestion(std::function<XEditSource()> f)
+    {
+        m_askXEditSource = std::move(f);
+    }
+    void setXEditFolderPicker(std::function<QString(const QString &current)> f)
+    {
+        m_pickXEditFolder = std::move(f);
+    }
+    // Installs xEdit under `toolsRoot` and returns the folder holding its exe;
+    // empty with `error` filled when it could not (tool_fetch by default).
+    using Downloader = std::function<QString(const QString &toolsRoot, QString *error)>;
+    void setDownloader(Downloader f) { m_download = std::move(f); }
 
 signals:
     void toolStarted(const QString &label);
@@ -164,7 +191,14 @@ signals:
     void wizardFinished(bool ok);
 
 private:
-    ProcessLogDialog::Labels labelsFor(const QString &label) const;
+    ProcessLogDialog::Labels labelsFor(const QString &label,
+                                       const QString &header = {}) const;
+    // The xEdit folder, after a download or a pick when none is set; empty
+    // when the user declined or it failed (told).
+    QString ensureXEdit(const Context &ctx);
+    // The originals copied aside and registered as a disabled row; the folder,
+    // or empty when a copy failed.
+    QString backupMasters(const Context &ctx, const QStringList &plugins);
     // The pre-flight: facts off the list on this thread, the masters read on
     // a worker behind the overlay, then the report and its answer.
     void runPreflight(const Context &ctx);
@@ -206,6 +240,10 @@ private:
     std::function<YesNo(const QString &)>   m_askUncertain;
     std::function<YesNo(const QString &)>   m_askDeploy;
     std::function<YesNo(const QString &)>   m_askClear;
+    std::function<XEditSource()>            m_askXEditSource;
+    std::function<QString(const QString &)> m_pickXEditFolder;
+    Downloader                              m_download;
+    QNetworkAccessManager                  *m_net = nullptr;
     PreflightQuestion                       m_askPreflight;
     std::function<bool(const QString &)>    m_gameRunning;
     std::function<QString(const QString &)> m_pickToolFolder;

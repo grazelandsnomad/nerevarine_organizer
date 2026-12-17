@@ -217,7 +217,8 @@ QStringList arguments(const Preset &preset, const QString &adapterId, const Path
         args << wine_path::dirSwitch(QStringLiteral("-o"), outputDir(preset, paths));
         break;
     case Kind::XEditQuickAutoClean:
-        args << QStringLiteral("-quickautoclean") << QStringLiteral("-IKnowWhatImDoing");
+        args << QStringLiteral("-quickautoclean") << QStringLiteral("-IKnowWhatImDoing")
+             << wine_path::dirSwitch(QStringLiteral("-d"), paths.dataDir);
         // Backups and the cache outside Data/, each WITH its trailing backslash
         // (wine_path.h says what happened without).
         if (!paths.scratchDir.isEmpty())

@@ -10,6 +10,7 @@
 
 #include "deploy_flow.h"
 #include "lod_preflight.h"
+#include "plugin_deleted.h"
 #include "plugin_bytes.h"
 #include "settings.h"
 #include "user_state_paths.h"
@@ -635,36 +636,37 @@ QString fakeProtonForBoth(const QString &dir, const QString &templatePlugin,
                           const QString &ranFile)
 {
     const QString path = dir + QStringLiteral("/proton");
-    writeFile(path,
-              QStringLiteral(
-                  "#!/bin/sh\n"
-                  "echo \"$*\" >> '%1'\n"
-                  "exedir=$(dirname \"$2\")\n"
-                  "out=\n"
-                  "for a in \"$@\"; do case \"$a\" in -o:Z:*) out=$(printf '%s' \"$a\" | "
-                  "sed 's/^-o:Z://; s#\\\\#/#g') ;; esac; done\n"
-                  "mkdir -p \"$exedir/Logs\"\n"
-                  "case \"$(basename \"$2\")\" in\n"
-                  "  TexGenx64.exe)\n"
-                  "    mkdir -p \"$out/textures/terrain/lodgen\"\n"
-                  "    : > \"$out/textures/terrain/lodgen/treepineforest01_0004b016.dds\"\n"
-                  "    printf 'TexGen starting session\\n[01:59] TexGen completed "
-                  "successfully\\n' >> \"$exedir/Logs/TexGen_SSE_log.txt\" ;;\n"
-                  "  DynDOLODx64.exe)\n"
-                  "    mkdir -p \"$out/meshes/terrain\" \"$out/textures\"\n"
-                  "    : > \"$out/meshes/terrain/tamriel.4.0.0.bto\"\n"
-                  "    cp '%2' \"$out/DynDOLOD.esm\"; cp '%2' \"$out/DynDOLOD.esp\"; cp "
-                  "'%2' \"$out/Occlusion.esp\"\n"
-                  "    printf 'DynDOLOD starting session\\n[54:02] User says \"Save and "
-                  "Exit\"\\n"
-                  "[54:02] Saving Z:\\\\x\\\\DynDOLOD_Output\\\\DynDOLOD.esm\\n[54:05] "
-                  "Saving Z:\\\\x\\\\DynDOLOD_Output\\\\DynDOLOD.esp\\n"
-                  "[54:06] Saving Z:\\\\x\\\\DynDOLOD_Output\\\\Occlusion.esp\\n' >> "
-                  "\"$exedir/Logs/DynDOLOD_SSE_log.txt\" ;;\n"
-                  "esac\n"
-                  "exit 0\n")
-                  .arg(ranFile, templatePlugin),
-              /*executable=*/true);
+    writeFile(
+        path,
+        QStringLiteral(
+            "#!/bin/sh\n"
+            "echo \"$*\" >> '%1'\n"
+            "exedir=$(dirname \"$2\")\n"
+            "out=\n"
+            "for a in \"$@\"; do case \"$a\" in -o:Z:*) out=$(printf '%s' \"$a\" | "
+            "sed 's/^-o:Z://; s#\\\\#/#g') ;; esac; done\n"
+            "mkdir -p \"$exedir/Logs\"\n"
+            "case \"$(basename \"$2\")\" in\n"
+            "  TexGenx64.exe)\n"
+            "    mkdir -p \"$out/textures/terrain/lodgen\"\n"
+            "    : > \"$out/textures/terrain/lodgen/treepineforest01_0004b016.dds\"\n"
+            "    printf 'TexGen starting session\\n[01:59] TexGen completed "
+            "successfully\\n' >> \"$exedir/Logs/TexGen_SSE_log.txt\" ;;\n"
+            "  DynDOLODx64.exe)\n"
+            "    mkdir -p \"$out/meshes/terrain\" \"$out/textures\"\n"
+            "    : > \"$out/meshes/terrain/tamriel.4.0.0.bto\"\n"
+            "    cp '%2' \"$out/DynDOLOD.esm\"; cp '%2' \"$out/DynDOLOD.esp\"; cp "
+            "'%2' \"$out/Occlusion.esp\"\n"
+            "    printf 'DynDOLOD starting session\\n[54:02] User says \"Save and "
+            "Exit\"\\n"
+            "[54:02] Saving Z:\\\\x\\\\DynDOLOD_Output\\\\DynDOLOD.esm\\n[54:05] "
+            "Saving Z:\\\\x\\\\DynDOLOD_Output\\\\DynDOLOD.esp\\n"
+            "[54:06] Saving Z:\\\\x\\\\DynDOLOD_Output\\\\Occlusion.esp\\n' >> "
+            "\"$exedir/Logs/DynDOLOD_SSE_log.txt\" ;;\n"
+            "esac\n"
+            "exit 0\n")
+            .arg(ranFile, templatePlugin),
+        /*executable=*/true);
     return path;
 }
 
@@ -794,6 +796,112 @@ void testWizardStopsOnAFailedTool()
           !QFileInfo::exists(rig.data + QStringLiteral("/textures")));
     QFile::remove(manifest);
 }
+
+// A stand-in proton playing xEdit's QuickAutoClean: it puts the clean copy
+// of the plugin named last on the command line over the one in Data/, and
+// writes xEdit's log line.
+QString fakeProtonForXEdit(const QString &dir, const QString &ranFile,
+                           const QString &cleanPlugin, const QString &dataDir)
+{
+    const QString path = dir + QStringLiteral("/proton");
+    writeFile(path,
+              QStringLiteral(
+                  "#!/bin/sh\n"
+                  "echo \"$*\" >> '%1'\n"
+                  "exedir=$(dirname \"$2\")\n"
+                  "for a in \"$@\"; do last=\"$a\"; done\n"
+                  "cp '%2' '%3'/\"$last\"\n"
+                  "printf 'SSEEdit 4.0.4 (Quick Auto Clean) starting session\\n[00:00] "
+                  "Quick Clean mode finished.\\n' >> \"$exedir/SSEEdit_log.txt\"\n"
+                  "exit 0\n")
+                  .arg(ranFile, cleanPlugin, dataDir),
+              /*executable=*/true);
+    return path;
+}
+
+void testQuickAutoClean()
+{
+    std::cout << "\n[lod_flow: the masters cleaned one at a time, the originals kept]\n";
+    PreRig        rig(/*dirtyUpdate=*/true, /*dllNgAbove=*/false);
+    const QString manifest = rig.markDeployed();
+    const QString clean    = rig.root + QStringLiteral("/clean.esm");
+    writeBytes(clean, syntheticPlugin(0));
+    const QByteArray dirtyBytes = syntheticPlugin(2);
+    const QString    xedit      = rig.root + QStringLiteral("/xEdit 4.0.4");
+    const QString    ran        = rig.root + QStringLiteral("/ran.txt");
+    rig.prefix.runner           = fakeProtonForXEdit(rig.root, ran, clean, rig.data);
+    const proton_tools::Prefix prefix = rig.prefix;
+    rig.flow.setPrefixResolver(
+        [prefix](const QString &, const QString &) { return prefix; });
+    // No xEdit folder set: the question is asked, the download "installs" it.
+    int sourceAsked = 0;
+    rig.flow.setXEditSourceQuestion([&] {
+        ++sourceAsked;
+        return LodFlow::XEditSource::Download;
+    });
+    QStringList roots;
+    rig.flow.setDownloader([&](const QString &toolsRoot, QString *) {
+        roots << toolsRoot;
+        writeFile(xedit + QStringLiteral("/xTESEdit.exe"), QStringLiteral("MZ"));
+        return xedit;
+    });
+    // First report: Fix (the deleted references); second: Cancel.
+    rig.answer = [](int n) {
+        return n == 1 ? LodFlow::PreflightAnswer::Fix : LodFlow::PreflightAnswer::Cancel;
+    };
+    rig.flow.onGenerateLods();
+    check("the pre-flight ran twice",
+          waitFor([&] { return rig.asked.size() == 2; }, 30000),
+          QString::number(rig.asked.size()));
+    if (rig.asked.size() < 2) return;
+    check("the first report blocked on Update.esm's deletions",
+          rig.asked.first().firstFixable() && rig.asked.first().firstFixable()->kind ==
+                                                  lod_preflight::Kind::DeletedReferences);
+    check("xEdit was asked for once and downloaded under the tools root",
+          sourceAsked == 1 && roots.size() == 1 &&
+              roots.first().endsWith(QStringLiteral("/tools")),
+          roots.join(','));
+    check("the folder is remembered",
+          Settings::toolDir(rig.shell.gameId, QStringLiteral("xedit")) == xedit);
+    const QString ranText = readFile(ran);
+    check("xEdit ran once, on Update.esm, with the QuickAutoClean switches",
+          ranText.count(QStringLiteral("xTESEdit.exe")) == 1 &&
+              ranText.contains(QStringLiteral("-quickautoclean")) &&
+              ranText.contains(QStringLiteral("-IKnowWhatImDoing")) &&
+              ranText.trimmed().endsWith(QStringLiteral("Update.esm")),
+          ranText);
+    const QString backup =
+        rig.mods + QStringLiteral("/_Original_Master_Backups/Update.esm");
+    QFile b(backup);
+    check("the original was kept, byte for byte",
+          b.open(QIODevice::ReadOnly) && b.readAll() == dirtyBytes);
+    const int n = rig.shell.modelStore.count();
+    check("the backup folder is a row at the bottom, disabled",
+          n >= 3 &&
+              rig.shell.modelStore.at(n - 1).modPath.endsWith(
+                  QStringLiteral("/_Original_Master_Backups")) &&
+              !rig.shell.modelStore.at(n - 1).checked);
+    const plugin_deleted::Report now = plugin_deleted::scan(
+        rig.data + QStringLiteral("/Update.esm"), QStringLiteral("Skyrim.esm"));
+    check("Update.esm in Data is clean now", now.valid && !now.dirty());
+    check("the second report no longer blocks on it",
+          !findKind(rig.asked.at(1), lod_preflight::Kind::DeletedReferences));
+    check("the cleaning was reported",
+          !rig.shell.reports.isEmpty() &&
+              rig.shell.reports.last().second.contains(QStringLiteral("Update.esm")));
+    QFile::remove(manifest);
+}
+
+void testQuickAutoCleanWithNothingToClean()
+{
+    std::cout << "\n[lod_flow: the menu entry with clean masters]\n";
+    PreRig rig(false, false);
+    rig.flow.onRunQuickAutoClean();
+    check("it says so and runs nothing",
+          rig.shell.reports.size() == 1 &&
+              rig.shell.reports.first().second == T(Tk::lod_qac_nothing) &&
+              !QFileInfo::exists(rig.root + QStringLiteral("/ran.txt")));
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -814,6 +922,8 @@ int main(int argc, char **argv)
     testPreflight();
     testWizard();
     testWizardStopsOnAFailedTool();
+    testQuickAutoClean();
+    testQuickAutoCleanWithNothingToClean();
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;
 }

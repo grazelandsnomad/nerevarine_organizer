@@ -10,7 +10,7 @@
 //
 //   TexGenx64.exe   -sse -d:<Data>\ -o:<mods>\TexGen_Output\     (every dir ends in \)
 //   DynDOLODx64.exe -sse -d:<Data>\ -o:<mods>\DynDOLOD_Output\   (the same two switches)
-//   xTESEdit.exe    -sse -quickautoclean -IKnowWhatImDoing -B:<scratch>\backup\ -C:<scratch>\cache\ <plugin>
+//   xTESEdit.exe    -sse -quickautoclean -IKnowWhatImDoing -d:<Data>\ -B:<scratch>\backup\ -C:<scratch>\cache\ <plugin>
 //
 // The game switch is the adapter's: -sse for Skyrim Special and Anniversary
 // Edition, -tes5 for the 2011 game, -fo4, and so on. The tag that names the

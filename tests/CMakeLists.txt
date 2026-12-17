@@ -70,6 +70,7 @@ endfunction()
 #   test_lod_flow               a tool's output folder as a row, a tool run through
 #                               a stand-in proton, what follows each verdict
 #   test_lod_preflight          what has to be true before TexGen and DynDOLOD run
+#   test_tool_fetch             the pinned xEdit download and its unpack
 set(UNIT_TESTS
     test_openmw_config
     test_fomod
@@ -115,6 +116,7 @@ set(UNIT_TESTS
     test_plugin_deleted
     test_lod_flow
     test_lod_preflight
+    test_tool_fetch
 )
 foreach(t IN LISTS UNIT_TESTS)
     nrv_test(${t})

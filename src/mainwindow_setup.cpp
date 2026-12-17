@@ -291,6 +291,9 @@ void MainWindow::setupMenuBar()
                                                &LodFlow::onGenerateLods);
     m_actGenerateLods->setVisible(lodWizardVisibleFor(currentProfile().id));
     m_toolsMenu->addSeparator();
+    m_toolsMenu->addAction(T(Tk::tools_quick_auto_clean), m_lodFlow,
+                           &LodFlow::onRunQuickAutoClean);
+    m_toolsMenu->addSeparator();
     m_toolsMenu->addAction(T(Tk::tools_run_in_proton), m_lodFlow,
                            &LodFlow::onRunToolInProton);
     m_toolsMenu->addAction(T(Tk::tools_tool_locations), m_lodFlow,

@@ -10,8 +10,10 @@
 #include "game_adapter.h"
 #include "logging.h"
 #include "modlist_model.h"
+#include "plugin_deleted.h"
 #include "prompts.h"
 #include "settings.h"
+#include "tool_fetch.h"
 #include "translator.h"
 #include "window_shell.h"
 
@@ -25,7 +27,11 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QEventLoop>
 #include <QLineEdit>
+#include <QMessageBox>
+#include <QNetworkAccessManager>
+#include <QProgressDialog>
 #include <QProcess>
 #include <QPushButton>
 #include <QStandardPaths>
@@ -93,6 +99,74 @@ LodFlow::LodFlow(WindowShell &shell, DeployFlow &deploy, QObject *parent)
                            T(Tk::lod_clear_output_body).arg(folder))
                    ? YesNo::Yes
                    : YesNo::No;
+    };
+    m_askXEditSource = [this] {
+        QWidget *w = m_shell.dialogParent();
+        if (!w) return XEditSource::Cancel;
+        QMessageBox box(w);
+        box.setIcon(QMessageBox::Question);
+        box.setWindowTitle(T(Tk::lod_qac_need_xedit_title));
+        box.setText(T(Tk::lod_qac_need_xedit_body));
+        QPushButton *dl = box.addButton(T(Tk::lod_qac_download), QMessageBox::AcceptRole);
+        QPushButton *pick = box.addButton(T(Tk::lod_qac_pick), QMessageBox::ActionRole);
+        box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(dl);
+        box.exec();
+        if (box.clickedButton() == dl) return XEditSource::Download;
+        if (box.clickedButton() == pick) return XEditSource::Pick;
+        return XEditSource::Cancel;
+    };
+    m_pickXEditFolder = [this](const QString &current) {
+        QWidget *w = m_shell.dialogParent();
+        if (!w) return QString();
+        return QFileDialog::getExistingDirectory(
+            w, T(Tk::lod_qac_pick), current.isEmpty() ? QDir::homePath() : current);
+    };
+    m_download = [this](const QString &toolsRoot, QString *error) -> QString {
+        // The pinned xEdit 4.0.4: fetched behind a progress dialog, unpacked
+        // with 7z into its own folder under the tools root.
+        const tool_fetch::Release &rel = tool_fetch::xEdit404();
+        if (!m_net) m_net = new QNetworkAccessManager(this);
+        const QString archive = toolsRoot + QStringLiteral("/downloads/") + rel.assetName;
+        QWidget      *w       = m_shell.dialogParent();
+        QProgressDialog dlg(T(Tk::tools_download_title).arg(rel.assetName),
+                            T(Tk::tools_dialog_cancel), 0, 100, w);
+        dlg.setWindowModality(Qt::WindowModal);
+        dlg.setMinimumDuration(0);
+        dlg.setAutoClose(false);
+        dlg.setAutoReset(false);
+        QEventLoop loop;
+        bool       ok = false;
+        QString    why;
+        tool_fetch::download(
+            *m_net, rel, archive, this,
+            [&dlg](qint64 received, qint64 total) {
+                if (total > 0) dlg.setValue(int(100 * received / total));
+            },
+            [&](bool good, const QString &reason) {
+                ok  = good;
+                why = reason;
+                loop.quit();
+            });
+        QObject::connect(&dlg, &QProgressDialog::canceled, &loop, [&] {
+            ok  = false;
+            why = T(Tk::tools_dialog_cancelled);
+            loop.quit();
+        });
+        if (w) dlg.show();
+        loop.exec();
+        dlg.close();
+        if (!ok) {
+            if (error) *error = T(Tk::tools_download_failed).arg(rel.assetName, why);
+            return {};
+        }
+        const QString folder = toolsRoot + QLatin1Char('/') + rel.folderName;
+        QString       detail;
+        if (!tool_fetch::extract7z(archive, folder, &detail)) {
+            if (error) *error = T(Tk::tools_extract_failed).arg(rel.assetName, detail);
+            return {};
+        }
+        return folder;
     };
     m_askPreflight = [this](const lod_preflight::Findings &f, const QString &text) {
         QWidget *w = m_shell.dialogParent();
@@ -214,11 +288,12 @@ std::optional<LodFlow::Context> LodFlow::context(bool tell)
     return c;
 }
 
-ProcessLogDialog::Labels LodFlow::labelsFor(const QString &label) const
+ProcessLogDialog::Labels LodFlow::labelsFor(const QString &label,
+                                            const QString &header) const
 {
     ProcessLogDialog::Labels l;
     l.title       = T(Tk::tools_dialog_title) + QStringLiteral(" - ") + label;
-    l.header      = T(Tk::tools_dialog_header).arg(label);
+    l.header      = header.isEmpty() ? T(Tk::tools_dialog_header).arg(label) : header;
     l.command     = T(Tk::tools_dialog_command);
     l.running     = T(Tk::tools_dialog_running);
     l.cancel      = T(Tk::tools_dialog_cancel);
@@ -241,7 +316,7 @@ tool_runner::Result LodFlow::runTool(const Context &ctx, const Run &run)
     }
     emit                      toolStarted(run.label);
     const tool_runner::Result result =
-        m_run(labelsFor(run.label), cmd, preset, run.logPath, run.outputDir);
+        m_run(labelsFor(run.label, run.header), cmd, preset, run.logPath, run.outputDir);
     emit toolFinished();
     return result;
 }
@@ -514,12 +589,13 @@ void LodFlow::applyFix(const Context &ctx, const lod_preflight::Finding &finding
             [this, ctx] { runPreflight(ctx); }, Qt::SingleShotConnection);
         m_deploy.onDeployBethesda();
         return;
-    case Fix::QuickAutoClean:
-        // The guided cleaning is its own step (coming); until then the report
-        // says how, and the Run-tool dialog has the preset.
-        if (QWidget *w = m_shell.dialogParent())
-            ui::info(w, T(Tk::lod_preflight_title), T(Tk::lod_pf_deleted_refs_how));
+    case Fix::QuickAutoClean: {
+        QStringList plugins;
+        for (const QString &line : finding.detail)
+            plugins << line.section(QLatin1Char('	'), 0, 0);
+        if (cleanMasters(ctx, plugins)) runPreflight(ctx);
         return;
+    }
     case Fix::PickToolFolder: {
         const QString dir =
             m_pickToolFolder(Settings::toolDir(ctx.gameId, QStringLiteral("dyndolod")));
@@ -714,6 +790,151 @@ void LodFlow::abortWizard(const QString &title, const QString &body)
 {
     m_shell.reportResult(title, body, /*warning=*/true);
     finishWizard(false);
+}
+
+// -- Tools > Clean the game's masters with xEdit QuickAutoClean ----------------
+
+QString LodFlow::ensureXEdit(const Context &ctx)
+{
+    const tool_presets::Preset *qac =
+        tool_presets::find(tool_presets::Kind::XEditQuickAutoClean);
+    if (!qac) return {};
+    const auto hasExe = [&](const QString &dir) {
+        return !dir.isEmpty() &&
+               !firstExistingExe(dir, tool_presets::exeCandidatesFor(*qac, ctx.gameId))
+                    .isEmpty();
+    };
+    QString dir = Settings::toolDir(ctx.gameId, QStringLiteral("xedit"));
+    if (hasExe(dir)) return dir;
+    switch (m_askXEditSource()) {
+    case XEditSource::Cancel:
+        return {};
+    case XEditSource::Pick:
+        dir = m_pickXEditFolder(dir);
+        break;
+    case XEditSource::Download: {
+        QString error;
+        dir = m_download(tool_fetch::defaultToolsRoot(), &error);
+        if (dir.isEmpty()) {
+            m_shell.reportResult(T(Tk::lod_qac_title), error, /*warning=*/true);
+            return {};
+        }
+        break;
+    }
+    }
+    if (!hasExe(dir)) {
+        if (!dir.isEmpty())
+            m_shell.reportResult(T(Tk::lod_qac_title), T(Tk::lod_qac_no_exe).arg(dir),
+                                 /*warning=*/true);
+        return {};
+    }
+    Settings::setToolDir(ctx.gameId, QStringLiteral("xedit"), dir);
+    return dir;
+}
+
+QString LodFlow::backupMasters(const Context &ctx, const QStringList &plugins)
+{
+    const QString dir = ctx.modsDir + QStringLiteral("/_Original_Master_Backups");
+    QDir().mkpath(dir);
+    for (const QString &plugin : plugins) {
+        const QString src = caseless::resolve(ctx.dataDir, plugin);
+        if (src.isEmpty()) continue;
+        const QString dst = dir + QLatin1Char('/') + QFileInfo(src).fileName();
+        // Never over an existing copy: that one IS the original.
+        if (QFileInfo::exists(dst)) continue;
+        if (!QFile::copy(src, dst) || QFileInfo(dst).size() != QFileInfo(src).size()) {
+            QFile::remove(dst);
+            qCWarning(logging::lcTools) << "qac: could not copy" << src << "to" << dst;
+            return {};
+        }
+        qCInfo(logging::lcTools) << "qac: kept the original" << src << "as" << dst;
+    }
+    // A row, so the originals travel with the library and can be deployed
+    // back; disabled, so they never are by accident.
+    if (registerOutput(dir) == Registered::Missing) return {};
+    m_shell.setRowChecked(rowIdFor(dir), false);
+    return dir;
+}
+
+bool LodFlow::cleanMasters(const Context &ctx, const QStringList &plugins)
+{
+    const tool_presets::Preset *qac =
+        tool_presets::find(tool_presets::Kind::XEditQuickAutoClean);
+    if (!qac || plugins.isEmpty()) return false;
+    const QString xeditDir = ensureXEdit(ctx);
+    if (xeditDir.isEmpty()) return false;
+    const QString backupDir = backupMasters(ctx, plugins);
+    if (backupDir.isEmpty()) {
+        m_shell.reportResult(T(Tk::lod_qac_title), T(Tk::lod_qac_backup_failed),
+                             /*warning=*/true);
+        return false;
+    }
+    const QString exe =
+        firstExistingExe(xeditDir, tool_presets::exeCandidatesFor(*qac, ctx.gameId));
+    tool_presets::Paths paths = ctx.paths;
+    paths.toolDir             = xeditDir;
+    const QString baseMaster  = tool_presets::baseMaster(ctx.gameId);
+
+    QStringList cleaned;
+    for (const QString &plugin : plugins) {
+        Run run;
+        run.preset         = qac;
+        run.label          = QStringLiteral("xEdit QuickAutoClean: ") + plugin;
+        run.header         = T(Tk::lod_qac_header).arg(plugin);
+        run.exePath        = exe;
+        run.args           = tool_presets::arguments(*qac, ctx.gameId, paths, plugin);
+        run.registerOutput = false;
+        run.logPath        = tool_presets::logPath(*qac, paths, ctx.gameId);
+        const tool_runner::Result r = runTool(ctx, run);
+        if (r.judgement.verdict == tool_presets::Verdict::Cancelled) {
+            m_shell.showStatus(T(Tk::lod_tool_cancelled).arg(run.label), 8000);
+            return false;
+        }
+        if (r.judgement.verdict == tool_presets::Verdict::Failed) {
+            m_shell.reportResult(T(Tk::tools_failed_title).arg(run.label),
+                                 T(Tk::tools_failed_body)
+                                     .arg(r.judgement.reason,
+                                          r.judgement.evidence.join(QLatin1Char('\n'))),
+                                 /*warning=*/true);
+            return false;
+        }
+        // Success or Uncertain alike: the plugin itself is the verdict.
+        const plugin_deleted::Report after =
+            plugin_deleted::scan(caseless::resolve(ctx.dataDir, plugin), baseMaster);
+        if (!after.valid || after.dirty()) {
+            m_shell.reportResult(T(Tk::lod_qac_title),
+                                 T(Tk::lod_qac_still_dirty).arg(plugin, backupDir),
+                                 /*warning=*/true);
+            return false;
+        }
+        cleaned << plugin;
+        qCInfo(logging::lcTools) << "qac: cleaned" << plugin;
+    }
+    m_shell.reportResult(T(Tk::lod_qac_title),
+                         T(Tk::lod_qac_done).arg(cleaned.join(QStringLiteral(", "))) +
+                             QStringLiteral("\n\n") +
+                             T(Tk::lod_qac_backup_done).arg(backupDir),
+                         /*warning=*/false);
+    return true;
+}
+
+void LodFlow::onRunQuickAutoClean()
+{
+    const std::optional<Context> ctx = context(/*tell=*/true);
+    if (!ctx) return;
+    const QStringList names =
+        tool_presets::officialMastersToScan(ctx->gameId) +
+        lod_preflight::creationClubMasters(m_deploy.gameRoot(), ctx->dataDir);
+    const lod_preflight::Scan scan = lod_preflight::scanMasters(
+        ctx->dataDir, names, tool_presets::baseMaster(ctx->gameId));
+    if (scan.dirty.isEmpty()) {
+        m_shell.reportResult(T(Tk::lod_qac_title), T(Tk::lod_qac_nothing),
+                             /*warning=*/false);
+        return;
+    }
+    QStringList plugins;
+    for (const lod_preflight::DeletedRefs &d : scan.dirty) plugins << d.plugin;
+    cleanMasters(*ctx, plugins);
 }
 
 // -- Tools > Run a tool in the game's Proton prefix ---------------------------
