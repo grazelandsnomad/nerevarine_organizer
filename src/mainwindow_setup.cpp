@@ -287,6 +287,7 @@ void MainWindow::setupMenuBar()
     // (lod_flow.h). The whole menu goes for games none of them know;
     // updateGameButton() keeps it in step with the profile.
     m_toolsMenu = menuBar()->addMenu(T(Tk::menu_tools));
+    m_toolsMenu->setToolTipsVisible(true);
     m_actGenerateLods = m_toolsMenu->addAction(T(Tk::tools_generate_lods), m_lodFlow,
                                                &LodFlow::onGenerateLods);
     m_actGenerateLods->setVisible(lodWizardVisibleFor(currentProfile().id));
@@ -579,6 +580,14 @@ void MainWindow::setupToolbar()
     auto *actSep = tb->addAction(T("toolbar_add_separator"), this, &MainWindow::onAddSeparator);
     tintText(tb->widgetForAction(actSep), QColor(QStringLiteral("#c0392b")));
 
+    // Generate LODs, for the games DynDOLOD knows (gated in updateGameButton).
+    // Enabled only while the LODs are missing or stale for this list; the
+    // tooltip says which (LodFlow::lodStateChanged). An hour of generation is
+    // what a grey button saves.
+    m_actGenerateLodsTb =
+        tb->addAction(T(Tk::toolbar_generate_lods), m_lodFlow, &LodFlow::onGenerateLods);
+    tintText(tb->widgetForAction(m_actGenerateLodsTb), QColor(QStringLiteral("#1a8a1a")));
+
     auto *actSortSeps = tb->addAction(T("toolbar_sort_separators"),
                                        this, &MainWindow::onSortSeparators);
     tintText(tb->widgetForAction(actSortSeps), QColor(QStringLiteral("#6a1b9a")));
@@ -762,6 +771,8 @@ void MainWindow::setupToolbar()
     m_tbCustom->registerAction("launch_openmw_launcher",m_actLaunchLauncher,      T("toolbar_launch_launcher"));
     m_tbCustom->registerAction("sort_loot",             m_actSortLoot,            T("toolbar_sort_loot"),            /*defaultVisible=*/false);
     m_tbCustom->registerAction("add_separator",         actSep,                   T("toolbar_add_separator"));
+    m_tbCustom->registerAction("generate_lods", m_actGenerateLodsTb,
+                               T(Tk::toolbar_generate_lods));
     m_tbCustom->registerAction("sort_separators",       actSortSeps,              T("toolbar_sort_separators"),      /*defaultVisible=*/false);
     m_tbCustom->registerAction("forbidden_mods",        actForbidden,             T("menu_forbidden_mods"));
     m_tbCustom->registerAction("remove_mod",            actRemove,                T("toolbar_remove"),               /*defaultVisible=*/false);
@@ -1954,6 +1965,7 @@ void MainWindow::updateGameButton()
     if (m_actTuneSkyrimIni)
         m_actTuneSkyrimIni->setVisible(adapter && !adapter->prefsIniName().isEmpty());
     setProfileVis(m_actSortLoot,            !lootGameFor(curId).isEmpty());
+    setProfileVis(m_actGenerateLodsTb, lodWizardVisibleFor(curId));
     // Mods-menu twin of the toolbar LOOT action: not subject to the
     // user-visibility gate in m_tbCustom->applyVisibility(), so toggle it
     // with the plain QAction API.

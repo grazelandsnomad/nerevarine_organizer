@@ -7,6 +7,7 @@
 #include "launch_warnings.h"
 #include "launch_watch.h"
 #include "async_guarded.h"
+#include "bethesda_deploy.h"
 #include "caseless_fs.h"
 #include "game_adapter.h"
 #include "logging.h"
@@ -16,6 +17,7 @@
 #include "settings.h"
 #include "tool_fetch.h"
 #include "translator.h"
+#include "user_state_paths.h"
 #include "window_shell.h"
 
 #include <QCheckBox>
@@ -33,6 +35,7 @@
 #include <QMessageBox>
 #include <QNetworkAccessManager>
 #include <QProgressDialog>
+#include <QSaveFile>
 #include <QProcess>
 #include <QPushButton>
 #include <QStandardPaths>
@@ -50,6 +53,45 @@ QString scratchDir()
 {
     return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) +
            QStringLiteral("/xedit");
+}
+
+// Where the LOD fingerprint lives: beside the deploy manifest, keyed the same
+// way, so each modlist profile has its own.
+QString lodStatePath(const QString &modlistPath)
+{
+    const QString key = QFileInfo(modlistPath).completeBaseName();
+    return resolveUserStatePath(QStringLiteral("lod_generated_") + key +
+                                QStringLiteral(".fingerprint"));
+}
+
+QString readSmall(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    return QString::fromUtf8(f.read(256)).trimmed();
+}
+
+void writeSmall(const QString &path, const QString &text)
+{
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(text.toUtf8());
+    f.commit();
+}
+
+const char *lodStateName(LodFlow::LodState s)
+{
+    switch (s) {
+    case LodFlow::LodState::Unsupported:
+        return "unsupported";
+    case LodFlow::LodState::Never:
+        return "never";
+    case LodFlow::LodState::Stale:
+        return "stale";
+    case LodFlow::LodState::Current:
+        return "current";
+    }
+    return "?";
 }
 
 const tool_presets::Preset &customPreset()
@@ -782,9 +824,13 @@ void LodFlow::finishWizard(bool ok)
               << T(Tk::lod_report_next);
         m_shell.reportResult(T(Tk::lod_report_title), lines.join(QLatin1Char('\n')),
                              !w->notes.isEmpty());
+        // What the LODs were made from, so the button can tell when the list
+        // has moved on. The output rows are already registered and are left out.
+        writeSmall(lodStatePath(m_shell.modlistPath()), lodFingerprint());
     }
     qCInfo(logging::lcTools) << "lod: wizard" << (ok ? "finished" : "stopped");
     emit wizardFinished(ok);
+    refreshLodState();
 }
 
 void LodFlow::abortWizard(const QString &title, const QString &body)
@@ -936,6 +982,88 @@ void LodFlow::onRunQuickAutoClean()
     QStringList plugins;
     for (const lod_preflight::DeletedRefs &d : scan.dirty) plugins << d.plugin;
     cleanMasters(*ctx, plugins);
+}
+
+// -- The LODs button: are the LODs the list's? -----------------------------------
+
+QString LodFlow::lodFingerprint() const
+{
+    // The deploy's digest (DeployFlow::deployFingerprint) over the same rows,
+    // minus the wizard's own: TexGen_Output, DynDOLOD_Output and the masters'
+    // backup folder, which the wizard itself adds, re-dates and moves.
+    tool_presets::Paths paths;
+    paths.modsDir = m_shell.modsDir();
+    QSet<QString> own;
+    for (tool_presets::Kind kind :
+         {tool_presets::Kind::TexGen, tool_presets::Kind::DynDOLOD})
+        if (const tool_presets::Preset *p = tool_presets::find(kind))
+            own.insert(QDir::cleanPath(tool_presets::outputDir(*p, paths)));
+    own.insert(
+        QDir::cleanPath(paths.modsDir + QStringLiteral("/_Original_Master_Backups")));
+
+    QStringList         mods;
+    const ModlistModel &model = const_cast<WindowShell &>(m_shell).model();
+    for (int i : m_shell.rowOrderForPersist()) {
+        const ModEntry &it = model.at(i);
+        if (!it.isMod() || !it.checked || !it.isInstalled() || it.modPath.isEmpty())
+            continue;
+        if (own.contains(QDir::cleanPath(it.modPath))) continue;
+        mods << it.modPath + QLatin1Char('\t') + it.dateAdded.toString(Qt::ISODate);
+    }
+    return bethesda_deploy::sourceFingerprint(mods, m_shell.loadOrder());
+}
+
+LodFlow::LodState LodFlow::lodState() const
+{
+    if (!m_shell.hasProfile()) return LodState::Unsupported;
+    const QString               id      = m_shell.currentGameId();
+    const GameAdapter          *adapter = GameAdapterRegistry::find(id);
+    const tool_presets::Preset *dyn = tool_presets::find(tool_presets::Kind::DynDOLOD);
+    if (!adapter || adapter->dataSubdir().isEmpty() || !dyn ||
+        !tool_presets::supports(*dyn, id))
+        return LodState::Unsupported;
+
+    // The DynDOLOD output has to be a ticked, installed row, or the LODs are
+    // not in the game whatever was generated.
+    tool_presets::Paths paths;
+    paths.modsDir              = m_shell.modsDir();
+    const QString       dynOut = QDir::cleanPath(tool_presets::outputDir(*dyn, paths));
+    bool                outputPresent = false;
+    const ModlistModel &model         = const_cast<WindowShell &>(m_shell).model();
+    for (const ModEntry &e : model.all())
+        if (e.isMod() && e.checked && e.isInstalled() &&
+            QDir::cleanPath(e.modPath) == dynOut) {
+            outputPresent = true;
+            break;
+        }
+    const QString recorded = readSmall(lodStatePath(m_shell.modlistPath()));
+    if (recorded.isEmpty() || !outputPresent) return LodState::Never;
+    return recorded == lodFingerprint() ? LodState::Current : LodState::Stale;
+}
+
+void LodFlow::refreshLodState()
+{
+    if (!m_shell.installStatusSettled()) return;
+    const LodState state = lodState();
+    QString        tip;
+    switch (state) {
+    case LodState::Unsupported:
+        break;
+    case LodState::Never:
+        tip = T(Tk::toolbar_generate_lods_tip_never);
+        break;
+    case LodState::Stale:
+        tip = T(Tk::toolbar_generate_lods_tip_stale);
+        break;
+    case LodState::Current:
+        tip = T(Tk::toolbar_generate_lods_tip_current);
+        break;
+    }
+    if (!m_lodStateKnown || state != m_lastLodState)
+        qCInfo(logging::lcTools).nospace() << "lod: state=" << lodStateName(state);
+    m_lastLodState  = state;
+    m_lodStateKnown = true;
+    emit lodStateChanged(state, tip);
 }
 
 // -- Tools > Run a tool in the game's Proton prefix ---------------------------

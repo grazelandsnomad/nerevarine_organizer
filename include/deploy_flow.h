@@ -192,6 +192,11 @@ signals:
     // game folder, so what the toolbar offers from it (Start ScriptHook) is
     // looked at again.
     void gameFolderChanged();
+    // updateDeployHint ran: the list's derived state was just re-evaluated
+    // (every save, a profile switch, the install probe landing, a deploy).
+    // Emitted before its own early returns, so it fires even without a banner;
+    // what listens (the LODs button) applies its own guards.
+    void deployStateChanged();
 
 private:
     // The deploy proper, once the game's downloads have moved: gathers the

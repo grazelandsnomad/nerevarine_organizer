@@ -760,6 +760,52 @@ void testWizard()
     check("the deploys ran quietly: one report in all", rig.shell.reports.size() == 1,
           QString::number(rig.shell.reports.size()));
 
+    // The button's question: are these the LODs for this list?
+    using LodState = LodFlow::LodState;
+    check("the LODs are current for the list now",
+          rig.flow.lodState() == LodState::Current);
+    const QString lodRecord =
+        resolveUserStatePath(QStringLiteral("lod_generated_modlist.fingerprint"));
+    check("and the record sits beside the manifest", QFileInfo::exists(lodRecord));
+    const QUuid resourcesRow = rig.shell.modelStore.rowId(0);
+    rig.shell.setRowChecked(resourcesRow, false);
+    check("a mod unticked: stale", rig.flow.lodState() == LodState::Stale);
+    rig.shell.setRowChecked(resourcesRow, true);
+    check("ticked again: current - the record is content, not time",
+          rig.flow.lodState() == LodState::Current);
+    rig.shell.loadOrderValue << QStringLiteral("Another.esp");
+    check("the load order changed: stale", rig.flow.lodState() == LodState::Stale);
+    rig.shell.loadOrderValue.removeLast();
+    const QUuid dynRow = rig.shell.modelStore.rowId(rig.shell.modelStore.count() - 1);
+    rig.shell.setRowChecked(dynRow, false);
+    check("DynDOLOD_Output unticked: never - the LODs are not in the game",
+          rig.flow.lodState() == LodState::Never);
+    rig.shell.setRowChecked(dynRow, true);
+    check("and back", rig.flow.lodState() == LodState::Current);
+    int      emitted = 0;
+    QString  lastTip;
+    LodState lastState = LodState::Unsupported;
+    QObject::connect(&rig.flow, &LodFlow::lodStateChanged,
+                     [&](LodState st, const QString &tip) {
+                         ++emitted;
+                         lastState = st;
+                         lastTip   = tip;
+                     });
+    rig.shell.settled = false;
+    rig.flow.refreshLodState();
+    check("no answer while the install probe has not settled", emitted == 0);
+    rig.shell.settled = true;
+    rig.flow.refreshLodState();
+    check("refresh emits the state with its tooltip",
+          emitted == 1 && lastState == LodState::Current &&
+              lastTip == T(Tk::toolbar_generate_lods_tip_current));
+    int deployStates = 0;
+    QObject::connect(&rig.deploy, &DeployFlow::deployStateChanged,
+                     [&] { ++deployStates; });
+    rig.deploy.updateDeployHint();
+    check("the deploy hint says it ran even without a banner", deployStates == 1);
+    QFile::remove(lodRecord);
+
     QFile::remove(manifest);
     QFile::remove(
         resolveUserStatePath(QStringLiteral("deploy_manifest_modlist.fingerprint")));
@@ -902,6 +948,29 @@ void testQuickAutoCleanWithNothingToClean()
               rig.shell.reports.first().second == T(Tk::lod_qac_nothing) &&
               !QFileInfo::exists(rig.root + QStringLiteral("/ran.txt")));
 }
+
+void testLodStateWithoutARecord()
+{
+    std::cout << "\n[lod_flow: the LODs button before any run]\n";
+    using LodState = LodFlow::LodState;
+    PreRig rig(false, false);
+    check("nothing recorded: never", rig.flow.lodState() == LodState::Never);
+    int     emitted = 0;
+    QString tip;
+    QObject::connect(&rig.flow, &LodFlow::lodStateChanged,
+                     [&](LodState, const QString &t) {
+                         ++emitted;
+                         tip = t;
+                     });
+    rig.flow.refreshLodState();
+    check("the tooltip says so",
+          emitted == 1 && tip == T(Tk::toolbar_generate_lods_tip_never));
+
+    Rig morrowind(Mood::Finishes);
+    morrowind.shell.gameId = QStringLiteral("morrowind");
+    check("a game DynDOLOD does not know: unsupported",
+          morrowind.flow.lodState() == LodState::Unsupported);
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -924,6 +993,7 @@ int main(int argc, char **argv)
     testWizardStopsOnAFailedTool();
     testQuickAutoClean();
     testQuickAutoCleanWithNothingToClean();
+    testLodStateWithoutARecord();
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;
 }

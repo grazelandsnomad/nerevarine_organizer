@@ -104,6 +104,21 @@ public:
     // Missing when the folder does not exist. Never makes a second row.
     enum class Registered { Missing, Added, Reused };
 
+    // Whether the LODs in the list are the LODs for the list. Recorded when the
+    // wizard finishes: the digest of the enabled mods and the load order, the
+    // wizard's own output rows left out (registering them must not make the
+    // result stale). Never when nothing was recorded or the DynDOLOD_Output
+    // row is gone, disabled or uninstalled - whatever was generated once, it
+    // is not in the game. The toolbar's LODs button is enabled unless Current.
+    enum class LodState { Unsupported, Never, Stale, Current };
+    Q_ENUM(LodState)
+    QString  lodFingerprint() const;
+    LodState lodState() const;
+    // Recomputes and emits lodStateChanged. Nothing while the install probe
+    // has not settled: the rows are still assumptions then, and the probe's
+    // epilogue asks again.
+    void refreshLodState();
+
     // The guided cleaning: xEdit found (downloaded or picked), the originals
     // copied to <modsDir>/_Original_Master_Backups and that folder a DISABLED
     // row at the bottom, then QuickAutoClean on each plugin and a rescan.
@@ -191,6 +206,8 @@ signals:
     // The wizard ended: the output rows are registered and deployed (ok), or
     // a step failed, was cancelled, or a deploy did not run.
     void wizardFinished(bool ok);
+    // The LODs button's state and the tooltip that explains it.
+    void lodStateChanged(LodFlow::LodState state, const QString &tooltip);
 
 private:
     ProcessLogDialog::Labels labelsFor(const QString &label,
@@ -250,4 +267,6 @@ private:
     std::function<bool(const QString &)>    m_gameRunning;
     std::function<QString(const QString &)> m_pickToolFolder;
     QTimer                                 *m_progressTimer = nullptr;
+    LodState                                m_lastLodState  = LodState::Unsupported;
+    bool                                    m_lodStateKnown = false;
 };

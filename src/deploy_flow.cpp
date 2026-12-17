@@ -1997,6 +1997,7 @@ void DeployFlow::markDeployStale(const QString &modlistFile)
 // banner would be noise.
 void DeployFlow::updateDeployHint()
 {
+    emit          deployStateChanged();
     NotifyBanner *notify = m_shell.notify();
     if (!notify || !m_shell.hasProfile()) return;
 

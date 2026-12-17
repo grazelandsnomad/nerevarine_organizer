@@ -547,6 +547,19 @@ MainWindow::MainWindow(QWidget *parent)
         statusBar()->clearMessage();
         m_libraryFlow->adoptNewFolders();
     });
+    // The LODs button follows the list: every re-evaluation of the deploy
+    // state asks the flow again, and the flow says whether the LODs are the
+    // list's. Both the toolbar button and the Tools menu entry follow.
+    connect(m_deployFlow, &DeployFlow::deployStateChanged, m_lodFlow,
+            &LodFlow::refreshLodState);
+    connect(m_lodFlow, &LodFlow::lodStateChanged, this,
+            [this](LodFlow::LodState state, const QString &tip) {
+                for (QAction *a : {m_actGenerateLodsTb, m_actGenerateLods}) {
+                    if (!a) continue;
+                    a->setEnabled(state != LodFlow::LodState::Current);
+                    a->setToolTip(tip);
+                }
+            });
     setupMenuBar();
     setupToolbar();
     setupCentralWidget();

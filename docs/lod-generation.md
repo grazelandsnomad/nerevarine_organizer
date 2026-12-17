@@ -20,6 +20,14 @@ the bookkeeping around it.
 
 ## Tools > Generate LODs
 
+The same wizard sits on the toolbar as **▲ LODs**, right of the Separator button,
+for the games DynDOLOD knows. The button is enabled while the LODs are missing or
+stale for this list and grey, with the reason in its tooltip, while they are
+current. "Current" means the enabled mods and the load order are what they were
+when the wizard last finished; the wizard's own output rows do not count. Tick,
+untick, reinstall or reorder anything and the button comes back; untick or lose
+`DynDOLOD_Output` and it reads as never generated.
+
 1. **Pre-flight.** The organizer checks the tool folder, the two DynDOLOD mods,
    two full tree overhauls both active, the game running, and whether the list
    is deployed. It also reads the game's own master files (`Update.esm`,
