@@ -292,7 +292,36 @@ QString stripLanguageTail(const QString &modName, const QString &targetLanguage,
     }
 
     while (!s.isEmpty() && isSeparator(s.back())) s.chop(1);
-    if (!found || s.isEmpty()) return {};
+    if (!found) {
+        // Fallback for notes/tags appended AFTER an explicit language word
+        // (e.g. "Beyond Skyrim Bruma SPANISH 2.0.1 pujar a nexus",
+        // "Faultier's PBR Skyrim - SPANISH pujar a nexus",
+        // "USSEP Spanish con Voces"). Only real language-name words count here
+        // (not bare 2-letter ISO codes, not bare "Translation", and never at
+        // the start of the name), and pairsOnce still requires an installed
+        // base mod matching the stripped prefix.
+        const QString full = modName.trimmed();
+        auto isTokenBreak = [](QChar c) {
+            return isSeparator(c) || c == QLatin1Char('(') || c == QLatin1Char(')')
+                || c == QLatin1Char('[') || c == QLatin1Char(']');
+        };
+        int pos = full.size();
+        while (pos > 0) {
+            while (pos > 0 && isTokenBreak(full.at(pos - 1))) --pos;
+            const int end = pos;
+            while (pos > 0 && !isTokenBreak(full.at(pos - 1))) --pos;
+            const int start = pos;
+            if (start == 0 || end <= start) break;
+            QString named;
+            if (claimsLanguage(full.mid(start, end - start), targetLanguage,
+                               /*allowIso=*/false, &named)
+                && !named.isEmpty()) {
+                return stripLanguageTail(full.left(end), targetLanguage, language);
+            }
+        }
+        return {};
+    }
+    if (s.isEmpty()) return {};
     if (language) *language = lang;
     return s;
 }

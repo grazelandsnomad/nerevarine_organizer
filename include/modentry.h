@@ -124,7 +124,9 @@ struct ModEntry {
     // did not carry. Same meaning as the ModRole comments in modroles.h.
     QString     pendingArchive;            // ModRole::PendingArchive
     QString     translationPartner;        // ModRole::TranslationPartner
+    QString     translationPartnerPath;    // ModRole::TranslationPartnerPath
     bool        isTranslationOfOther = false;
+    bool        translationAboveSource = false;
     QString     fileSuperseded;            // ModRole::FileSuperseded
     qint64      pendingFileId = 0;         // ModRole::PendingFileId
     bool        awaitingUpdateDownload = false;

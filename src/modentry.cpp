@@ -114,7 +114,9 @@ const RoleField kRoleTable[] = {
     NRV_ROLE(ModRole::MergeTargetPath, mergeTargetPath, toString),
 
     NRV_ROLE(ModRole::TranslationPartner, translationPartner, toString),
+    NRV_ROLE(ModRole::TranslationPartnerPath, translationPartnerPath, toString),
     NRV_ROLE(ModRole::IsTranslationOfOther, isTranslationOfOther, toBool),
+    NRV_ROLE(ModRole::TranslationAboveSource, translationAboveSource, toBool),
     NRV_ROLE(ModRole::TranslationState, translationState, toInt),
     NRV_ROLE(ModRole::TranslationDetail, translationDetail, toStringList),
     NRV_ROLE(ModRole::TranslationInProgress, translationInProgress, toInt),

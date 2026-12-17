@@ -59,8 +59,13 @@ namespace ModRole {
     constexpr int TranslationOf     = Qt::UserRole + 55; // QString mod path, or "-"
     // Resolved for painting, not persisted: the partner's display name, and
     // whether THIS row is the translation (rather than the source).
-    constexpr int TranslationPartner   = Qt::UserRole + 56; // QString
-    constexpr int IsTranslationOfOther = Qt::UserRole + 57; // bool
+    constexpr int TranslationPartner     = Qt::UserRole + 56; // QString
+    constexpr int IsTranslationOfOther   = Qt::UserRole + 57; // bool
+    // Resolved for painting, not persisted: true when this translation sits
+    // ABOVE the mod it translates in canonical load order (so the source mod
+    // overwrites it), plus the resolved partner path for the 1-click move fix.
+    constexpr int TranslationAboveSource = Qt::UserRole + 72; // bool
+    constexpr int TranslationPartnerPath = Qt::UserRole + 73; // QString
     // The Nexus FILE this row was installed from (not the mod: that is in
     // NexusUrl). Persisted. The page URL and a date cannot tell an archived
     // file from a current one - Tamriel Data (HD) 25.05 stayed "up to date"

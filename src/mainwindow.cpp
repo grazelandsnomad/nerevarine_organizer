@@ -4300,17 +4300,23 @@ void MainWindow::applyTranslationPairs()
     // setup, which runs before the list widget is built.
     if (!m_modList) return;
 
-    // Path -> the name the user sees, so the caption can name the partner the
-    // way the list does rather than by folder.
+    // Path -> the name the user sees, and its canonical load-order position
+    // (rowOrderForPersist, so a temporary Size/Date view sort never flags a
+    // correctly ordered translation as sitting above its source).
     QHash<QString, QString> nameByPath;
+    QHash<QString, int>     loadPosByPath;
     const QList<ModEntry> modRows = m_model.all();
-    for (int i = 0; i < modRows.size(); ++i) {
-        const ModEntry &it = modRows.at(i);
+    const QList<int>        loadOrder = rowOrderForPersist();
+    for (int pos = 0; pos < loadOrder.size(); ++pos) {
+        const int row = loadOrder.at(pos);
+        if (row < 0 || row >= modRows.size()) continue;
+        const ModEntry &it = modRows.at(row);
         if (!it.isMod()) continue;
         const QString path = it.modPath;
         if (path.isEmpty()) continue;
         const QString custom = it.customName;
         nameByPath.insert(path, custom.isEmpty() ? it.displayName.trimmed() : custom);
+        if (!loadPosByPath.contains(path)) loadPosByPath.insert(path, pos);
     }
 
     // A save sets a role on every row, and each one comes back here through
@@ -4330,8 +4336,10 @@ void MainWindow::applyTranslationPairs()
             // "Not a translation of another mod", said by hand. Before the
             // names were read this was simply an empty field, which the next
             // pass would have filled straight back in.
-            it->setData(ModRole::TranslationPartner,   QVariant());
+            it->setData(ModRole::TranslationPartner, QVariant());
+            it->setData(ModRole::TranslationPartnerPath, QVariant());
             it->setData(ModRole::IsTranslationOfOther, false);
+            it->setData(ModRole::TranslationAboveSource, false);
             continue;
         }
         const QString ownPath = it->data(ModRole::ModPath).toString();
@@ -4345,12 +4353,19 @@ void MainWindow::applyTranslationPairs()
         // list any more names nothing worth painting.
         const QString partnerName = nameByPath.value(partnerPath);
         if (partnerPath.isEmpty() || partnerName.isEmpty()) {
-            it->setData(ModRole::TranslationPartner,   QVariant());
+            it->setData(ModRole::TranslationPartner, QVariant());
+            it->setData(ModRole::TranslationPartnerPath, QVariant());
             it->setData(ModRole::IsTranslationOfOther, false);
+            it->setData(ModRole::TranslationAboveSource, false);
             continue;
         }
-        it->setData(ModRole::TranslationPartner,   partnerName);
+        const int  ownPos      = loadPosByPath.value(ownPath, -1);
+        const int  partnerPos  = loadPosByPath.value(partnerPath, -1);
+        const bool aboveSource = (ownPos >= 0 && partnerPos >= 0 && ownPos < partnerPos);
+        it->setData(ModRole::TranslationPartner, partnerName);
+        it->setData(ModRole::TranslationPartnerPath, partnerPath);
         it->setData(ModRole::IsTranslationOfOther, true);
+        it->setData(ModRole::TranslationAboveSource, aboveSource);
     }
     // Signals were blocked for the loop, so ask for the repaint directly.
     m_modList->viewport()->update();

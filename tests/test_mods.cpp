@@ -1553,6 +1553,34 @@ static void testRowCaptionPrecedence()
     });
     check("an overwrite still takes the slot from it",
           pairLoses.loseKind == LoseKind::OverwrittenBy, pairLoses.lose);
+
+    // A translation sitting ABOVE its source mod is a red actionable error:
+    // it outranks the generic "overwritten by" conflict line AND shows even
+    // when both notice toggles are off.
+    const auto aboveOverConflict = with([](auto &in) {
+        in.conflictNotices        = true;
+        in.translationNotices     = false;
+        in.overwrittenBy          = {"SkyTEST\tx"};
+        in.isTranslationOfOther   = true;
+        in.translationAboveSource = true;
+        in.translationPartner     = QStringLiteral("SkyTEST");
+    });
+    check("translation above source outranks overwritten-by",
+          aboveOverConflict.lose == T("caption_translation_above").arg(QStringLiteral("SkyTEST"))
+              && aboveOverConflict.loseKind == LoseKind::TranslationAboveSource,
+          aboveOverConflict.lose);
+
+    const auto aboveQuiet = with([](auto &in) {
+        in.conflictNotices        = false;
+        in.translationNotices     = false;
+        in.isTranslationOfOther   = true;
+        in.translationAboveSource = true;
+        in.translationPartner     = QStringLiteral("SkyTEST");
+    });
+    check("translation above source still warns with all notices off",
+          aboveQuiet.lose == T("caption_translation_above").arg(QStringLiteral("SkyTEST"))
+              && aboveQuiet.loseKind == LoseKind::TranslationAboveSource,
+          aboveQuiet.lose);
 }
 
 // -- mod_row: the typed view of ItemType and InstallStatus -----------------

@@ -1338,6 +1338,16 @@ void MainWindow::onContextMenu(const QPoint &pos)
                     // shipped under a name nothing matches, or a pairing it read
                     // backwards. Persisted, and it wins over the scan.
                     menu.addSeparator();
+                    if (item->data(ModRole::TranslationAboveSource).toBool()) {
+                        const QString partnerPath = item->data(ModRole::TranslationPartnerPath).toString();
+                        const QString partnerName = item->data(ModRole::TranslationPartner).toString();
+                        if (!partnerPath.isEmpty() && !partnerName.isEmpty()) {
+                            menu.addAction(T("translate_move_below").arg(partnerName), this,
+                                           [this, item, partnerPath] {
+                                moveModAdjacentTo(item, partnerPath, /*after=*/true);
+                            });
+                        }
+                    }
                     const QString declared = item->data(ModRole::TranslationOf).toString();
                     // Offered whenever the row is marked at all, however it got
                     // marked: the names now mark rows nobody asked about, and
@@ -1348,18 +1358,22 @@ void MainWindow::onContextMenu(const QPoint &pos)
                             // The sentinel, not an empty field: empty means
                             // "nobody has said", and the name pass would fill
                             // it straight back in. See modroles.h.
-                            item->setData(ModRole::TranslationOf, QString(kNotATranslation));
-                            item->setData(ModRole::TranslationPartner,   QVariant());
-                            item->setData(ModRole::IsTranslationOfOther, false);
+                            item->setData(ModRole::TranslationOf,          QString(kNotATranslation));
+                            item->setData(ModRole::TranslationPartner,     QVariant());
+                            item->setData(ModRole::TranslationPartnerPath, QVariant());
+                            item->setData(ModRole::IsTranslationOfOther,   false);
+                            item->setData(ModRole::TranslationAboveSource, false);
                             saveModList();
                             m_modList->viewport()->update();
                         });
                     } else if (item->data(ModRole::IsTranslationOfOther).toBool()) {
                         menu.addAction(T("translate_not_a_translation"), this,
                                        [this, item] {
-                            item->setData(ModRole::TranslationOf, QString(kNotATranslation));
-                            item->setData(ModRole::TranslationPartner,   QVariant());
-                            item->setData(ModRole::IsTranslationOfOther, false);
+                            item->setData(ModRole::TranslationOf,          QString(kNotATranslation));
+                            item->setData(ModRole::TranslationPartner,     QVariant());
+                            item->setData(ModRole::TranslationPartnerPath, QVariant());
+                            item->setData(ModRole::IsTranslationOfOther,   false);
+                            item->setData(ModRole::TranslationAboveSource, false);
                             saveModList();
                             m_modList->viewport()->update();
                         });

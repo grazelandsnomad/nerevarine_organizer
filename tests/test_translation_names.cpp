@@ -474,6 +474,26 @@ void testAVersionAfterTheClaim()
                                   QStringLiteral("Thai Armor Pack 2")});
     check("a version does not turn a leading word into a claim",
           translation_names::pairs(word, QStringLiteral("thai")).isEmpty());
+
+    // Free-form notes after an explicit language name (e.g. local staging
+    // labels like "pujar a nexus" or "con Voces") still pair with the base.
+    const QList<Row> notes = mods({
+        QStringLiteral("Beyond Skyrim - Bruma SE"),
+        QStringLiteral("Beyond Skyrim Bruma SPANISH 2.0.1 pujar a nexus"),
+        QStringLiteral("Faultier's PBR Skyrim"),
+        QStringLiteral("Faultier's PBR Skyrim - SPANISH pujar a nexus"),
+        QStringLiteral("Unofficial Skyrim Special Edition Patch"),
+        QStringLiteral("Unofficial Skyrim Special Edition Patch - Spanish con Voces"),
+    });
+    check("trailing notes after version and language still pair",
+          sourceOf(notes, QStringLiteral("Beyond Skyrim Bruma SPANISH 2.0.1 pujar a nexus"))
+              == QStringLiteral("Beyond Skyrim - Bruma SE"));
+    check("trailing notes after dash-language still pair",
+          sourceOf(notes, QStringLiteral("Faultier's PBR Skyrim - SPANISH pujar a nexus"))
+              == QStringLiteral("Faultier's PBR Skyrim"));
+    check("trailing 'con Voces' after language still pairs",
+          sourceOf(notes, QStringLiteral("Unofficial Skyrim Special Edition Patch - Spanish con Voces"))
+              == QStringLiteral("Unofficial Skyrim Special Edition Patch"));
 }
 
 int main(int argc, char **argv)

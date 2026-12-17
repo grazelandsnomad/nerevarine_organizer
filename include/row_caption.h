@@ -47,6 +47,7 @@ struct Inputs {
     int         translationState = 0;        // 0 covered, 1 none, 2 partial
     int         translationInProgress = 0;
     bool        isTranslationOfOther = false;
+    bool        translationAboveSource = false; // sits above its source mod in load order
     QString     translationPartner;          // the mod it translates
     QStringList translationDetail;           // head: "...\t...\tuntranslated\ttotal"
 };
@@ -59,6 +60,7 @@ enum class LoseKind {
     InProgress,
     NoTranslation,
     PartlyTranslated,
+    TranslationAboveSource,
     TranslationOf,
 };
 

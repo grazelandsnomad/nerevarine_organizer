@@ -252,8 +252,9 @@ void ModListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     // The pair is worked out from two names and costs nothing, so it is read
     // whatever the toggle says - see row_caption.h. The three below are the
     // scan's, and are only there to read once it has run.
-    ci.isTranslationOfOther  = index.data(ModRole::IsTranslationOfOther).toBool();
-    ci.translationPartner    = index.data(ModRole::TranslationPartner).toString();
+    ci.isTranslationOfOther   = index.data(ModRole::IsTranslationOfOther).toBool();
+    ci.translationAboveSource = index.data(ModRole::TranslationAboveSource).toBool();
+    ci.translationPartner     = index.data(ModRole::TranslationPartner).toString();
     if (m_untranslatedNotices) {
         ci.translationState      = index.data(ModRole::TranslationState).toInt();
         ci.translationInProgress = index.data(ModRole::TranslationInProgress).toInt();
@@ -292,6 +293,7 @@ void ModListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     case row_caption::LoseKind::InProgress:
         capLoseColor = darkRow ? QColor(255, 178,  92) : QColor(204, 102, 0);   break;
     case row_caption::LoseKind::NoTranslation:
+    case row_caption::LoseKind::TranslationAboveSource:
         capLoseColor = darkRow ? QColor(255, 190, 190) : QColor(140, 12, 12);   break;
     case row_caption::LoseKind::TranslationOf:
         // Half saturation, to match the wash below. 4.8:1 on a light row,
@@ -459,15 +461,22 @@ void ModListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     // scan the user has to ask for meant it was never seen. The two reads
     // above already yield 0 while the toggle is off, so the order below still
     // holds exactly as written.
+    const bool aboveSourceHl = index.data(ModRole::TranslationAboveSource).toBool();
     const bool pairHl = hlRole == 0 && conflictHl == 0
                      && translationHl == 0 && startedHl == 0
+                     && !aboveSourceHl
                      && index.data(ModRole::IsTranslationOfOther).toBool();
+    // A translation sitting above the mod it translates gets the urgent red
+    // band even with the scan toggle off - the source mod overwrites it until
+    // the user moves it below.
+    if (hlRole == 0 && conflictHl == 0 && aboveSourceHl)
+        paintBand(painter, option.rect, QColor(200,  50,  50, 105), QColor(200,  40,  40));
     // Half strength: this one is on every translation in a list, standing,
     // and at full violet a Spanish list read as pages of purple. The wash
     // loses half its alpha and the stripe half its saturation.
-    if (pairHl)
+    else if (pairHl)
         paintBand(painter, option.rect, QColor(156, 39, 176, 20), QColor(156, 103, 170));
-    if (hlRole == 0 && conflictHl == 0 && (translationHl > 0 || startedHl > 0)) {
+    if (hlRole == 0 && conflictHl == 0 && !aboveSourceHl && (translationHl > 0 || startedHl > 0)) {
         const bool none = (translationHl == 1);
         QColor tint   = none ? QColor(200,  50,  50, 105) : QColor(210, 150, 20, 95);
         QColor stripe = none ? QColor(200,  40,  40)      : QColor(210, 140,  0);
@@ -1097,6 +1106,18 @@ bool ModListDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
                     QToolTip::showText(event->globalPos(), tip, view);
                     return true;
                 }
+            }
+        }
+
+        // Misordered translation (loads above the mod it translates) explains
+        // the red wash and how to fix it even when the untranslated toggle is off.
+        if (event->pos().x() < statusX
+            && index.data(ModRole::TranslationAboveSource).toBool()) {
+            const QString partner = index.data(ModRole::TranslationPartner).toString();
+            if (!partner.isEmpty()) {
+                QToolTip::showText(event->globalPos(),
+                                   T("tip_translation_above").arg(partner), view);
+                return true;
             }
         }
 

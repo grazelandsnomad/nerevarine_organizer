@@ -70,6 +70,15 @@ Caption choose(const Inputs &in)
             return c;
         }
     }
+    // A translation sitting above the mod it translates is shadowed by its own
+    // source and silently fails in-game. Flag it in red regardless of either
+    // notice toggle, outranking the generic "overwritten by" line so the user
+    // gets the actionable fix immediately.
+    if (in.translationAboveSource && !in.translationPartner.isEmpty()) {
+        c.lose     = T("caption_translation_above").arg(in.translationPartner);
+        c.loseKind = LoseKind::TranslationAboveSource;
+        return c;
+    }
     // Good news never takes the slot from a warning: a translation nearly
     // always overwrites its source's files, and "overwritten by" is the half
     // to act on.
