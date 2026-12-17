@@ -30,6 +30,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 
+#include <algorithm>
 #include <functional>
 #include <iostream>
 
@@ -357,6 +358,28 @@ void testHelpers()
                   QStringLiteral("dyndolod") &&
               LodFlow::toolDirKey(*tool_presets::find(
                   tool_presets::Kind::XEditQuickAutoClean)) == QStringLiteral("xedit"));
+
+    // The report view does not wrap, so the report has to: the real list reads
+    // 80 Creation Club masters, which joined on one line is a scrollbar.
+    lod_preflight::Facts facts;
+    for (int i = 0; i < 80; ++i)
+        facts.scannedMasters << QStringLiteral("ccbgssse%1-averylongishname.esl")
+                                    .arg(i, 3, 10, QLatin1Char('0'));
+    facts.absentMasters << QStringLiteral("Dragonborn.esm");
+    const QStringList lines = LodFlow::renderFindings({}, facts)
+                                  .split(QLatin1Char('\n'));
+    int longest = 0;
+    for (const QString &l : lines) longest = std::max(longest, int(l.size()));
+    check("no line of the report is wider than the window", longest <= 80,
+          QString::number(longest));
+    const int indented =
+        int(std::count_if(lines.cbegin(), lines.cend(), [](const QString &l) {
+            return l.startsWith(QStringLiteral("    ccbgssse"));
+        }));
+    check("and the names are all still there, indented under their heading",
+          LodFlow::renderFindings({}, facts).contains(QStringLiteral("ccbgssse079")) &&
+              indented > 1,
+          QString::number(indented));
 }
 
 

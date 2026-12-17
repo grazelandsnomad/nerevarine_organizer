@@ -109,6 +109,34 @@ const char *lodStateName(LodFlow::LodState s)
     return "?";
 }
 
+// A long comma-separated list as a block of lines. The report view does not
+// wrap on purpose - paths and columns line up in it (report_dialog.cpp) - so
+// eighty master names joined with ", " came out as one line with a scrollbar
+// under it. `firstIndent` is what the heading already took on line one.
+QString wrappedList(const QStringList &items, int firstIndent)
+{
+    constexpr int kColumns = 76;
+    const QString indent   = QStringLiteral("    ");
+    QString       out;
+    int           used = firstIndent;
+    for (int i = 0; i < items.size(); ++i) {
+        QString piece = items.at(i);
+        if (i + 1 < items.size()) piece += QLatin1Char(',');
+        if (!out.isEmpty()) {
+            if (used + 1 + piece.size() > kColumns) {
+                out += QLatin1Char('\n') + indent;
+                used = int(indent.size());
+            } else {
+                out += QLatin1Char(' ');
+                ++used;
+            }
+        }
+        out += piece;
+        used += int(piece.size());
+    }
+    return out;
+}
+
 const tool_presets::Preset &customPreset()
 {
     static const tool_presets::Preset p = [] {
@@ -609,10 +637,17 @@ QString LodFlow::renderFindings(const lod_preflight::Findings &findings,
         out << QString();
     }
     if (findings.empty()) out << T(Tk::lod_preflight_clean) << QString();
+    // The headings' own width is where the first line starts, whatever the
+    // translation makes of them.
+    const auto listed = [](Tk key, const QStringList &items) {
+        const QString heading = T(key);
+        const int     at      = int(heading.indexOf(QStringLiteral("%1")));
+        return heading.arg(wrappedList(items, at > 0 ? at : 0));
+    };
     if (!facts.scannedMasters.isEmpty())
-        out << T(Tk::lod_pf_scanned).arg(facts.scannedMasters.join(QStringLiteral(", ")));
+        out << listed(Tk::lod_pf_scanned, facts.scannedMasters);
     if (!facts.absentMasters.isEmpty())
-        out << T(Tk::lod_pf_absent).arg(facts.absentMasters.join(QStringLiteral(", ")));
+        out << listed(Tk::lod_pf_absent, facts.absentMasters);
     return out.join(QLatin1Char('\n'));
 }
 
