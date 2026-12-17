@@ -152,7 +152,10 @@ Findings evaluate(const Facts &f)
 
     // 1. The tool itself.
     if (f.toolDir.isEmpty()) {
-        add(Kind::ToolFolderMissing, Severity::Blocker, Fix::PickToolFolder);
+        // The best-looking candidate is the subject (the picker starts there),
+        // all of them the detail.
+        add(Kind::ToolFolderMissing, Severity::Blocker, Fix::PickToolFolder,
+            f.toolDirCandidates.value(0), {}, {}, {}, f.toolDirCandidates);
     } else {
         if (!f.texGenExe)
             add(Kind::TexGenMissing, Severity::Blocker, Fix::PickToolFolder, f.toolDir);

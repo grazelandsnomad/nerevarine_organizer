@@ -70,7 +70,42 @@ xEdit's `-B:` and `-C:` switches concatenate without one.
 
 ## Tools > Tool folders
 
-Where DynDOLOD, xEdit and xLODGen live, remembered per game.
+Where DynDOLOD, xEdit and xLODGen live, remembered per game. A blank folder is
+looked for before anyone is asked, wherever a folder is needed: the wizard's
+pre-flight, the QuickAutoClean step, this dialog (a find is filled in and kept
+with OK) and the Run-tool dialog.
+
+### Where the tools are found
+
+The search is a bounded list of likely roots, one name-filtered listing each,
+never a disk walk. The user's own folders - Downloads, home, Documents, Games,
+the desktop, the organizer's `tools` folder (where the xEdit download lands),
+and the folder beside a tool already known - are looked into one level deeper
+under subfolders whose name suggests tools or mods, which is how
+`Downloads/dyndolod_whatever/DynDOLOD` is found. The mod library and its
+parent, the game folder and its `Tools`, every Steam library and its `Tools`,
+and the parent of every `*_Output` row (the tools write there by default) are
+listed one level only: their subfolders are mods and games by the hundred. A
+folder that passes the name filter costs one stat per executable name, so on
+the real machine the whole search is about fifteen listings and a few dozen
+stats - a second or two cold on a spinning disk, nothing on an SSD.
+
+A folder counts when every executable is there (TexGen and DynDOLOD together;
+the 2.x names `TexGen.exe`/`DynDOLOD.exe` are accepted, and lose to a 3.x
+folder, known by `DynDOLOD_QuickStart.html` or `Summary/`). Then its own log
+decides: `Logs/DynDOLOD_SSE_log.txt` opens every session with `Using Skyrim
+Special Edition Data Path: Z:\...\Data\` and `Using Output Path: ...`, so a
+folder whose last session names this profile's Data folder is **confirmed**
+for this game (tier 3), one that ran for the same game tag from elsewhere is
+likely (tier 2), executables alone are a guess (tier 1). For xEdit the prefix's
+`pfx/user.reg` names the xEdit that last ran there, as the script file
+association, which outranks everything.
+
+A firm find (tier 2 or better, or the only folder with the executables at all)
+is stored and the pre-flight report says where it was found and why. A guess is
+never stored: the report lists the candidates and the picker opens at the best
+of them. A folder set or picked by hand is never replaced; Tools > Tool folders
+changes it.
 
 ## Tools > Check modlist health
 

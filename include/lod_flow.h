@@ -30,6 +30,7 @@
 #include "lod_preflight.h"
 #include "process_log_dialog.h"
 #include "proton_tools.h"
+#include "tool_locate.h"
 #include "tool_presets.h"
 #include "tool_runner.h"
 
@@ -156,6 +157,12 @@ public:
     {
         m_pickToolFolder = std::move(f);
     }
+    // Where a tool's folder is looked for when none is set (tool_locate::find
+    // by default): the pre-flight, the QuickAutoClean step and the two dialogs
+    // all go through it. A test hands back a folder, or nothing.
+    using ToolLocator =
+        std::function<tool_locate::Candidate(const tool_locate::Request &)>;
+    void setToolLocator(ToolLocator f) { m_locate = std::move(f); }
     using PrefixResolver =
         std::function<proton_tools::Prefix(const QString &appId, const QString &anchor)>;
     using Runner = std::function<tool_runner::Result(
@@ -218,11 +225,23 @@ private:
     // The originals copied aside and registered as a disabled row; the folder,
     // or empty when a copy failed.
     QString backupMasters(const Context &ctx, const QStringList &plugins);
-    // The pre-flight: facts off the list on this thread, the masters read on
-    // a worker behind the overlay, then the report and its answer.
+    // The pre-flight: the list's inputs gathered on this thread; on a worker
+    // behind the overlay the folder looked for when none is set, the mods'
+    // folders read and the masters scanned; then the report and its answer.
     void runPreflight(const Context &ctx);
-    void onPreflightScanned(const Context &ctx, lod_preflight::Facts facts,
-                            const lod_preflight::Scan &scan);
+    struct PreflightResult {
+        lod_preflight::Facts   facts;
+        lod_preflight::Scan    scan;
+        tool_locate::Candidate found; // what the look-up gave, when it ran
+        bool                   looked = false;
+    };
+    void onPreflightScanned(const Context &ctx, PreflightResult result);
+    // The request for one tool's folder: exes and log from the presets, the
+    // usual roots, the other tools' folders as siblings, the prefix's registry.
+    tool_locate::Request locateRequest(const Context &ctx, const QString &key) const;
+    // The UI's sentence for why a found folder is believed.
+    static QString locatedEvidence(const tool_locate::Candidate &c,
+                                   const QString                &gameTag);
     // One fix applied, then the pre-flight runs again so the report always
     // describes the list as it is now.
     void applyFix(const Context &ctx, const lod_preflight::Finding &finding);
@@ -266,6 +285,7 @@ private:
     PreflightQuestion                       m_askPreflight;
     std::function<bool(const QString &)>    m_gameRunning;
     std::function<QString(const QString &)> m_pickToolFolder;
+    ToolLocator                             m_locate;
     QTimer                                 *m_progressTimer = nullptr;
     LodState                                m_lastLodState  = LodState::Unsupported;
     bool                                    m_lodStateKnown = false;

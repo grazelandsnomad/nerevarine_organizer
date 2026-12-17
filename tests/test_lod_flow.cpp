@@ -25,6 +25,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QElapsedTimer>
+#include <QDateTime>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -499,6 +500,8 @@ struct PreRig {
         flow.setPrefixResolver(
             [this](const QString &, const QString &) { return prefix; });
         flow.setGameRunningProbe([](const QString &) { return false; });
+        flow.setToolLocator(
+            [](const tool_locate::Request &) { return tool_locate::Candidate{}; });
         flow.setPreflightQuestion(
             [this](const lod_preflight::Findings &f, const QString &text) {
                 asked << f;
@@ -624,6 +627,100 @@ void testPreflight()
                       rig.tools);
             check("the second report is clean and passes",
                   rig.asked.at(1).empty() && rig.passed == 1);
+        }
+        QFile::remove(manifest);
+    }
+    {
+        // No folder set, but one is found whose log names this Data folder:
+        // stored and reported, the picker never asked.
+        PreRig        rig(false, false);
+        const QString manifest = rig.markDeployed();
+        Settings::setToolDir(rig.shell.gameId, QStringLiteral("dyndolod"), QString());
+        int picks = 0;
+        rig.flow.setToolFolderPicker([&](const QString &) {
+            ++picks;
+            return QString();
+        });
+        QList<tool_locate::Request> requests;
+        rig.flow.setToolLocator([&](const tool_locate::Request &req) {
+            requests << req;
+            tool_locate::Candidate c;
+            c.dir           = rig.tools;
+            c.tier          = 3;
+            c.log.present   = true;
+            c.log.dataDir   = rig.data;
+            c.log.outputDir = rig.mods + QStringLiteral("/DynDOLOD_Output");
+            c.log.written   = QDateTime::currentDateTime();
+            return c;
+        });
+        rig.answer = [](int) { return LodFlow::PreflightAnswer::Continue; };
+        rig.flow.onGenerateLods();
+        check("one report", waitFor([&] { return rig.asked.size() == 1; }));
+        const tool_locate::Request req = requests.value(0);
+        check("the request names the tool, the game and this Data folder",
+              requests.size() == 1 && req.key == QStringLiteral("dyndolod") &&
+                  req.dataDir == rig.data && req.gameTag == QStringLiteral("SSE") &&
+                  req.exeCandidates.contains(QStringLiteral("DynDOLODx64.exe")) &&
+                  req.alsoRequired.contains(QStringLiteral("TexGenx64.exe")) &&
+                  req.logRelPath == QStringLiteral("Logs/DynDOLOD_SSE_log.txt") &&
+                  req.shallowRoots.contains(rig.mods) && req.registryFile.isEmpty(),
+              req.key + QLatin1Char(' ') + req.logRelPath + QLatin1Char(' ') +
+                  req.shallowRoots.join(','));
+        check("the folder is stored without asking",
+              picks == 0 && Settings::toolDir(rig.shell.gameId,
+                                              QStringLiteral("dyndolod")) == rig.tools);
+        check("the report is clean and says where DynDOLOD was found and why",
+              rig.asked.size() == 1 && rig.asked.first().empty() &&
+                  rig.rendered.value(0).contains(rig.tools) &&
+                  rig.rendered.value(0).contains(QStringLiteral("DynDOLOD_Output")) &&
+                  rig.passed == 1,
+              rig.rendered.value(0));
+        QFile::remove(manifest);
+    }
+    {
+        // Two folders with the exes and no log: a suggestion, not a fact.
+        // Nothing stored; the picker starts at the better one; both listed.
+        PreRig        rig(false, false);
+        const QString manifest = rig.markDeployed();
+        Settings::setToolDir(rig.shell.gameId, QStringLiteral("dyndolod"), QString());
+        const QString other = rig.root + QStringLiteral("/old/DynDOLOD");
+        QStringList   picks;
+        rig.flow.setToolFolderPicker([&](const QString &current) {
+            picks << current;
+            return rig.tools;
+        });
+        int looked = 0;
+        rig.flow.setToolLocator([&](const tool_locate::Request &) {
+            ++looked;
+            tool_locate::Candidate c;
+            c.dir  = rig.tools;
+            c.tier = 1;
+            c.alternatives << other;
+            return c;
+        });
+        rig.answer = [](int n) {
+            return n == 1 ? LodFlow::PreflightAnswer::Fix
+                          : LodFlow::PreflightAnswer::Continue;
+        };
+        rig.flow.onGenerateLods();
+        check("asked twice: the suggestion, then the pick",
+              waitFor([&] { return rig.asked.size() == 2; }));
+        if (rig.asked.size() == 2) {
+            const lod_preflight::Finding *f = rig.asked.first().firstFixable();
+            check("the first report wants the folder and lists both candidates",
+                  f && f->kind == Kind::ToolFolderMissing &&
+                      f->detail == QStringList{rig.tools, other},
+                  f ? f->detail.join(',') : QString());
+            check("the report shows them under their heading",
+                  rig.rendered.value(0).contains(T(Tk::lod_pf_tool_folder_candidates)) &&
+                      rig.rendered.value(0).contains(other));
+            check("the picker started at the suggestion", picks == QStringList{rig.tools},
+                  picks.join(','));
+            check("the pick is remembered, looked for only once, and the second report "
+                  "passes",
+                  Settings::toolDir(rig.shell.gameId, QStringLiteral("dyndolod")) ==
+                          rig.tools &&
+                      looked == 1 && rig.asked.at(1).empty() && rig.passed == 1);
         }
         QFile::remove(manifest);
     }
@@ -865,6 +962,69 @@ QString fakeProtonForXEdit(const QString &dir, const QString &ranFile,
     return path;
 }
 
+// xEdit found on the machine (the prefix's registry, here played by the
+// locator): no download-or-pick question, the folder stored, the run goes ahead.
+void testXEditFound()
+{
+    std::cout << "\n[lod_flow: xEdit found, not asked for]\n";
+    PreRig        rig(/*dirtyUpdate=*/true, /*dllNgAbove=*/false);
+    const QString manifest = rig.markDeployed();
+    const QString clean    = rig.root + QStringLiteral("/clean.esm");
+    writeBytes(clean, syntheticPlugin(0));
+    const QString xedit = rig.root + QStringLiteral("/xEdit404");
+    writeFile(xedit + QStringLiteral("/xTESEdit.exe"), QStringLiteral("MZ"));
+    const QString ran = rig.root + QStringLiteral("/ran.txt");
+    rig.prefix.runner = fakeProtonForXEdit(rig.root, ran, clean, rig.data);
+    const proton_tools::Prefix prefix = rig.prefix;
+    rig.flow.setPrefixResolver(
+        [prefix](const QString &, const QString &) { return prefix; });
+    int sourceAsked = 0;
+    rig.flow.setXEditSourceQuestion([&] {
+        ++sourceAsked;
+        return LodFlow::XEditSource::Cancel;
+    });
+    QList<tool_locate::Request> requests;
+    rig.flow.setToolLocator([&](const tool_locate::Request &req) {
+        requests << req;
+        tool_locate::Candidate c;
+        if (req.key == QLatin1String("xedit")) {
+            c.dir          = xedit;
+            c.tier         = 3;
+            c.fromRegistry = true;
+        }
+        return c;
+    });
+    rig.answer = [](int n) {
+        return n == 1 ? LodFlow::PreflightAnswer::Fix : LodFlow::PreflightAnswer::Cancel;
+    };
+    rig.flow.onGenerateLods();
+    check("the pre-flight ran twice",
+          waitFor([&] { return rig.asked.size() == 2; }, 30000),
+          QString::number(rig.asked.size()));
+    const tool_locate::Request req = requests.value(0);
+    check("xEdit alone was looked for, with the prefix's registry and its log name",
+          requests.size() == 1 && req.key == QStringLiteral("xedit") &&
+              req.registryFile ==
+                  rig.prefix.compatdata + QStringLiteral("/pfx/user.reg") &&
+              req.logRelPath == QStringLiteral("SSEEdit_log.txt") &&
+              req.exeCandidates.first() == QStringLiteral("xTESEdit.exe") &&
+              req.siblingsOf == QStringList{rig.tools},
+          req.registryFile + QLatin1Char(' ') + req.logRelPath + QLatin1Char(' ') +
+              req.siblingsOf.join(','));
+    check("nobody was asked where xEdit is", sourceAsked == 0);
+    check("the folder is remembered",
+          Settings::toolDir(rig.shell.gameId, QStringLiteral("xedit")) == xedit);
+    check("the status bar said which xEdit is used",
+          !rig.shell.statuses.isEmpty() && rig.shell.statuses.join(' ').contains(xedit),
+          rig.shell.statuses.join(" | "));
+    const QString ranText = readFile(ran);
+    check("and xEdit ran on Update.esm from that folder",
+          ranText.contains(xedit + QStringLiteral("/xTESEdit.exe")) &&
+              ranText.trimmed().endsWith(QStringLiteral("Update.esm")),
+          ranText);
+    QFile::remove(manifest);
+}
+
 void testQuickAutoClean()
 {
     std::cout << "\n[lod_flow: the masters cleaned one at a time, the originals kept]\n";
@@ -993,6 +1153,7 @@ int main(int argc, char **argv)
     testWizardStopsOnAFailedTool();
     testQuickAutoClean();
     testQuickAutoCleanWithNothingToClean();
+    testXEditFound();
     testLodStateWithoutARecord();
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;

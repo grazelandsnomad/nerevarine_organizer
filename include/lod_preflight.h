@@ -56,9 +56,16 @@ struct DeletedRefs {
 };
 
 struct Facts {
-    QString            toolDir;
-    bool               texGenExe   = false;
-    bool               dyndolodExe = false;
+    QString toolDir;
+    bool    texGenExe   = false;
+    bool    dyndolodExe = false;
+    // The folder found rather than set (tool_locate.h): the report's
+    // evidence sentence, worded by the flow. Or, when none was set and none
+    // was firm: the folders that looked like it, best first, for the finding
+    // and as the picker's start.
+    bool               toolDirDetected = false;
+    QString            toolDirEvidence;
+    QStringList        toolDirCandidates;
     QList<ModProbe>    mods;           // persisted order
     QSet<QString>      activePlugins;  // lower-cased file names
     QList<DeletedRefs> deleted;        // only plugins with deleted references
@@ -105,7 +112,8 @@ struct Findings {
     [[nodiscard]] const Finding *firstFixable() const;
 };
 
-// The disk half, fast: two listings per mod and two stats in the tool folder.
+// The disk half: two listings per mod and two stats in the tool folder.
+// Pure over its inputs, so the flow runs it on the worker.
 // `modsDir` is for the deploy root of a mod that keeps its files under a
 // Data/ wrapper (install_layout::deployRoot).
 Facts gather(const QString &toolDir, const QString &modsDir, const QList<RowInput> &rows,

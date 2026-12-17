@@ -131,6 +131,7 @@ set(CORE_SOURCES
     src/caseless_fs.cpp
     src/lod_preflight.cpp
     src/tool_fetch.cpp
+    src/tool_locate.cpp
     src/modlist_doctor.cpp
     src/process_log_dialog.cpp
     src/tool_runner.cpp
@@ -385,6 +386,7 @@ set(CORE_SOURCES
     include/caseless_fs.h
     include/lod_preflight.h
     include/tool_fetch.h
+    include/tool_locate.h
     include/modlist_doctor.h
     include/process_log_dialog.h
     include/tool_runner.h

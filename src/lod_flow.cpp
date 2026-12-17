@@ -28,7 +28,9 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QLabel>
 #include <QEventLoop>
 #include <QLineEdit>
@@ -53,6 +55,19 @@ QString scratchDir()
 {
     return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) +
            QStringLiteral("/xedit");
+}
+
+// What a look-up for a tool's folder gave (tool_locate.h), for the log.
+void logFound(const QString &key, const tool_locate::Candidate &c)
+{
+    if (c.dir.isEmpty()) {
+        qCInfo(logging::lcTools).noquote()
+            << "tools: no" << key << "folder in the usual places";
+        return;
+    }
+    qCInfo(logging::lcTools).noquote()
+        << "tools:" << key << "folder found at" << c.dir << "-" << c.evidence
+        << (c.firm() ? QString() : QStringLiteral("(not firm, suggested only)"));
 }
 
 // Where the LOD fingerprint lives: beside the deploy manifest, keyed the same
@@ -270,6 +285,7 @@ LodFlow::LodFlow(WindowShell &shell, DeployFlow &deploy, QObject *parent)
                                                  current.isEmpty() ? QDir::homePath()
                                                                    : current);
     };
+    m_locate = [](const tool_locate::Request &req) { return tool_locate::find(req); };
 }
 
 QString LodFlow::toolDirKey(const tool_presets::Preset &preset)
@@ -290,13 +306,73 @@ QString LodFlow::toolDirKey(const tool_presets::Preset &preset)
 
 QString LodFlow::firstExistingExe(const QString &dir, const QStringList &candidates)
 {
-    if (dir.isEmpty()) return {};
-    const QStringList names = QDir(dir).entryList(QDir::Files);
-    for (const QString &want : candidates)
-        for (const QString &have : names)
-            if (have.compare(want, Qt::CaseInsensitive) == 0)
-                return QDir(dir).filePath(have);
-    return {};
+    return tool_locate::exeIn(dir, candidates);
+}
+
+tool_locate::Request LodFlow::locateRequest(const Context &ctx, const QString &key) const
+{
+    using namespace tool_presets;
+    tool_locate::Request r;
+    r.key     = key;
+    r.gameTag = gameTag(ctx.gameId);
+    r.dataDir = ctx.dataDir;
+    QStringList         rowPaths;
+    const ModlistModel &model = m_shell.model();
+    for (int i : m_shell.rowOrderForPersist()) {
+        const ModEntry &e = model.at(i);
+        if (e.isMod() && !e.modPath.isEmpty()) rowPaths << e.modPath;
+    }
+    const tool_locate::Roots roots =
+        tool_locate::defaultRoots(ctx.modsDir, m_deploy.gameRoot(), rowPaths);
+    r.roots        = roots.deep;
+    r.shallowRoots = roots.shallow;
+    // The other tools' folders, when set: they tend to sit side by side.
+    for (const char *other : {"dyndolod", "xedit", "xlodgen"}) {
+        const QString k = QLatin1String(other);
+        if (k == key) continue;
+        const QString dir = Settings::toolDir(ctx.gameId, k);
+        if (!dir.isEmpty()) r.siblingsOf << dir;
+    }
+    if (key == QLatin1String("dyndolod")) {
+        if (const Preset *dyn = find(Kind::DynDOLOD))
+            r.exeCandidates = exeCandidatesFor(*dyn, ctx.gameId);
+        if (const Preset *tex = find(Kind::TexGen))
+            r.alsoRequired = exeCandidatesFor(*tex, ctx.gameId);
+        if (!r.gameTag.isEmpty())
+            r.logRelPath =
+                QStringLiteral("Logs/DynDOLOD_") + r.gameTag + QStringLiteral("_log.txt");
+    } else if (key == QLatin1String("xedit")) {
+        if (const Preset *qac = find(Kind::XEditQuickAutoClean))
+            r.exeCandidates = exeCandidatesFor(*qac, ctx.gameId);
+        const QString name = xeditName(ctx.gameId);
+        if (!name.isEmpty()) {
+            r.logRelPath = name + QStringLiteral("_log.txt");
+            r.folderHints << QLatin1Char('*') + name.toLower() + QLatin1Char('*');
+        }
+        if (!ctx.prefix.compatdata.isEmpty())
+            r.registryFile = ctx.prefix.compatdata + QStringLiteral("/pfx/user.reg");
+    } else if (key == QLatin1String("xlodgen")) {
+        if (const Preset *x = find(Kind::XLodGen))
+            r.exeCandidates = exeCandidatesFor(*x, ctx.gameId);
+    }
+    return r;
+}
+
+QString LodFlow::locatedEvidence(const tool_locate::Candidate &c, const QString &gameTag)
+{
+    if (c.fromRegistry) return T(Tk::lod_pf_tool_folder_evidence_registry);
+    if (c.tier == 3) {
+        const QString output =
+            c.log.outputDir.isEmpty()
+                ? QString()
+                : T(Tk::lod_pf_tool_folder_evidence_output).arg(c.log.outputDir);
+        return T(Tk::lod_pf_tool_folder_evidence_log)
+            .arg(c.log.written.toString(QStringLiteral("yyyy-MM-dd HH:mm")), output);
+    }
+    if (c.tier == 2)
+        return T(Tk::lod_pf_tool_folder_evidence_tag)
+            .arg(gameTag.isEmpty() ? QStringLiteral("?") : gameTag);
+    return T(Tk::lod_pf_tool_folder_evidence_exes);
 }
 
 std::optional<LodFlow::Context> LodFlow::context(bool tell)
@@ -456,6 +532,9 @@ QString LodFlow::renderFindings(const lod_preflight::Findings &findings,
 {
     using namespace lod_preflight;
     QStringList out;
+    if (facts.toolDirDetected)
+        out << T(Tk::lod_pf_tool_folder_found).arg(facts.toolDir, facts.toolDirEvidence)
+            << QString();
     for (const Finding &f : findings.items) {
         const QString mark =
             f.severity == Severity::Blocker ? QStringLiteral("✗ ") : QStringLiteral("! ");
@@ -505,6 +584,8 @@ QString LodFlow::renderFindings(const lod_preflight::Findings &findings,
             }
             out << QStringLiteral("    ") + T(Tk::lod_pf_deleted_refs_how);
         } else {
+            if (f.kind == Kind::ToolFolderMissing && !f.detail.isEmpty())
+                out << QStringLiteral("    ") + T(Tk::lod_pf_tool_folder_candidates);
             for (const QString &line : f.detail) out << QStringLiteral("    ") + line;
         }
         out << QString();
@@ -527,9 +608,13 @@ void LodFlow::onGenerateLods()
 void LodFlow::runPreflight(const Context &ctx)
 {
     using namespace lod_preflight;
-    const QString toolDir = Settings::toolDir(ctx.gameId, QStringLiteral("dyndolod"));
+    // The folder as set. When none is, the worker looks for it (tool_locate.h)
+    // and the continuation stores a firm find; settings stay on this thread.
+    const QString setDir = Settings::toolDir(ctx.gameId, QStringLiteral("dyndolod"));
+    std::optional<tool_locate::Request> locate;
+    if (setDir.isEmpty()) locate = locateRequest(ctx, QStringLiteral("dyndolod"));
 
-    // The facts off the list, cheap: two listings per mod.
+    // The list's inputs, gathered here; the folders are read on the worker.
     QList<RowInput>     rows;
     const ModlistModel &model = m_shell.model();
     for (int i : m_shell.rowOrderForPersist()) {
@@ -544,13 +629,13 @@ void LodFlow::runPreflight(const Context &ctx)
     for (const QString &p : m_shell.loadOrder()) active << p.toLower();
     const bool running =
         m_gameRunning(ctx.adapter ? ctx.adapter->steamLayout().exe : QString());
-    const Facts facts =
-        gather(toolDir, ctx.modsDir, rows, active, m_deploy.everDeployed(),
-               m_deploy.deployIsStale(), running);
+    const bool    everDeployed = m_deploy.everDeployed();
+    const bool    deployStale  = m_deploy.deployIsStale();
+    const QString modsDir      = ctx.modsDir;
 
-    // The masters, on a worker: 110 MB of plugin to map and walk. Progress
-    // through a packed atomic a timer reads, the deploy's shape, since the
-    // worker must not touch this object (async_guarded.h).
+    // The masters, on the same worker: 110 MB of plugin to map and walk.
+    // Progress through a packed atomic a timer reads, the deploy's shape,
+    // since the worker must not touch this object (async_guarded.h).
     const QStringList names = tool_presets::officialMastersToScan(ctx.gameId) +
                               creationClubMasters(m_deploy.gameRoot(), ctx.dataDir);
     auto cell = std::make_shared<std::atomic<qint64>>(0);
@@ -570,29 +655,55 @@ void LodFlow::runPreflight(const Context &ctx)
     });
     m_progressTimer->start();
 
-    const QString baseMaster = tool_presets::baseMaster(ctx.gameId);
-    const QString dataDir    = ctx.dataDir;
+    const QString     baseMaster = tool_presets::baseMaster(ctx.gameId);
+    const QString     dataDir    = ctx.dataDir;
+    const ToolLocator locator    = m_locate;
     async::guarded(
         this,
-        [dataDir, names, baseMaster, cell](LodFlow *) {
-            return scanMasters(dataDir, names, baseMaster, [cell](int done, int total) {
+        [setDir, locate, locator, modsDir, rows, active, everDeployed, deployStale,
+         running, dataDir, names, baseMaster, cell](LodFlow *) {
+            PreflightResult r;
+            QString         toolDir = setDir;
+            if (locate) {
+                r.looked = true;
+                r.found  = locator(*locate);
+                if (r.found.firm()) toolDir = r.found.dir;
+            }
+            r.facts = gather(toolDir, modsDir, rows, active, everDeployed, deployStale,
+                             running);
+            r.scan = scanMasters(dataDir, names, baseMaster, [cell](int done, int total) {
                 cell->store((qint64(done) << 32) | qint64(total),
                             std::memory_order_relaxed);
             });
+            return r;
         },
-        [ctx, facts](LodFlow *self, const Scan &scan) {
-            self->onPreflightScanned(ctx, facts, scan);
+        [ctx](LodFlow *self, PreflightResult r) {
+            self->onPreflightScanned(ctx, std::move(r));
         });
 }
 
-void LodFlow::onPreflightScanned(const Context &ctx, lod_preflight::Facts facts,
-                                 const lod_preflight::Scan &scan)
+void LodFlow::onPreflightScanned(const Context &ctx, PreflightResult r)
 {
     if (m_progressTimer) m_progressTimer->stop();
     if (ScanOverlay *overlay = m_shell.deployOverlay()) overlay->finish();
-    facts.deleted        = scan.dirty;
-    facts.scannedMasters = scan.scanned;
-    facts.absentMasters  = scan.absent;
+    lod_preflight::Facts facts = std::move(r.facts);
+    facts.deleted              = r.scan.dirty;
+    facts.scannedMasters       = r.scan.scanned;
+    facts.absentMasters        = r.scan.absent;
+    if (r.looked) {
+        // Firm: stored and reported as found. Loose: the candidates go on the
+        // finding and the picker starts at the best of them.
+        logFound(QStringLiteral("dyndolod"), r.found);
+        if (r.found.firm()) {
+            Settings::setToolDir(ctx.gameId, QStringLiteral("dyndolod"), r.found.dir);
+            facts.toolDirDetected = true;
+            facts.toolDirEvidence =
+                locatedEvidence(r.found, tool_presets::gameTag(ctx.gameId));
+        } else {
+            if (!r.found.dir.isEmpty()) facts.toolDirCandidates << r.found.dir;
+            facts.toolDirCandidates << r.found.alternatives;
+        }
+    }
 
     const lod_preflight::Findings findings = lod_preflight::evaluate(facts);
     const QString                 text     = renderFindings(findings, facts);
@@ -640,8 +751,9 @@ void LodFlow::applyFix(const Context &ctx, const lod_preflight::Finding &finding
         return;
     }
     case Fix::PickToolFolder: {
+        const QString current = Settings::toolDir(ctx.gameId, QStringLiteral("dyndolod"));
         const QString dir =
-            m_pickToolFolder(Settings::toolDir(ctx.gameId, QStringLiteral("dyndolod")));
+            m_pickToolFolder(current.isEmpty() ? finding.subject : current);
         if (dir.isEmpty()) return;
         Settings::setToolDir(ctx.gameId, QStringLiteral("dyndolod"), dir);
         runPreflight(ctx);
@@ -853,11 +965,30 @@ QString LodFlow::ensureXEdit(const Context &ctx)
     };
     QString dir = Settings::toolDir(ctx.gameId, QStringLiteral("xedit"));
     if (hasExe(dir)) return dir;
+    // Looked for before anyone is asked: the prefix's registry names the xEdit
+    // that last ran there, else a folder with its log. A loose find only
+    // starts the picker.
+    QString start = dir;
+    if (dir.isEmpty()) {
+        const tool_locate::Candidate found =
+            m_locate(locateRequest(ctx, QStringLiteral("xedit")));
+        logFound(QStringLiteral("xedit"), found);
+        if (found.firm() && hasExe(found.dir)) {
+            Settings::setToolDir(ctx.gameId, QStringLiteral("xedit"), found.dir);
+            m_shell.showStatus(
+                T(Tk::lod_qac_xedit_found)
+                    .arg(found.dir,
+                         locatedEvidence(found, tool_presets::gameTag(ctx.gameId))),
+                8000);
+            return found.dir;
+        }
+        start = found.dir;
+    }
     switch (m_askXEditSource()) {
     case XEditSource::Cancel:
         return {};
     case XEditSource::Pick:
-        dir = m_pickXEditFolder(dir);
+        dir = m_pickXEditFolder(start);
         break;
     case XEditSource::Download: {
         QString error;
@@ -1082,6 +1213,22 @@ void LodFlow::onRunToolInProton()
         QString                     label, exe, args;
     };
     QList<Choice> choices;
+    // A preset whose folder is not set is looked for (tool_locate.h), once
+    // per folder key, under a wait cursor; found, not stored - the run stores
+    // the exe it ends up using.
+    QHash<QString, QString> foundDirs;
+    const auto              dirFor = [&](const tool_presets::Preset &p) {
+        const QString key = toolDirKey(p);
+        QString       dir = Settings::toolDir(ctx->gameId, key);
+        if (!dir.isEmpty() || key.isEmpty()) return dir;
+        if (!foundDirs.contains(key)) {
+            const tool_locate::Candidate found = m_locate(locateRequest(*ctx, key));
+            logFound(key, found);
+            foundDirs.insert(key, found.firm() ? found.dir : QString());
+        }
+        return foundDirs.value(key);
+    };
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
     for (const tool_presets::Preset &p : tool_presets::all()) {
         if (!tool_presets::supports(p, ctx->gameId)) continue;
         Choice c;
@@ -1091,10 +1238,11 @@ void LodFlow::onRunToolInProton()
                    : p.kind == tool_presets::Kind::XLodGen ? QStringLiteral("xLODGen")
                    : p.kind == tool_presets::Kind::TexGen  ? QStringLiteral("TexGen")
                                                            : QStringLiteral("DynDOLOD");
-        c.exe    = firstExistingExe(Settings::toolDir(ctx->gameId, toolDirKey(p)),
-                                    tool_presets::exeCandidatesFor(p, ctx->gameId));
+        c.exe =
+            firstExistingExe(dirFor(p), tool_presets::exeCandidatesFor(p, ctx->gameId));
         choices << c;
     }
+    QGuiApplication::restoreOverrideCursor();
     for (const QString &line : Settings::customTools(ctx->gameId)) {
         const QStringList parts = line.split(QLatin1Char('\t'));
         if (parts.size() < 2) continue;
@@ -1238,6 +1386,23 @@ void LodFlow::onToolLocations()
     if (!parent || !m_shell.hasProfile()) return;
     const QString gameId = m_shell.currentGameId();
 
+    // Blank folders are looked for first (tool_locate.h; bounded, so under a
+    // wait cursor rather than a worker): a firm find is filled in and kept
+    // with OK, a loose one shown greyed as the placeholder and stored only if
+    // the user takes it through Browse.
+    QHash<QString, tool_locate::Candidate> located;
+    if (const std::optional<Context> ctx = context(/*tell=*/false)) {
+        QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+        for (const char *key : {"dyndolod", "xedit", "xlodgen"}) {
+            const QString k = QLatin1String(key);
+            if (!Settings::toolDir(gameId, k).isEmpty()) continue;
+            const tool_locate::Candidate c = m_locate(locateRequest(*ctx, k));
+            logFound(k, c);
+            if (!c.dir.isEmpty()) located.insert(k, c);
+        }
+        QGuiApplication::restoreOverrideCursor();
+    }
+
     QDialog dlg(parent);
     dlg.setWindowTitle(T(Tk::tools_locations_title));
     dlg.setMinimumWidth(640);
@@ -1259,15 +1424,24 @@ void LodFlow::onToolLocations()
     for (Row &r : rows) {
         auto *h = new QHBoxLayout;
         r.edit  = new QLineEdit(Settings::toolDir(gameId, r.key), &dlg);
+        if (located.contains(r.key)) {
+            const tool_locate::Candidate &c = located.value(r.key);
+            if (c.firm())
+                r.edit->setText(c.dir);
+            else
+                r.edit->setPlaceholderText(c.dir);
+        }
         auto *b = new QPushButton(T(Tk::tools_locations_browse), &dlg);
         h->addWidget(r.edit, 1);
         h->addWidget(b);
         form->addRow(T(r.label), h);
         QLineEdit *edit = r.edit;
         connect(b, &QPushButton::clicked, &dlg, [&dlg, edit] {
-            const QString start =
-                edit->text().isEmpty() ? QDir::homePath() : edit->text();
-            const QString dir = QFileDialog::getExistingDirectory(
+            const QString start = !edit->text().isEmpty() ? edit->text()
+                                  : !edit->placeholderText().isEmpty()
+                                      ? edit->placeholderText()
+                                      : QDir::homePath();
+            const QString dir   = QFileDialog::getExistingDirectory(
                 &dlg, T(Tk::tools_locations_title), start);
             if (!dir.isEmpty()) edit->setText(dir);
         });

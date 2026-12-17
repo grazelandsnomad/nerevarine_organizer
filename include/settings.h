@@ -68,8 +68,10 @@ struct Settings {
     // Where a Windows tool lives for this game, by tool_presets key:
     // "dyndolod" is the folder holding TexGenx64.exe and DynDOLODx64.exe,
     // "xedit" the xEdit folder, "xlodgen" xLODGen's. Empty until the user
-    // picked (or downloaded) one; no folder is ever assumed. The user's own
-    // tools for the Run-tool dialog are "label\texe\targs" lines.
+    // picked (or downloaded) one, or tool_locate found one on firm evidence
+    // (its own log naming this game's Data folder; the prefix's registry for
+    // xEdit) - a guess is never stored. The user's own tools for the Run-tool
+    // dialog are "label\texe\targs" lines.
     static QString     toolDir(const QString &gameId, const QString &toolKey);
     static void        setToolDir(const QString &gameId, const QString &toolKey,
                                   const QString &dir);
