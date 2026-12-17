@@ -1177,6 +1177,7 @@ private:
     QAction               *m_actInspectDeployment     = nullptr;  // "Inspect deployment" diagnostics - Bethesda titles only
     QAction               *m_actAddFromBethesdaNet    = nullptr;  // "Add from Bethesda.net" - games the Creations site serves
     QMenu *m_toolsMenu = nullptr; // Tools - games the Proton tools know (lod_flow.h)
+    QAction *m_actGenerateLods = nullptr; // Tools > Generate LODs - games DynDOLOD knows
 
     // User-customizable toolbar actions - registry/visibility/customize-dialog
     // logic in ToolbarCustomization.

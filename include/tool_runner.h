@@ -40,8 +40,6 @@ Result run(QWidget *parent, const ProcessLogDialog::Labels &labels,
            const proton_tools::Command &cmd, const tool_presets::Preset &preset,
            const QString &logPath, const QString &outputDir);
 
-// Is the slash-separated `rel` present under `root`, in any case?
-bool existsNoCase(const QString &root, const QString &rel);
 // The preset's expected and optional outputs that exist under `outputDir`,
 // as the preset spells them.
 QStringList outputsPresent(const tool_presets::Preset &preset, const QString &outputDir);

@@ -128,6 +128,8 @@ set(CORE_SOURCES
     src/proton_tools.cpp
     src/tool_presets.cpp
     src/plugin_deleted.cpp
+    src/caseless_fs.cpp
+    src/lod_preflight.cpp
     src/process_log_dialog.cpp
     src/tool_runner.cpp
     src/lod_flow.cpp
@@ -378,6 +380,8 @@ set(CORE_SOURCES
     include/proton_tools.h
     include/tool_presets.h
     include/plugin_deleted.h
+    include/caseless_fs.h
+    include/lod_preflight.h
     include/process_log_dialog.h
     include/tool_runner.h
     include/lod_flow.h

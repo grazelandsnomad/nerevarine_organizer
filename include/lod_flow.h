@@ -27,12 +27,14 @@
 // lookup and the run itself - are injectable, so a test drives a whole run
 // over a FakeShell with a shell script standing in for proton.
 
+#include "lod_preflight.h"
 #include "process_log_dialog.h"
 #include "proton_tools.h"
 #include "tool_presets.h"
 #include "tool_runner.h"
 
 #include <QObject>
+#include <QUuid>
 #include <QString>
 #include <QStringList>
 
@@ -41,6 +43,7 @@
 
 class DeployFlow;
 class GameAdapter;
+class QTimer;
 class WindowShell;
 
 class LodFlow : public QObject {
@@ -49,6 +52,9 @@ public:
     LodFlow(WindowShell &shell, DeployFlow &deploy, QObject *parent = nullptr);
 
 public slots:
+    // Tools > Generate LODs: the pre-flight (lod_preflight.h) with its fixes,
+    // then TexGen and DynDOLOD with their outputs registered and deployed.
+    void onGenerateLods();
     // Tools > Run a tool in the game's Proton prefix: pick a preset or an
     // exe, see the arguments, run, and have the output registered.
     void onRunToolInProton();
@@ -95,9 +101,30 @@ public:
     // The first of `candidates` present in `dir`, matched without case.
     static QString firstExistingExe(const QString &dir, const QStringList &candidates);
 
+    // The pre-flight report as text: one block per finding, the scanned
+    // masters, or the all-clear.
+    static QString renderFindings(const lod_preflight::Findings &findings,
+                                  const lod_preflight::Facts    &facts);
+
     // -- Test seams. The defaults are the real thing: resolvePrefix, a
     // tool_runner::run behind the window's dialog, and message boxes.
     enum class YesNo { Yes, No };
+    // The pre-flight report's answer: Continue (only offered when nothing
+    // blocks), Fix (the first fixable finding), or Cancel.
+    enum class PreflightAnswer { Continue, Fix, Cancel };
+    using PreflightQuestion = std::function<PreflightAnswer(
+        const lod_preflight::Findings &, const QString &rendered)>;
+    void setPreflightQuestion(PreflightQuestion f) { m_askPreflight = std::move(f); }
+    // Whether the game's exe is running (launch_watch by default).
+    void setGameRunningProbe(std::function<bool(const QString &exeName)> f)
+    {
+        m_gameRunning = std::move(f);
+    }
+    // The DynDOLOD folder picker; empty = cancelled.
+    void setToolFolderPicker(std::function<QString(const QString &current)> f)
+    {
+        m_pickToolFolder = std::move(f);
+    }
     using PrefixResolver =
         std::function<proton_tools::Prefix(const QString &appId, const QString &anchor)>;
     using Runner = std::function<tool_runner::Result(
@@ -121,14 +148,31 @@ public:
 signals:
     void toolStarted(const QString &label);
     void toolFinished();
+    // The pre-flight came back clean and the user chose to continue.
+    void preflightPassed();
 
 private:
     ProcessLogDialog::Labels labelsFor(const QString &label) const;
+    // The pre-flight: facts off the list on this thread, the masters read on
+    // a worker behind the overlay, then the report and its answer.
+    void runPreflight(const Context &ctx);
+    void onPreflightScanned(const Context &ctx, lod_preflight::Facts facts,
+                            const lod_preflight::Scan &scan);
+    // One fix applied, then the pre-flight runs again so the report always
+    // describes the list as it is now.
+    void applyFix(const Context &ctx, const lod_preflight::Finding &finding);
+    // What a clean pre-flight leads to.
+    void  onPreflightPassed(const Context &ctx);
+    QUuid rowIdFor(const QString &modPath) const;
 
-    WindowShell                          &m_shell;
-    DeployFlow                           &m_deploy;
-    PrefixResolver                        m_resolve;
-    Runner                                m_run;
-    std::function<YesNo(const QString &)> m_askUncertain;
-    std::function<YesNo(const QString &)> m_askDeploy;
+    WindowShell                            &m_shell;
+    DeployFlow                             &m_deploy;
+    PrefixResolver                          m_resolve;
+    Runner                                  m_run;
+    std::function<YesNo(const QString &)>   m_askUncertain;
+    std::function<YesNo(const QString &)>   m_askDeploy;
+    PreflightQuestion                       m_askPreflight;
+    std::function<bool(const QString &)>    m_gameRunning;
+    std::function<QString(const QString &)> m_pickToolFolder;
+    QTimer                                 *m_progressTimer = nullptr;
 };

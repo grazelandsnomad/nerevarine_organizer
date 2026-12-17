@@ -360,6 +360,22 @@ Judgement judge(const Preset &preset, const QString &logText,
     return j;
 }
 
+QString baseMaster(const QString &adapterId)
+{
+    const QString sw = gameSwitch(adapterId);
+    if (sw == QLatin1String("-sse") || sw == QLatin1String("-tes5") ||
+        sw == QLatin1String("-tes5vr") || sw == QLatin1String("-enderal") ||
+        sw == QLatin1String("-enderalse"))
+        return QStringLiteral("Skyrim.esm");
+    if (sw == QLatin1String("-fo4") || sw == QLatin1String("-fo4vr"))
+        return QStringLiteral("Fallout4.esm");
+    if (sw == QLatin1String("-tes4")) return QStringLiteral("Oblivion.esm");
+    if (sw == QLatin1String("-fo3")) return QStringLiteral("Fallout3.esm");
+    if (sw == QLatin1String("-fnv")) return QStringLiteral("FalloutNV.esm");
+    if (sw == QLatin1String("-sf1")) return QStringLiteral("Starfield.esm");
+    return {};
+}
+
 QStringList officialMastersToScan(const QString &adapterId)
 {
     const QString sw = gameSwitch(adapterId);

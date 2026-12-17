@@ -133,5 +133,9 @@ Judgement judge(const Preset &preset, const QString &logText,
 // The game's own plugins DynDOLOD stops on when they hold deleted references.
 // Skyrim.esm is left out: 250 MB, never dirty, and xEdit will not clean it.
 QStringList officialMastersToScan(const QString &adapterId);
+// The game's own base master, whose exterior references are the large
+// references DynDOLOD guards: "Skyrim.esm" for the Skyrims and Enderal,
+// "Fallout4.esm" for Fallout 4. Empty for a game without one.
+QString baseMaster(const QString &adapterId);
 
 } // namespace tool_presets

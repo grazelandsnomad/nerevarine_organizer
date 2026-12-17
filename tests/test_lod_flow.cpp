@@ -9,6 +9,10 @@
 #include "lod_flow.h"
 
 #include "deploy_flow.h"
+#include "lod_preflight.h"
+#include "plugin_bytes.h"
+#include "settings.h"
+#include "user_state_paths.h"
 #include "tool_presets.h"
 #include "translator.h"
 #include "wine_path.h"
@@ -19,9 +23,12 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QElapsedTimer>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 
+#include <functional>
 #include <iostream>
 
 #include "test_harness.h"
@@ -347,6 +354,268 @@ void testHelpers()
                   tool_presets::Kind::XEditQuickAutoClean)) == QStringLiteral("xedit"));
 }
 
+
+// A TES4 plugin with master Skyrim.esm and `dirty` deleted REFRs overriding
+// it (index 00) in an exterior cell: the shape DynDOLOD stops on.
+QByteArray syntheticPlugin(int dirty)
+{
+    auto put32 = [](QByteArray &b, quint32 v) {
+        b.append(char(v & 0xff));
+        b.append(char((v >> 8) & 0xff));
+        b.append(char((v >> 16) & 0xff));
+        b.append(char((v >> 24) & 0xff));
+    };
+    auto group = [&](const char *label, quint32 type, const QByteArray &children) {
+        QByteArray g;
+        g.append("GRUP", 4);
+        put32(g, quint32(24 + children.size()));
+        g.append(label, 4);
+        put32(g, type);
+        g.append(QByteArray(8, '\0'));
+        g.append(children);
+        return g;
+    };
+    QByteArray body;
+    for (int i = 0; i <= dirty; ++i) {
+        body.append("REFR", 4);
+        put32(body, 0);
+        put32(body, i < dirty ? plugin_bytes::kFlagDeleted : 0);
+        put32(body, 0x2000 + quint32(i));
+        body.append(QByteArray(8, '\0'));
+    }
+    QByteArray cellRec;
+    cellRec.append("CELL", 4);
+    put32(cellRec, 0);
+    put32(cellRec, 0);
+    put32(cellRec, 0x8F29);
+    cellRec.append(QByteArray(8, '\0'));
+    QByteArray wrec;
+    wrec.append("WRLD", 4);
+    put32(wrec, 0);
+    put32(wrec, 0);
+    put32(wrec, 0x3C);
+    wrec.append(QByteArray(8, '\0'));
+    const QByteArray cell = cellRec + group("\0\0\0\0", 6, group("\0\0\0\0", 9, body));
+    const QByteArray top  = group(
+        "WRLD", 0,
+        wrec + group("\0\0\0\0", 1, group("\0\0\0\0", 4, group("\0\0\0\0", 5, cell))));
+    QByteArray       fields;
+    const QByteArray name = QByteArray("Skyrim.esm") + '\0';
+    fields.append("MAST", 4);
+    fields.append(char(name.size() & 0xff));
+    fields.append(char((name.size() >> 8) & 0xff));
+    fields.append(name);
+    fields.append("DATA", 4);
+    fields.append(char(8));
+    fields.append(char(0));
+    fields.append(QByteArray(8, '\0'));
+    QByteArray out;
+    out.append("TES4", 4);
+    put32(out, quint32(fields.size()));
+    put32(out, 0);
+    put32(out, 0);
+    out.append(QByteArray(8, '\0'));
+    out.append(fields);
+    out.append(top);
+    return out;
+}
+
+// Spin the event loop until `done` or the time is up.
+bool waitFor(const std::function<bool()> &done, int ms = 8000)
+{
+    QElapsedTimer t;
+    t.start();
+    while (!done() && t.elapsed() < ms)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    return done();
+}
+
+// The pre-flight's world: a game with its four masters, a library with the
+// two DynDOLOD mods, a tool folder, and the flow's questions answered here.
+struct PreRig {
+    QTemporaryDir                  tmp;
+    QString                        root, game, data, mods, tools, resources, dllNg;
+    FakeShell                      shell;
+    DeployFlow                     deploy{shell};
+    LodFlow                        flow{shell, deploy};
+    QList<lod_preflight::Findings> asked;
+    QStringList                    rendered;
+    std::function<LodFlow::PreflightAnswer(int)> answer; // by question number
+    int                                          passed = 0;
+
+    PreRig(bool dirtyUpdate, bool dllNgAbove)
+    {
+        root      = QFileInfo(tmp.path()).canonicalFilePath();
+        game      = root + QStringLiteral("/steamapps/common/Skyrim Special Edition");
+        data      = game + QStringLiteral("/Data");
+        mods      = root + QStringLiteral("/mods");
+        tools     = root + QStringLiteral("/DynDOLOD");
+        resources = mods + QStringLiteral("/DynDOLOD Resources SE 3");
+        dllNg     = mods + QStringLiteral("/DynDOLOD DLL NG and Scripts 3");
+        QDir().mkpath(data);
+        writeFile(game + QStringLiteral("/SkyrimSE.exe"), QStringLiteral("MZ"));
+        for (const char *m :
+             {"Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"}) {
+            QFile f(data + QLatin1Char('/') + QLatin1String(m));
+            if (f.open(QIODevice::WriteOnly))
+                f.write(syntheticPlugin(
+                    dirtyUpdate && QLatin1String(m) == QLatin1String("Update.esm") ? 2
+                                                                                   : 0));
+        }
+        writeFile(resources + QStringLiteral("/Meshes/DynDOLOD/lod/version.ini"),
+                  QStringLiteral("x"));
+        writeFile(resources + QStringLiteral("/Scripts/SHESON_DynDOLOD_Master.pex"),
+                  QStringLiteral("x"));
+        writeFile(dllNg + QStringLiteral("/SKSE/Plugins/DynDOLOD.DLL"),
+                  QStringLiteral("MZ"));
+        writeFile(dllNg + QStringLiteral("/Scripts/SHESON_DynDOLOD_Master.pex"),
+                  QStringLiteral("x"));
+        writeFile(tools + QStringLiteral("/TexGenx64.exe"), QStringLiteral("MZ"));
+        writeFile(tools + QStringLiteral("/DynDOLODx64.exe"), QStringLiteral("MZ"));
+
+        shell.gameId       = QStringLiteral("skyrimanniversaryedition");
+        shell.modsDirValue = mods;
+        if (dllNgAbove) {
+            shell.modelStore.append(modRow(dllNg, true));
+            shell.modelStore.append(modRow(resources, true));
+        } else {
+            shell.modelStore.append(modRow(resources, true));
+            shell.modelStore.append(modRow(dllNg, true));
+        }
+        QSettings().clear();
+        Settings::setDataDir(shell.gameId, data);
+        Settings::setToolDir(shell.gameId, QStringLiteral("dyndolod"), tools);
+
+        proton_tools::Prefix prefix;
+        prefix.appId        = QStringLiteral("489830");
+        prefix.compatdata   = root + QStringLiteral("/compatdata/489830");
+        prefix.runner       = root + QStringLiteral("/proton");
+        prefix.steamClient  = root + QStringLiteral("/steam");
+        prefix.runnerExists = true;
+        flow.setPrefixResolver(
+            [prefix](const QString &, const QString &) { return prefix; });
+        flow.setGameRunningProbe([](const QString &) { return false; });
+        flow.setPreflightQuestion(
+            [this](const lod_preflight::Findings &f, const QString &text) {
+                asked << f;
+                rendered << text;
+                return answer ? answer(asked.size()) : LodFlow::PreflightAnswer::Cancel;
+            });
+        QObject::connect(&flow, &LodFlow::preflightPassed, [this] { ++passed; });
+    }
+    ~PreRig() { QSettings().clear(); }
+
+    // Deployed once: a manifest beside the test binary, removed afterwards.
+    QString markDeployed()
+    {
+        const QString manifest =
+            resolveUserStatePath(QStringLiteral("deploy_manifest_modlist.json"));
+        writeFile(manifest, QStringLiteral("{}"));
+        return manifest;
+    }
+};
+
+const lod_preflight::Finding *findKind(const lod_preflight::Findings &f,
+                                       lod_preflight::Kind            k)
+{
+    for (const lod_preflight::Finding &fi : f.items)
+        if (fi.kind == k) return &fi;
+    return nullptr;
+}
+
+void testPreflight()
+{
+    std::cout << "\n[lod_flow: the pre-flight, its report and its fixes]\n";
+    using lod_preflight::Kind;
+    {
+        PreRig rig(/*dirtyUpdate=*/true, /*dllNgAbove=*/true);
+        rig.shell.loadOrderValue = {QStringLiteral("Ulvenwald.esp"),
+                                    QStringLiteral("Nature of the Wild Lands.esp")};
+        rig.answer               = [](int n) {
+            return n == 1 ? LodFlow::PreflightAnswer::Fix
+                                        : LodFlow::PreflightAnswer::Cancel;
+        };
+        rig.flow.onGenerateLods();
+        check("the report came, twice (once after the fix)",
+              waitFor([&] { return rig.asked.size() == 2; }),
+              QString::number(rig.asked.size()));
+        if (rig.asked.size() < 2) return;
+        const lod_preflight::Findings &first = rig.asked.at(0);
+        check("DLL NG above Resources is the first fixable blocker",
+              first.firstFixable() &&
+                  first.firstFixable()->kind == Kind::DllNgScriptsLose &&
+                  first.firstFixable()->targetPath == rig.resources);
+        check("Update.esm's deleted references were found",
+              findKind(first, Kind::DeletedReferences) &&
+                  findKind(first, Kind::DeletedReferences)
+                      ->detail.first()
+                      .startsWith(QStringLiteral("Update.esm\t2\t2\t")));
+        check("never deployed, and the two tree overhauls, are reported",
+              findKind(first, Kind::NeverDeployed) &&
+                  findKind(first, Kind::TreeOverhaulsClash));
+        const bool translated = T(Tk::lod_pf_scanned).contains(QLatin1Char('%'));
+        check("the rendered report names the scanned masters",
+              translated
+                  ? rig.rendered.first().contains(QStringLiteral("Update.esm")) &&
+                        rig.rendered.first().contains(QStringLiteral("Dragonborn.esm"))
+                  : rig.rendered.first().contains(QStringLiteral("lod_pf_scanned")),
+              rig.rendered.first());
+        check("the fix moved DLL NG below Resources",
+              rig.shell.modelStore.at(0).modPath == rig.resources &&
+                  rig.shell.modelStore.at(1).modPath == rig.dllNg);
+        check("the second report no longer has that finding",
+              !findKind(rig.asked.at(1), Kind::DllNgScriptsLose) &&
+                  findKind(rig.asked.at(1), Kind::DeletedReferences));
+        check("cancelled: nothing passed", rig.passed == 0);
+    }
+    {
+        PreRig        rig(/*dirtyUpdate=*/false, /*dllNgAbove=*/false);
+        const QString manifest = rig.markDeployed();
+        rig.answer             = [](int) { return LodFlow::PreflightAnswer::Continue; };
+        rig.flow.onGenerateLods();
+        check("a clean setup reports once",
+              waitFor([&] { return rig.asked.size() == 1; }));
+        if (!rig.asked.isEmpty()) {
+            check("with no findings", rig.asked.first().empty(), rig.rendered.first());
+            check("and the all-clear in the text",
+                  rig.rendered.first().contains(T(Tk::lod_preflight_clean)));
+        }
+        check("Continue passes the pre-flight",
+              rig.passed == 1 && !rig.shell.statuses.isEmpty());
+        QFile::remove(manifest);
+    }
+    {
+        // No tool folder set: the picker is asked and its answer remembered.
+        PreRig        rig(false, false);
+        const QString manifest = rig.markDeployed();
+        Settings::setToolDir(rig.shell.gameId, QStringLiteral("dyndolod"), QString());
+        QStringList picks;
+        rig.flow.setToolFolderPicker([&](const QString &current) {
+            picks << current;
+            return rig.tools;
+        });
+        rig.answer = [](int n) {
+            return n == 1 ? LodFlow::PreflightAnswer::Fix
+                          : LodFlow::PreflightAnswer::Continue;
+        };
+        rig.flow.onGenerateLods();
+        check("asked twice: before and after the folder was picked",
+              waitFor([&] { return rig.asked.size() == 2; }));
+        if (rig.asked.size() == 2) {
+            check("the first report wants the folder",
+                  rig.asked.first().firstFixable() &&
+                      rig.asked.first().firstFixable()->kind == Kind::ToolFolderMissing);
+            check("the picker was asked once, from nothing",
+                  picks == QStringList{QString()});
+            check("the folder is remembered",
+                  Settings::toolDir(rig.shell.gameId, QStringLiteral("dyndolod")) ==
+                      rig.tools);
+            check("the second report is clean and passes",
+                  rig.asked.at(1).empty() && rig.passed == 1);
+        }
+        QFile::remove(manifest);
+    }
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -356,11 +625,15 @@ int main(int argc, char **argv)
     QCoreApplication::setOrganizationName("nerevarine-test");
     QCoreApplication::setApplicationName("lod-flow-test");
     QStandardPaths::setTestModeEnabled(true);
+    // English when the translations are where a build puts them (one
+    // directory up from the tests); the report checks allow for bare keys.
+    Translator::init(QStringLiteral("english"));
 
     testRegisterOutput();
     testRunTool();
     testFollowUp();
     testHelpers();
+    testPreflight();
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;
 }

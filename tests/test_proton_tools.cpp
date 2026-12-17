@@ -344,6 +344,12 @@ void testPresets()
                                                     QStringLiteral("Dawnguard.esm"),
                                                     QStringLiteral("HearthFires.esm"),
                                                     QStringLiteral("Dragonborn.esm")});
+    check("the base master whose references are the large ones",
+          baseMaster(kAE) == QStringLiteral("Skyrim.esm") &&
+              baseMaster(QStringLiteral("enderalspecialedition")) ==
+                  QStringLiteral("Skyrim.esm") &&
+              baseMaster(QStringLiteral("fallout4")) == QStringLiteral("Fallout4.esm") &&
+              baseMaster(QStringLiteral("morrowind")).isEmpty());
     check("Fallout 4's DLC, and nothing for Morrowind",
           officialMastersToScan(QStringLiteral("fallout4"))
                   .contains(QStringLiteral("DLCCoast.esm")) &&

@@ -186,6 +186,14 @@ static bool toolsMenuVisibleFor(const QString &gameId)
     return a && !a->dataSubdir().isEmpty() && !tool_presets::gameSwitch(gameId).isEmpty();
 }
 
+// Generate LODs needs TexGen and DynDOLOD to know the game: the Skyrims,
+// Enderal, Fallout 4, Starfield - not Oblivion, which only xEdit knows.
+static bool lodWizardVisibleFor(const QString &gameId)
+{
+    const tool_presets::Preset *dyn = tool_presets::find(tool_presets::Kind::DynDOLOD);
+    return toolsMenuVisibleFor(gameId) && dyn && tool_presets::supports(*dyn, gameId);
+}
+
 void MainWindow::setupMenuBar()
 {
     auto *fileMenu = menuBar()->addMenu(T("menu_file"));
@@ -279,6 +287,10 @@ void MainWindow::setupMenuBar()
     // (lod_flow.h). The whole menu goes for games none of them know;
     // updateGameButton() keeps it in step with the profile.
     m_toolsMenu = menuBar()->addMenu(T(Tk::menu_tools));
+    m_actGenerateLods = m_toolsMenu->addAction(T(Tk::tools_generate_lods), m_lodFlow,
+                                               &LodFlow::onGenerateLods);
+    m_actGenerateLods->setVisible(lodWizardVisibleFor(currentProfile().id));
+    m_toolsMenu->addSeparator();
     m_toolsMenu->addAction(T(Tk::tools_run_in_proton), m_lodFlow,
                            &LodFlow::onRunToolInProton);
     m_toolsMenu->addAction(T(Tk::tools_tool_locations), m_lodFlow,
@@ -1951,6 +1963,7 @@ void MainWindow::updateGameButton()
     if (m_actDeployBethesda)
         m_actDeployBethesda->setVisible(adapter && !adapter->dataSubdir().isEmpty());
     if (m_toolsMenu) m_toolsMenu->menuAction()->setVisible(toolsMenuVisibleFor(curId));
+    if (m_actGenerateLods) m_actGenerateLods->setVisible(lodWizardVisibleFor(curId));
     if (m_actUndeployBethesda)
         m_actUndeployBethesda->setVisible(adapter && !adapter->dataSubdir().isEmpty());
     if (m_actInspectDeployment)

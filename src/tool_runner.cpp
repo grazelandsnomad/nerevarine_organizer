@@ -1,5 +1,6 @@
 #include "tool_runner.h"
 
+#include "caseless_fs.h"
 #include "logging.h"
 #include "subprocess.h"
 
@@ -47,37 +48,13 @@ ProcessLogDialog::Outcome runHeadless(const proton_tools::Command &cmd)
 
 } // namespace
 
-bool existsNoCase(const QString &root, const QString &rel)
-{
-    if (root.isEmpty() || rel.isEmpty()) return false;
-    QString           cur   = root;
-    const QStringList parts = rel.split(QLatin1Char('/'), Qt::SkipEmptyParts);
-    for (const QString &part : parts) {
-        const QString exact = cur + QLatin1Char('/') + part;
-        if (QFileInfo::exists(exact)) {
-            cur = exact;
-            continue;
-        }
-        const QStringList names = QDir(cur).entryList(
-            QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
-        QString found;
-        for (const QString &n : names)
-            if (n.compare(part, Qt::CaseInsensitive) == 0) {
-                found = n;
-                break;
-            }
-        if (found.isEmpty()) return false;
-        cur += QLatin1Char('/') + found;
-    }
-    return true;
-}
 
 QStringList outputsPresent(const tool_presets::Preset &preset, const QString &outputDir)
 {
     QStringList out;
     if (outputDir.isEmpty()) return out;
     for (const QString &rel : preset.expectedOutputs + preset.optionalOutputs)
-        if (existsNoCase(outputDir, rel)) out << rel;
+        if (caseless::exists(outputDir, rel)) out << rel;
     return out;
 }
 

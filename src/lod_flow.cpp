@@ -1,6 +1,11 @@
 #include "lod_flow.h"
 
 #include "deploy_flow.h"
+#include "scan_overlay.h"
+#include "save_check.h"
+#include "report_dialog.h"
+#include "launch_watch.h"
+#include "async_guarded.h"
 #include "game_adapter.h"
 #include "logging.h"
 #include "modlist_model.h"
@@ -23,7 +28,12 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <atomic>
+#include <memory>
 
 namespace {
 
@@ -74,6 +84,65 @@ LodFlow::LodFlow(WindowShell &shell, DeployFlow &deploy, QObject *parent)
                            T(Tk::tools_output_registered).arg(folder))
                    ? YesNo::Yes
                    : YesNo::No;
+    };
+    m_askPreflight = [this](const lod_preflight::Findings &f, const QString &text) {
+        QWidget *w = m_shell.dialogParent();
+        if (!w) return PreflightAnswer::Cancel;
+        const lod_preflight::Finding *fix   = f.firstFixable();
+        const auto                    count = [&f](lod_preflight::Severity sev) {
+            return int(std::count_if(
+                f.items.cbegin(), f.items.cend(),
+                [sev](const lod_preflight::Finding &x) { return x.severity == sev; }));
+        };
+        const QString summary = f.empty()
+                                    ? T(Tk::lod_preflight_clean)
+                                    : T(Tk::lod_preflight_summary)
+                                          .arg(count(lod_preflight::Severity::Blocker))
+                                          .arg(count(lod_preflight::Severity::Warning));
+        const QString safe    = f.blocked() ? QString() : T(Tk::lod_preflight_continue);
+        QString       fixLabel;
+        if (fix) {
+            switch (fix->fix) {
+            case lod_preflight::Fix::EnableRow:
+                fixLabel = T(Tk::lod_fix_enable_row);
+                break;
+            case lod_preflight::Fix::MoveRowBelow:
+                fixLabel = T(Tk::lod_fix_move_below);
+                break;
+            case lod_preflight::Fix::Deploy:
+                fixLabel = T(Tk::lod_fix_deploy);
+                break;
+            case lod_preflight::Fix::QuickAutoClean:
+                fixLabel = T(Tk::lod_fix_quick_auto_clean);
+                break;
+            case lod_preflight::Fix::PickToolFolder:
+                fixLabel = T(Tk::lod_fix_pick_folder);
+                break;
+            case lod_preflight::Fix::None:
+                break;
+            }
+        }
+        switch (ui::chooseMonospaceReport(w, T(Tk::lod_preflight_title), text, 760, 480,
+                                          summary, safe, fixLabel)) {
+        case ui::ReportChoice::Safe:
+            return PreflightAnswer::Continue;
+        case ui::ReportChoice::Destructive:
+            return PreflightAnswer::Fix;
+        case ui::ReportChoice::Cancel:
+            break;
+        }
+        return PreflightAnswer::Cancel;
+    };
+    m_gameRunning = [](const QString &exeName) {
+        return !exeName.isEmpty() &&
+               launch_watch::processRunning(launch_watch::runningCommandLines(), exeName);
+    };
+    m_pickToolFolder = [this](const QString &current) {
+        QWidget *w = m_shell.dialogParent();
+        if (!w) return QString();
+        return QFileDialog::getExistingDirectory(w, T(Tk::lod_pick_tool_folder_title),
+                                                 current.isEmpty() ? QDir::homePath()
+                                                                   : current);
     };
 }
 
@@ -243,6 +312,222 @@ bool LodFlow::registerOutput(const QString &folder)
     m_shell.moveRowToEnd(m_shell.model().rowId(row));
     m_shell.updateSectionCounts();
     return true;
+}
+
+// -- Tools > Generate LODs: the pre-flight -------------------------------------
+
+QUuid LodFlow::rowIdFor(const QString &modPath) const
+{
+    const ModlistModel &model = const_cast<WindowShell &>(m_shell).model();
+    const int           r     = model.findByModPath(modPath);
+    return r >= 0 ? model.rowId(r) : QUuid();
+}
+
+QString LodFlow::renderFindings(const lod_preflight::Findings &findings,
+                                const lod_preflight::Facts    &facts)
+{
+    using namespace lod_preflight;
+    QStringList out;
+    for (const Finding &f : findings.items) {
+        const QString mark =
+            f.severity == Severity::Blocker ? QStringLiteral("✗ ") : QStringLiteral("! ");
+        QString head;
+        switch (f.kind) {
+        case Kind::ToolFolderMissing:
+            head = T(Tk::lod_pf_tool_folder_missing);
+            break;
+        case Kind::TexGenMissing:
+            head = T(Tk::lod_pf_texgen_missing).arg(f.subject);
+            break;
+        case Kind::DynDOLODMissing:
+            head = T(Tk::lod_pf_dyndolod_missing).arg(f.subject);
+            break;
+        case Kind::ResourcesMissing:
+            head = T(Tk::lod_pf_resources_missing);
+            break;
+        case Kind::ResourcesDisabled:
+            head = T(Tk::lod_pf_resources_disabled).arg(f.subject);
+            break;
+        case Kind::DllNgScriptsLose:
+            head = T(Tk::lod_pf_dllng_scripts_lose).arg(f.subject, f.target);
+            break;
+        case Kind::TreeOverhaulsClash:
+            head = T(Tk::lod_pf_tree_clash).arg(f.subject, f.target);
+            break;
+        case Kind::DeletedReferences:
+            head = T(Tk::lod_pf_deleted_refs);
+            break;
+        case Kind::NeverDeployed:
+            head = T(Tk::lod_pf_never_deployed);
+            break;
+        case Kind::DeployStale:
+            head = T(Tk::lod_pf_deploy_stale);
+            break;
+        case Kind::GameRunning:
+            head = T(Tk::lod_pf_game_running);
+            break;
+        }
+        out << mark + head;
+        if (f.kind == Kind::DeletedReferences) {
+            for (const QString &line : f.detail) {
+                const QStringList cols = line.split(QLatin1Char('\t'));
+                out << QStringLiteral("    ") + T(Tk::lod_pf_deleted_refs_line)
+                                                    .arg(cols.value(0), cols.value(1),
+                                                         cols.value(2), cols.value(3));
+            }
+            out << QStringLiteral("    ") + T(Tk::lod_pf_deleted_refs_how);
+        } else {
+            for (const QString &line : f.detail) out << QStringLiteral("    ") + line;
+        }
+        out << QString();
+    }
+    if (findings.empty()) out << T(Tk::lod_preflight_clean) << QString();
+    if (!facts.scannedMasters.isEmpty())
+        out << T(Tk::lod_pf_scanned).arg(facts.scannedMasters.join(QStringLiteral(", ")));
+    if (!facts.absentMasters.isEmpty())
+        out << T(Tk::lod_pf_absent).arg(facts.absentMasters.join(QStringLiteral(", ")));
+    return out.join(QLatin1Char('\n'));
+}
+
+void LodFlow::onGenerateLods()
+{
+    const std::optional<Context> ctx = context(/*tell=*/true);
+    if (!ctx) return;
+    runPreflight(*ctx);
+}
+
+void LodFlow::runPreflight(const Context &ctx)
+{
+    using namespace lod_preflight;
+    const QString toolDir = Settings::toolDir(ctx.gameId, QStringLiteral("dyndolod"));
+
+    // The facts off the list, cheap: two listings per mod.
+    QList<RowInput>     rows;
+    const ModlistModel &model = m_shell.model();
+    for (int i : m_shell.rowOrderForPersist()) {
+        const ModEntry &e = model.at(i);
+        if (!e.isMod() || !e.isInstalled() || e.modPath.isEmpty()) continue;
+        rows << RowInput{e.effectiveName(), e.modPath, e.checked};
+    }
+    QSet<QString> active;
+    for (const QString &p :
+         save_check::activePlugins(Settings::pluginsTxtPath(ctx.gameId)))
+        active << p.toLower();
+    for (const QString &p : m_shell.loadOrder()) active << p.toLower();
+    const bool running =
+        m_gameRunning(ctx.adapter ? ctx.adapter->steamLayout().exe : QString());
+    const Facts facts =
+        gather(toolDir, ctx.modsDir, rows, active, m_deploy.everDeployed(),
+               m_deploy.deployIsStale(), running);
+
+    // The masters, on a worker: 110 MB of plugin to map and walk. Progress
+    // through a packed atomic a timer reads, the deploy's shape, since the
+    // worker must not touch this object (async_guarded.h).
+    const QStringList names = tool_presets::officialMastersToScan(ctx.gameId) +
+                              creationClubMasters(m_deploy.gameRoot(), ctx.dataDir);
+    auto cell = std::make_shared<std::atomic<qint64>>(0);
+    if (ScanOverlay *overlay = m_shell.deployOverlay())
+        overlay->begin(T(Tk::lod_preflight_scanning));
+    if (!m_progressTimer) {
+        m_progressTimer = new QTimer(this);
+        m_progressTimer->setInterval(100);
+    }
+    QObject::disconnect(m_progressTimer, nullptr, nullptr, nullptr);
+    connect(m_progressTimer, &QTimer::timeout, this, [this, cell] {
+        const qint64 packed = cell->load(std::memory_order_relaxed);
+        const int    done   = int(packed >> 32);
+        const int    total  = int(packed & 0xffffffff);
+        if (ScanOverlay *overlay = m_shell.deployOverlay(); total > 0 && overlay)
+            overlay->setPercent(int(100LL * done / total));
+    });
+    m_progressTimer->start();
+
+    const QString baseMaster = tool_presets::baseMaster(ctx.gameId);
+    const QString dataDir    = ctx.dataDir;
+    async::guarded(
+        this,
+        [dataDir, names, baseMaster, cell](LodFlow *) {
+            return scanMasters(dataDir, names, baseMaster, [cell](int done, int total) {
+                cell->store((qint64(done) << 32) | qint64(total),
+                            std::memory_order_relaxed);
+            });
+        },
+        [ctx, facts](LodFlow *self, const Scan &scan) {
+            self->onPreflightScanned(ctx, facts, scan);
+        });
+}
+
+void LodFlow::onPreflightScanned(const Context &ctx, lod_preflight::Facts facts,
+                                 const lod_preflight::Scan &scan)
+{
+    if (m_progressTimer) m_progressTimer->stop();
+    if (ScanOverlay *overlay = m_shell.deployOverlay()) overlay->finish();
+    facts.deleted        = scan.dirty;
+    facts.scannedMasters = scan.scanned;
+    facts.absentMasters  = scan.absent;
+
+    const lod_preflight::Findings findings = lod_preflight::evaluate(facts);
+    const QString                 text     = renderFindings(findings, facts);
+    qCInfo(logging::lcTools).noquote()
+        << "lod: pre-flight" << findings.items.size() << "finding(s)"
+        << (findings.blocked() ? "blocked" : "clear");
+    switch (m_askPreflight(findings, text)) {
+    case PreflightAnswer::Continue:
+        if (!findings.blocked()) onPreflightPassed(ctx);
+        return;
+    case PreflightAnswer::Fix:
+        if (const lod_preflight::Finding *fix = findings.firstFixable())
+            applyFix(ctx, *fix);
+        return;
+    case PreflightAnswer::Cancel:
+        return;
+    }
+}
+
+void LodFlow::applyFix(const Context &ctx, const lod_preflight::Finding &finding)
+{
+    using lod_preflight::Fix;
+    switch (finding.fix) {
+    case Fix::EnableRow:
+        m_shell.setRowChecked(rowIdFor(finding.subjectPath), true);
+        runPreflight(ctx);
+        return;
+    case Fix::MoveRowBelow:
+        m_shell.moveRowBelow(rowIdFor(finding.subjectPath), finding.targetPath);
+        runPreflight(ctx);
+        return;
+    case Fix::Deploy:
+        // The deploy runs on a worker and ends with gameFolderChanged; the
+        // pre-flight runs again then. A cancelled deploy ends it here.
+        connect(
+            &m_deploy, &DeployFlow::gameFolderChanged, this,
+            [this, ctx] { runPreflight(ctx); }, Qt::SingleShotConnection);
+        m_deploy.onDeployBethesda();
+        return;
+    case Fix::QuickAutoClean:
+        // The guided cleaning is its own step (coming); until then the report
+        // says how, and the Run-tool dialog has the preset.
+        if (QWidget *w = m_shell.dialogParent())
+            ui::info(w, T(Tk::lod_preflight_title), T(Tk::lod_pf_deleted_refs_how));
+        return;
+    case Fix::PickToolFolder: {
+        const QString dir =
+            m_pickToolFolder(Settings::toolDir(ctx.gameId, QStringLiteral("dyndolod")));
+        if (dir.isEmpty()) return;
+        Settings::setToolDir(ctx.gameId, QStringLiteral("dyndolod"), dir);
+        runPreflight(ctx);
+        return;
+    }
+    case Fix::None:
+        return;
+    }
+}
+
+void LodFlow::onPreflightPassed(const Context &ctx)
+{
+    Q_UNUSED(ctx);
+    emit preflightPassed();
+    m_shell.showStatus(T(Tk::lod_preflight_passed), 10000);
 }
 
 // -- Tools > Run a tool in the game's Proton prefix ---------------------------
