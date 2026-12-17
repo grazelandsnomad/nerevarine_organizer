@@ -227,6 +227,27 @@ void testSiblingVariants()
         {QStringLiteral("b.esp"), {QStringLiteral("s:1"), QStringLiteral("s:2")}}};
     check("a couple of shared records is normal, not a variant",
           siblingVariants(0, few).isEmpty());
+
+    // A compatibility patch shipped alongside its base plugin rewrites a subset
+    // of the same records by design (e.g. True Light - USSEP Patch.esp vs True
+    // Light.esp) and must not be flagged as a competing variant; two competing
+    // variants of a patch still are.
+    const QString tl = tmp.filePath(QStringLiteral("True Light"));
+    writeFile(tl + QStringLiteral("/True Light.esp"), plugin(range(0x2000, 120)));
+    writeFile(tl + QStringLiteral("/True Light - USSEP Patch.esp"),
+              plugin(range(0x2000, 40)));
+    const Findings tlRes = evaluate(gather({mod(tl)}, {}, {}, {}));
+    check("a USSEP patch beside its base plugin is not a competing variant",
+          count(tlRes, Kind::SiblingVariants) == 0);
+
+    const QString twoPatches = tmp.filePath(QStringLiteral("PatchVariants"));
+    writeFile(twoPatches + QStringLiteral("/Mod - USSEP Patch - Bright.esp"),
+              plugin(range(0x2000, 40)));
+    writeFile(twoPatches + QStringLiteral("/Mod - USSEP Patch - Dark.esp"),
+              plugin(range(0x2000, 40)));
+    const Findings tpRes = evaluate(gather({mod(twoPatches)}, {}, {}, {}));
+    check("two competing patch variants are still flagged",
+          count(tpRes, Kind::SiblingVariants) == 1);
 }
 
 void testIdleConfigs()

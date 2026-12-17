@@ -930,10 +930,9 @@ gatherScriptExtenderSources(const ModlistModel &model, const QList<int> &order,
 // the first's linked files as vanilla and backs them up as such, and undeploying
 // either then "restores" the other's mod files over the real originals.
 //
-// Nothing prevented this before, but nothing tripped it either - the pairs that
-// share a folder (Skywind/Skyblivion on Skyrim SE) are not deploy-classified.
-// Skyrim SE and Skyrim AE are the first two that are AND auto-detect to the
-// identical install, since AE is literally SE plus Creation Club content.
+// Nothing prevented this before, and pairs that share a folder (Skyrim SE/AE,
+// Skywind, Skyblivion on one Skyrim Special Edition install) can point at the
+// identical Data/ directory. Catching it here prevents overlapping manifests.
 static QStringList gamesSharingDataDir(const QList<GameProfile> &games, const QString &id,
                                        const QString &dataDir)
 {
@@ -1576,6 +1575,22 @@ bethesdaApplyDeploy(const QString &id, const GameAdapter *adapter, const QString
                 qCWarning(logging::lcLaunch).noquote()
                     << "deploy: no single folder of the game's holds a file named like"
                     << u << "- placed where the mod has it";
+        }
+        // Framework SKSE plugins that moved their configs into subfolders
+        // (BOS v4+ -> BaseObjectSwapper/, KID v5+ -> KeywordItemDistributor/).
+        // Self-gating: only activates when the DLL is present at >= minMajor.
+        if (!adapter->overlayDeploy()
+            && adapter->dataSubdir().compare(QLatin1String("Data"), Qt::CaseInsensitive) == 0) {
+            QStringList routedConfigs;
+            toDeploy = root_routes::routePluginConfigs(
+                toDeploy, dataDir, root_routes::defaultPluginConfigRules(), &routedConfigs);
+            if (!routedConfigs.isEmpty()) {
+                qCInfo(logging::lcLaunch).noquote()
+                    << "deploy: auto-routed" << routedConfigs.size()
+                    << "legacy plugin config(s) into framework subfolder(s)";
+                for (const QString &r : std::as_const(routedConfigs))
+                    qCInfo(logging::lcLaunch).noquote() << "  " << r;
+            }
         }
     }
     // Kingdom Come: a manifest for each mod that came without one, and the

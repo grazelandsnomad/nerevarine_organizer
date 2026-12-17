@@ -1,9 +1,12 @@
 #include "root_routes.h"
 
+#include "caseless_fs.h"
 #include "game_adapter.h"
+#include "pe_info.h"
 
 #include <QDir>
 #include <QDirIterator>
+#include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QMap>
@@ -335,6 +338,162 @@ routeByHome(const QList<bethesda_deploy::DeploySource> &sources,
         // between this file and another mod's copy of it.
         for (auto r = routed.cbegin(); r != routed.cend(); ++r)
             out.append({src.label, r.key().first, r.value(), {}, r.key().second});
+    }
+    return out;
+}
+
+namespace {
+
+bool relInListCaseless(const QStringList &list, const QString &rel)
+{
+    for (const QString &entry : list)
+        if (entry.compare(rel, Qt::CaseInsensitive) == 0) return true;
+    return false;
+}
+
+// Locate `rel` (e.g. "SKSE/Plugins/po3_BaseObjectSwapper.dll") inside a single
+// DeploySource, honoring destSubdir, onlyFiles, and skipRels. Returns the
+// resolved on-disk path or empty if this source does not provide it.
+QString resolveInSource(const bethesda_deploy::DeploySource &src, const QString &rel)
+{
+    if (src.dir.isEmpty()) return {};
+    QString inner = rel;
+    if (!src.destSubdir.isEmpty()) {
+        const QString prefix = src.destSubdir + QLatin1Char('/');
+        if (!rel.startsWith(prefix, Qt::CaseInsensitive)) return {};
+        inner = rel.mid(prefix.size());
+    }
+    if (!src.onlyFiles.isEmpty() && !relInListCaseless(src.onlyFiles, inner))
+        return {};
+    if (relInListCaseless(src.skipRels, inner))
+        return {};
+    return caseless::resolve(src.dir, inner);
+}
+
+// Highest major version reported by a PE image's VS_FIXEDFILEINFO or
+// SKSEPlugin_Version record, or -1 if unreadable / neither is valid.
+int pluginMajorVersion(const QString &dllPath)
+{
+    QFile f(dllPath);
+    if (!f.open(QIODevice::ReadOnly)) return -1;
+    const pe_info::Info info = pe_info::read(f.readAll());
+    int best = -1;
+    if (info.fileVersion.valid)
+        best = qMax(best, info.fileVersion.major);
+    if (info.skse.valid) {
+        const pe_info::Version sv = pe_info::decodeSkseVersion(info.skse.pluginVersion);
+        if (sv.valid) best = qMax(best, sv.major);
+    }
+    return best;
+}
+
+// Effective DLL major version that will be active after deploying `sources`
+// onto `dataDir`: last source in load order wins, falling back to `dataDir`.
+int effectivePluginMajor(const QList<bethesda_deploy::DeploySource> &sources,
+                         const QString &dataDir, const QString &dllRel)
+{
+    for (int i = sources.size() - 1; i >= 0; --i) {
+        const QString p = resolveInSource(sources[i], dllRel);
+        if (!p.isEmpty()) return pluginMajorVersion(p);
+    }
+    if (!dataDir.isEmpty()) {
+        const QString p = caseless::resolve(dataDir, dllRel);
+        if (!p.isEmpty()) return pluginMajorVersion(p);
+    }
+    return -1;
+}
+
+} // namespace
+
+QList<PluginConfigRule> defaultPluginConfigRules()
+{
+    return {
+        {QStringLiteral("SKSE/Plugins/po3_BaseObjectSwapper.dll"),
+         4,
+         QStringLiteral("_SWAP.ini"),
+         QStringLiteral("BaseObjectSwapper")},
+        {QStringLiteral("SKSE/Plugins/po3_KeywordItemDistributor.dll"),
+         5,
+         QStringLiteral("_KID.ini"),
+         QStringLiteral("KeywordItemDistributor")},
+    };
+}
+
+QList<bethesda_deploy::DeploySource>
+routePluginConfigs(const QList<bethesda_deploy::DeploySource> &sources,
+                   const QString &dataDir,
+                   const QList<PluginConfigRule> &rules,
+                   QStringList *routedLog)
+{
+    if (rules.isEmpty() || sources.isEmpty()) return sources;
+
+    // Filter down to rules whose framework DLL is actually installed at or
+    // above minMajor. On games without BOS/KID (or on BOS 3 / KID 4), this
+    // returns immediately without touching any mod folders.
+    QList<PluginConfigRule> active;
+    for (const PluginConfigRule &rule : rules) {
+        if (rule.pluginDllRel.isEmpty() || rule.suffix.isEmpty() ||
+            rule.targetSubdir.isEmpty())
+            continue;
+        if (effectivePluginMajor(sources, dataDir, rule.pluginDllRel) >= rule.minMajor)
+            active.append(rule);
+    }
+    if (active.isEmpty()) return sources;
+
+    QList<bethesda_deploy::DeploySource> out;
+    out.reserve(sources.size());
+
+    for (bethesda_deploy::DeploySource src : sources) {
+        if (!src.onlyFiles.isEmpty() || !src.destSubdir.isEmpty()) {
+            out.append(src);
+            continue;
+        }
+        const QDir base(src.dir);
+        const QStringList topFiles = base.entryList(QDir::Files, QDir::Name);
+        if (topFiles.isEmpty()) {
+            out.append(src);
+            continue;
+        }
+
+        // Companion sources per targetSubdir, preserving rule order.
+        QList<bethesda_deploy::DeploySource> extras;
+        for (const PluginConfigRule &rule : active) {
+            QStringList matched;
+            for (const QString &name : topFiles) {
+                if (!name.endsWith(rule.suffix, Qt::CaseInsensitive)) continue;
+                if (relInListCaseless(src.skipRels, name)) continue;
+                matched << name;
+            }
+            if (matched.isEmpty()) continue;
+
+            // If this mod already ships a file with the same name inside
+            // `<targetSubdir>/`, skip the root copy rather than clobbering the
+            // author's subfolder copy.
+            QSet<QString> alreadyInSubdir;
+            const QString subPath = caseless::resolve(src.dir, rule.targetSubdir);
+            if (!subPath.isEmpty()) {
+                for (const QString &f : QDir(subPath).entryList(QDir::Files))
+                    alreadyInSubdir.insert(f.toLower());
+            }
+
+            QStringList toRoute;
+            for (const QString &name : std::as_const(matched)) {
+                src.skipRels << name;
+                if (alreadyInSubdir.contains(name.toLower())) continue;
+                toRoute << name;
+                if (routedLog) {
+                    *routedLog << src.label + QStringLiteral(": ") + name
+                                      + QStringLiteral(" -> ") + rule.targetSubdir
+                                      + QLatin1Char('/') + name;
+                }
+            }
+            if (!toRoute.isEmpty())
+                extras.append({src.label, src.dir, toRoute, {}, rule.targetSubdir});
+        }
+
+        out.append(src);
+        for (const auto &extra : std::as_const(extras))
+            out.append(extra);
     }
     return out;
 }

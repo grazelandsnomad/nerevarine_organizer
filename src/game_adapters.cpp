@@ -462,24 +462,53 @@ public:
 };
 
 // -- Skyrim total conversions (run on the SE engine) -------------------
+// Both run on Skyrim Special Edition / Anniversary Edition and draw their
+// engine, shader, UI and SKSE mods from Nexus's skyrimspecialedition domain.
+// Classified for full SE deployment (AsteriskPluginsTxt, Data/, SKSE64); when
+// pointed at the same Skyrim install as an SE/AE profile, gamesSharingDataDir()
+// guards against overlapping deployments.
 class SkywindAdapter : public GameAdapter {
 public:
     QString id()          const override { return QStringLiteral("skywind"); }
     QString displayName() const override { return QStringLiteral("Skywind"); }
+    QString nexusDomain() const override { return QStringLiteral("skyrimspecialedition"); }
     QString steamAppId()  const override { return QStringLiteral("489830"); } // SSE
     SteamLayout steamLayout() const override {
         return {"Skyrim Special Edition", "SkyrimSE.exe", "SkyrimSELauncher.exe"};
     }
+    QList<GogLayout> gogLayouts() const override { return {
+        {"The Elder Scrolls V Skyrim Special Edition", "SkyrimSE.exe", "SkyrimSELauncher.exe"},
+        {"Skyrim Special Edition",                     "SkyrimSE.exe", "SkyrimSELauncher.exe"},
+    }; }
+    QString lootSlug()         const override { return QStringLiteral("Skyrim Special Edition"); }
+    LoadOrderStyle loadOrderStyle() const override { return LoadOrderStyle::AsteriskPluginsTxt; }
+    QString dataSubdir()       const override { return QStringLiteral("Data"); }
+    QString localAppDataName() const override { return QStringLiteral("Skyrim Special Edition"); }
+    QString myGamesName()      const override { return QStringLiteral("Skyrim Special Edition"); }
+    QString prefsIniName()     const override { return QStringLiteral("SkyrimPrefs.ini"); }
+    QStringList scriptExtenderLoaders() const override { return {QStringLiteral("skse64_loader.exe")}; }
 };
 
 class SkyblivionAdapter : public GameAdapter {
 public:
     QString id()          const override { return QStringLiteral("skyblivion"); }
     QString displayName() const override { return QStringLiteral("Skyblivion"); }
+    QString nexusDomain() const override { return QStringLiteral("skyrimspecialedition"); }
     QString steamAppId()  const override { return QStringLiteral("489830"); } // SSE
     SteamLayout steamLayout() const override {
         return {"Skyrim Special Edition", "SkyrimSE.exe", "SkyrimSELauncher.exe"};
     }
+    QList<GogLayout> gogLayouts() const override { return {
+        {"The Elder Scrolls V Skyrim Special Edition", "SkyrimSE.exe", "SkyrimSELauncher.exe"},
+        {"Skyrim Special Edition",                     "SkyrimSE.exe", "SkyrimSELauncher.exe"},
+    }; }
+    QString lootSlug()         const override { return QStringLiteral("Skyrim Special Edition"); }
+    LoadOrderStyle loadOrderStyle() const override { return LoadOrderStyle::AsteriskPluginsTxt; }
+    QString dataSubdir()       const override { return QStringLiteral("Data"); }
+    QString localAppDataName() const override { return QStringLiteral("Skyrim Special Edition"); }
+    QString myGamesName()      const override { return QStringLiteral("Skyrim Special Edition"); }
+    QString prefsIniName()     const override { return QStringLiteral("SkyrimPrefs.ini"); }
+    QStringList scriptExtenderLoaders() const override { return {QStringLiteral("skse64_loader.exe")}; }
 };
 
 // -- CD Projekt RED ----------------------------------------------------

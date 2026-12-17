@@ -1322,6 +1322,162 @@ static void testAimedSourcesPassThrough()
           root_routes::routeByHome({wholeFolder("M", mod)}, {}, {}, {}).size() == 1);
 }
 
+// Minimal PE32+ image carrying VS_FIXEDFILEINFO with (major.minor.0.0), so
+// routePluginConfigs reads a real DLL version through pe_info::read().
+static QByteArray fakePeWithVersion(int major, int minor = 0)
+{
+    auto put16 = [](QByteArray &b, int at, quint16 v) {
+        b[at]     = char(v & 0xff);
+        b[at + 1] = char((v >> 8) & 0xff);
+    };
+    auto put32 = [](QByteArray &b, int at, quint32 v) {
+        for (int i = 0; i < 4; ++i) b[at + i] = char((v >> (8 * i)) & 0xff);
+    };
+    constexpr quint32 kSecRva = 0x1000;
+    constexpr quint32 kSecRaw = 0x400;
+
+    QByteArray sec(0x200, '\0');
+    auto dir = [&](int at, quint32 id, quint32 target, bool isDir) {
+        put16(sec, at + 14, 1);
+        put32(sec, at + 16, id);
+        put32(sec, at + 20, target | (isDir ? 0x80000000u : 0u));
+    };
+    dir(0x00, 16,   0x18, true);   // RT_VERSION
+    dir(0x18, 1,    0x30, true);   // name 1
+    dir(0x30, 1033, 0x48, false);  // language -> data entry
+    put32(sec, 0x48, kSecRva + 0x60);
+    put32(sec, 0x4c, 0x60);
+    const QByteArray key("V\0S\0_\0V\0E\0R\0S\0I\0O\0N\0", 20);
+    sec.replace(0x60, key.size(), key);
+    put32(sec, 0x78, 0xFEEF04BD);
+    put32(sec, 0x7c, 0x00010000);
+    put32(sec, 0x80, (quint32(major) << 16) | quint32(minor));
+    put32(sec, 0x84, 0);
+
+    QByteArray img(int(kSecRaw), '\0');
+    img[0] = 'M'; img[1] = 'Z';
+    put32(img, 0x3c, 0x80);
+    img[0x80] = 'P'; img[0x81] = 'E';
+    put16(img, 0x80 + 6,  1);
+    put16(img, 0x80 + 20, 240);
+    put16(img, 0x98, 0x20b);
+    put32(img, 0x98 + 112 + 16, kSecRva); // resource directory RVA
+    const int st = 0x98 + 240;
+    img.replace(st, 6, ".rdata");
+    put32(img, st + 8,  quint32(sec.size()));
+    put32(img, st + 12, kSecRva);
+    put32(img, st + 16, quint32(sec.size()));
+    put32(img, st + 20, kSecRaw);
+    return img + sec;
+}
+
+static void writeBytes(const QString &path, const QByteArray &bytes)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    if (f.open(QIODevice::WriteOnly)) f.write(bytes);
+}
+
+static void testPluginConfigRoutingBosAndKid()
+{
+    std::cout << "\n[root_routes: BOS v4+ and KID v5+ auto-routing]\n";
+    QTemporaryDir t;
+    const QString dataDir = t.filePath("Data");
+    QDir().mkpath(dataDir);
+
+    const QString bos4 = t.filePath("BOS4");
+    writeBytes(bos4 + "/SKSE/Plugins/po3_BaseObjectSwapper.dll", fakePeWithVersion(4, 0));
+    const QString bos3 = t.filePath("BOS3");
+    writeBytes(bos3 + "/SKSE/Plugins/po3_BaseObjectSwapper.dll", fakePeWithVersion(3, 3));
+    const QString kid5 = t.filePath("KID5");
+    writeBytes(kid5 + "/skse/plugins/po3_KeywordItemDistributor.dll", fakePeWithVersion(5, 0));
+
+    const QString whw = t.filePath("WhiterunHasWalls");
+    writeBytes(whw + "/WhiterunHasWalls_SWAP.ini", "from-whw");
+    writeBytes(whw + "/WhiterunHasWalls.esp", "esp");
+    writeBytes(whw + "/Extra_KID.ini", "kid-from-whw");
+
+    // Mod shipping BOTH root and BaseObjectSwapper/ copy of the same file.
+    const QString dual = t.filePath("DualCopy");
+    writeBytes(dual + "/Dual_SWAP.ini", "stale-root");
+    writeBytes(dual + "/BaseObjectSwapper/Dual_SWAP.ini", "author-subdir");
+
+    // Later mod overriding WhiterunHasWalls_SWAP.ini at root.
+    const QString overrideMod = t.filePath("OverrideMod");
+    writeBytes(overrideMod + "/WhiterunHasWalls_SWAP.ini", "from-override");
+
+    const auto rules = root_routes::defaultPluginConfigRules();
+
+    // 1. Without BOS 4 / KID 5, nothing is routed.
+    {
+        QStringList log;
+        const auto out = root_routes::routePluginConfigs(
+            {wholeFolder("BOS3", bos3), wholeFolder("WhiterunHasWalls", whw)},
+            dataDir, rules, &log);
+        check("BOS v3 leaves root _SWAP.ini untouched",
+              out.size() == 2 && out[1].skipRels.isEmpty() && log.isEmpty(),
+              QString::number(out.size()));
+    }
+
+    // 2. BOS v4 overrides BOS v3 in load order; KID v5 active; dual-copy mod
+    // keeps its own subfolder file; later override wins in bethesda_deploy::plan.
+    {
+        QStringList log;
+        const auto out = root_routes::routePluginConfigs(
+            {wholeFolder("BOS3", bos3),
+             wholeFolder("BOS4", bos4),
+             wholeFolder("KID5", kid5),
+             wholeFolder("WhiterunHasWalls", whw),
+             wholeFolder("DualCopy", dual),
+             wholeFolder("OverrideMod", overrideMod)},
+            dataDir, rules, &log);
+
+        const auto planned = bethesda_deploy::plan(dataDir, out);
+        QHash<QString, QString> byLowerDest;
+        for (const auto &p : planned)
+            byLowerDest.insert(p.rel.toLower(), p.source);
+
+        check("root _SWAP.ini is NOT deployed at Data/ root",
+              !byLowerDest.contains("whiterunhaswalls_swap.ini") &&
+                  !byLowerDest.contains("dual_swap.ini"));
+        check("root _KID.ini is NOT deployed at Data/ root",
+              !byLowerDest.contains("extra_kid.ini"));
+        check("routed _SWAP.ini lands in BaseObjectSwapper/ with later mod winning",
+              byLowerDest.value("baseobjectswapper/whiterunhaswalls_swap.ini") ==
+                  QDir(overrideMod).filePath("WhiterunHasWalls_SWAP.ini"),
+              byLowerDest.value("baseobjectswapper/whiterunhaswalls_swap.ini"));
+        check("mod with both root and BaseObjectSwapper/ copy keeps its subfolder copy",
+              byLowerDest.value("baseobjectswapper/dual_swap.ini") ==
+                  QDir(dual).filePath("BaseObjectSwapper/Dual_SWAP.ini"),
+              byLowerDest.value("baseobjectswapper/dual_swap.ini"));
+        check("routed _KID.ini lands in KeywordItemDistributor/",
+              byLowerDest.value("keyworditemdistributor/extra_kid.ini") ==
+                  QDir(whw).filePath("Extra_KID.ini"),
+              byLowerDest.value("keyworditemdistributor/extra_kid.ini"));
+        check("ESP stays at Data/ root untouched",
+              byLowerDest.value("whiterunhaswalls.esp") ==
+                  QDir(whw).filePath("WhiterunHasWalls.esp"));
+        check("log records the 3 routed files (not the skipped dual root copy)",
+              log.size() == 3, log.join(" | "));
+    }
+
+    // 3. Fallback: DLL manually installed in Data/ (not in any mod source).
+    {
+        writeBytes(dataDir + "/SKSE/Plugins/po3_BaseObjectSwapper.dll", fakePeWithVersion(4, 1));
+        QStringList log;
+        const auto out = root_routes::routePluginConfigs(
+            {wholeFolder("WhiterunHasWalls", whw)}, dataDir, rules, &log);
+        const auto planned = bethesda_deploy::plan(dataDir, out);
+        QHash<QString, QString> byLowerDest;
+        for (const auto &p : planned)
+            byLowerDest.insert(p.rel.toLower(), p.source);
+        check("BOS v4 in Data/ routes _SWAP.ini while leaving _KID.ini at root",
+              byLowerDest.contains("baseobjectswapper/whiterunhaswalls_swap.ini") &&
+                  byLowerDest.contains("extra_kid.ini") &&
+                  !byLowerDest.contains("keyworditemdistributor/extra_kid.ini"));
+    }
+}
+
 } // namespace routes_section
 
 static void run_root_routes()
@@ -1345,6 +1501,7 @@ static void run_root_routes()
     routes_section::testShapedSdsTreesAreLeftAlone();
     routes_section::testUnknownAndAmbiguousSdsStay();
     routes_section::testAimedSourcesPassThrough();
+    routes_section::testPluginConfigRoutingBosAndKid();
 }
 
 namespace archives_section {
@@ -2199,14 +2356,16 @@ static void testNexusDomainDefaultsToId()
     }
     check("no adapter reports an empty Nexus domain", blank.isEmpty(),
           blank.join(", "));
-    // Skyrim AE shares SE's section. Fallout: New Vegas is filed under
-    // `newvegas` while its id was spelled out in full and stays so (settings,
-    // modlist file names and MO2 imports are keyed by it); the nv-rs profile
-    // is the same game under another engine and inherits the section.
+    // Skyrim AE, Skywind and Skyblivion share SE's section. Fallout: New Vegas
+    // is filed under `newvegas` while its id was spelled out in full and stays
+    // so (settings, modlist file names and MO2 imports are keyed by it); the
+    // nv-rs profile is the same game under another engine and inherits it.
     check("only the known exceptions override their Nexus domain",
           overridden == QStringList{QStringLiteral("falloutnewvegas"),
                                     QStringLiteral("falloutnewvegasnvrs"),
-                                    QStringLiteral("skyrimanniversaryedition")},
+                                    QStringLiteral("skyrimanniversaryedition"),
+                                    QStringLiteral("skywind"),
+                                    QStringLiteral("skyblivion")},
           overridden.join(", "));
     const GameAdapter *fnv = GameAdapterRegistry::find(QStringLiteral("falloutnewvegas"));
     check("Fallout: New Vegas answers to newvegas, the section every link names",
@@ -2887,6 +3046,22 @@ static void run_game_adapters()
     adapters_section::testArchiveConfigPerEngineFamily();
     adapters_section::testFallout4IsDiscoverable();
     adapters_section::testOblivionRemasteredLayout();
+
+    // Skyblivion & Skywind run on the Skyrim SE/AE engine and share its Nexus
+    // domain, Data/ deploy target, AsteriskPluginsTxt load order, and SKSE64.
+    std::cout << "\n-- adapters: Skyblivion and Skywind SE engine classification --\n";
+    for (const char *id : {"skyblivion", "skywind"}) {
+        const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(id));
+        check("Skyrim TC classified for Skyrim SE deployment",
+              a && a->nexusDomain() == QStringLiteral("skyrimspecialedition")
+                && a->dataSubdir() == QStringLiteral("Data")
+                && a->loadOrderStyle() == LoadOrderStyle::AsteriskPluginsTxt
+                && a->scriptExtenderLoaders() == QStringList({QStringLiteral("skse64_loader.exe")}),
+              QString::fromLatin1(id));
+    }
+    check("shared skyrimspecialedition domain still resolves to SE first",
+          GameAdapterRegistry::findByNexusDomain("skyrimspecialedition") ==
+              GameAdapterRegistry::find("skyrimspecialedition"));
 }
 
 // -- deployment_report --------------------------------------------------------

@@ -5,8 +5,25 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
 
 namespace modlist_doctor {
+
+namespace {
+
+// A plugin whose filename announces itself as a compatibility patch (e.g.
+// "True Light - USSEP Patch.esp"). A patch shipped beside its base plugin is
+// expected to rewrite a subset of the base plugin's records and is not a
+// mutually-exclusive variant; two sibling patches still pair with each other.
+bool isPatchPlugin(const QString &fileName)
+{
+    static const QRegularExpression kPatchWord(
+        QStringLiteral("(^|[^a-z0-9])patch(es)?([^a-z0-9]|$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return kPatchWord.match(QFileInfo(fileName).completeBaseName()).hasMatch();
+}
+
+} // namespace
 
 const QHash<QString, QString> &frameworkDlls()
 {
@@ -50,6 +67,8 @@ siblingVariants(int mod, const QList<QPair<QString, QSet<QString>>> &plugins,
         if (plugins[i].second.isEmpty()) continue;
         for (int j = i + 1; j < plugins.size(); ++j) {
             if (plugins[j].second.isEmpty()) continue;
+            if (isPatchPlugin(plugins[i].first) != isPatchPlugin(plugins[j].first))
+                continue;
             const QSet<QString> &a      = plugins[i].second;
             const QSet<QString> &b      = plugins[j].second;
             const QSet<QString> &small  = a.size() <= b.size() ? a : b;

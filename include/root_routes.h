@@ -103,6 +103,39 @@ routeByHome(const QList<bethesda_deploy::DeploySource> &sources,
             const QHash<QString, QString> &homes, const QString &suffix,
             const QString &underDir, QStringList *unrouted = nullptr);
 
+// A framework SKSE plugin that moved its config files out of Data/ root into a
+// dedicated subfolder at a specific major version (e.g. Base Object Swapper 4+
+// reads *_SWAP.ini from Data/BaseObjectSwapper/, Keyword Item Distributor 5+
+// reads *_KID.ini from Data/KeywordItemDistributor/).
+struct PluginConfigRule {
+    QString pluginDllRel;   // e.g. "SKSE/Plugins/po3_BaseObjectSwapper.dll"
+    int     minMajor = 0;   // minimum DLL major version requiring targetSubdir
+    QString suffix;         // e.g. "_SWAP.ini", "_KID.ini"
+    QString targetSubdir;   // e.g. "BaseObjectSwapper", "KeywordItemDistributor"
+};
+
+// Standard Skyrim-engine (SE/AE/Enderal SE/Skyblivion/Skywind) config rules:
+//   - Base Object Swapper v4+:      *_SWAP.ini -> BaseObjectSwapper/
+//   - Keyword Item Distributor v5+: *_KID.ini  -> KeywordItemDistributor/
+QList<PluginConfigRule> defaultPluginConfigRules();
+
+// `sources` with top-level legacy config files (matching each active rule's
+// `suffix`) routed into `rule.targetSubdir` whenever the installed framework
+// DLL reports major version >= `rule.minMajor`.
+//
+// Each rule reads the DLL from `sources` first (last matching source in load
+// order wins), falling back to `dataDir` for manually installed plugins. When
+// a mod already ships a file of the same name (ignoring case) inside
+// `<targetSubdir>/`, the root copy is skipped without overriding the author's
+// subfolder copy.
+//
+// `routedLog`, when given, receives "<label>: <file> -> <targetSubdir>/<file>".
+QList<bethesda_deploy::DeploySource>
+routePluginConfigs(const QList<bethesda_deploy::DeploySource> &sources,
+                   const QString &dataDir,
+                   const QList<PluginConfigRule> &rules,
+                   QStringList *routedLog = nullptr);
+
 } // namespace root_routes
 
 #endif // ROOT_ROUTES_H
