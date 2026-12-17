@@ -71,6 +71,7 @@ endfunction()
 #                               a stand-in proton, what follows each verdict
 #   test_lod_preflight          what has to be true before TexGen and DynDOLOD run
 #   test_tool_fetch             the pinned xEdit download and its unpack
+#   test_modlist_doctor         four things a list has wrong that no file conflict shows
 set(UNIT_TESTS
     test_openmw_config
     test_fomod
@@ -117,6 +118,7 @@ set(UNIT_TESTS
     test_lod_flow
     test_lod_preflight
     test_tool_fetch
+    test_modlist_doctor
 )
 foreach(t IN LISTS UNIT_TESTS)
     nrv_test(${t})

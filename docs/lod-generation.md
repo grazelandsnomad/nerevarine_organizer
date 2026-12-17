@@ -63,3 +63,20 @@ xEdit's `-B:` and `-C:` switches concatenate without one.
 ## Tools > Tool folders
 
 Where DynDOLOD, xEdit and xLODGen live, remembered per game.
+
+## Tools > Check modlist health
+
+Four things no file conflict shows, also listed with the launch warnings:
+
+- a standalone Community Shaders feature whose INI the framework now bundles
+  (known by the files, so SSGI, Skylighting or Wetness Effects, which the
+  framework lacks, are left alone);
+- a translation that ships voices only - no plugin and no `strings/` - so the
+  texts stay in the original language;
+- two variants of one mod both active, told apart by their plugins rewriting
+  the same records;
+- configs under `SKSE/Plugins/<framework>/` from mods whose framework DLL is
+  not installed (an explicit list of frameworks, since folder names do not
+  always match their DLL).
+
+None of them stops the game; all of them waste a mod.

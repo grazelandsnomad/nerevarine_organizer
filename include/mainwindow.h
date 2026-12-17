@@ -646,7 +646,7 @@ private:
     // has never been asked - callers must not read that as English, which is
     // the bug this replaced (see target_language.h).
 
-        QString translationLanguage() const;
+    QString translationLanguage() const override;
     // Where this mod's half-finished translation lives, and whether any of it
     // exists yet.
     //

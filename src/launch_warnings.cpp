@@ -413,6 +413,70 @@ void addStrayConfigs(Result &into, const kid_check::Findings &f)
                                 : mods.join(QStringLiteral(", ")));
 }
 
+namespace {
+
+QString doctorRow(const modlist_doctor::Finding &x)
+{
+    using modlist_doctor::Kind;
+    switch (x.kind) {
+    case Kind::ObsoleteShaderAddon:
+        return T("launch_warn_doctor_obsolete_row")
+            .arg(x.mod, x.detail.join(QStringLiteral(", ")), x.other);
+    case Kind::IncompleteTranslation:
+        return T("launch_warn_doctor_translation_row").arg(x.mod, x.other);
+    case Kind::SiblingVariants:
+        return T("launch_warn_doctor_variants_row")
+            .arg(x.mod, x.detail.value(0), x.detail.value(1), x.detail.value(2));
+    case Kind::IdleConfigs:
+        return T("launch_warn_doctor_idle_row")
+            .arg(x.detail.value(0), x.other, x.mod, x.detail.value(1));
+    }
+    return {};
+}
+
+} // namespace
+
+void addDoctor(Result &into, const modlist_doctor::Findings &f)
+{
+    using modlist_doctor::Kind;
+    for (const modlist_doctor::Finding &x : f.items) {
+        switch (x.kind) {
+        case Kind::ObsoleteShaderAddon:
+            into.doctorObsolete << doctorRow(x);
+            break;
+        case Kind::IncompleteTranslation:
+            into.doctorTranslations << doctorRow(x);
+            break;
+        case Kind::SiblingVariants:
+            into.doctorVariants << doctorRow(x);
+            break;
+        case Kind::IdleConfigs:
+            into.doctorIdleConfigs << doctorRow(x);
+            break;
+        }
+    }
+}
+
+QString doctorReport(const modlist_doctor::Findings &f)
+{
+    if (f.empty()) return T("doctor_report_clean");
+    Result r;
+    addDoctor(r, f);
+    const auto section = [](const QString &heading, const QStringList &rows) {
+        if (rows.isEmpty()) return QString();
+        QString block = heading + QLatin1Char('\n');
+        for (const QString &row : rows)
+            block += QStringLiteral("  \u2022 ") + row + QLatin1Char('\n');
+        return block + QLatin1Char('\n');
+    };
+    QString body;
+    body += section(T("launch_warn_section_doctor_obsolete"), r.doctorObsolete);
+    body += section(T("launch_warn_section_doctor_translation"), r.doctorTranslations);
+    body += section(T("launch_warn_section_doctor_variants"), r.doctorVariants);
+    body += section(T("launch_warn_section_doctor_idle"), r.doctorIdleConfigs);
+    return body.trimmed();
+}
+
 QString headerFor(const Result &warnings)
 {
     // A script-extender list is its own kind of trouble: the game opens, says
@@ -422,8 +486,9 @@ QString headerFor(const Result &warnings)
         warnings.forbiddenEnabled.isEmpty() && warnings.nativeRuntimeDlls.isEmpty() &&
         warnings.unpairedArchives.isEmpty() && warnings.externalInstaller.isEmpty() &&
         warnings.strayConfigs.isEmpty() && warnings.gtavLoaders.isEmpty() &&
-        warnings.gtavInArchive.isEmpty() &&
-        !warnings.scriptExtenderStale.isEmpty();
+        warnings.doctorObsolete.isEmpty() && warnings.doctorTranslations.isEmpty() &&
+        warnings.doctorVariants.isEmpty() && warnings.doctorIdleConfigs.isEmpty() &&
+        warnings.gtavInArchive.isEmpty() && !warnings.scriptExtenderStale.isEmpty();
     if (!onlySkse) return T("launch_warn_header").arg(warnings.total());
     // "Your game will not start" is only true when something gets as far as
     // the address library and dies there. A plugin the extender refuses is
@@ -459,6 +524,14 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     body += formatSection(T("launch_warn_section_gtav_archive"), warnings.gtavInArchive);
     body += formatSection(T("launch_warn_section_save"),      warnings.saveMissing);
     body += formatSection(T("launch_warn_section_stray_kid"), warnings.strayConfigs);
+    body +=
+        formatSection(T("launch_warn_section_doctor_obsolete"), warnings.doctorObsolete);
+    body += formatSection(T("launch_warn_section_doctor_translation"),
+                          warnings.doctorTranslations);
+    body +=
+        formatSection(T("launch_warn_section_doctor_variants"), warnings.doctorVariants);
+    body +=
+        formatSection(T("launch_warn_section_doctor_idle"), warnings.doctorIdleConfigs);
     // Last, and closest to the buttons: it is the one that actually stops the
     // game rather than degrading it.
     body += formatSection(T("launch_warn_section_skse"),

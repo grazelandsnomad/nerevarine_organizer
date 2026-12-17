@@ -8,6 +8,7 @@
 
 #include "creations.h"
 #include "game_runtime.h"
+#include "modlist_doctor.h"
 
 #include <QDialog>
 #include <QObject>
@@ -88,6 +89,11 @@ public:
     // enabled, stale script extenders); summary dialog if any fire. False on
     // Cancel. Missing masters are left out of the game instead (see the .cpp).
     bool confirmLaunchIfWarnings();
+    // The modlist doctor's findings for the current list (modlist_doctor.h):
+    // the rows, their translation pairing, what the last deploy placed and the
+    // game's Data/. Read by the launch warnings and by Tools > Check modlist
+    // health. Empty for a game without a Data/ folder.
+    modlist_doctor::Findings doctorFindings();
     // -- OpenMW's groundcover (openmwconfigwriter.h) --------------------------
     enum class GroundcoverAnswer { TurnOn, NotNow, Never };
     // Before Start or Launcher. When the openmw.cfg in `configDir` lists

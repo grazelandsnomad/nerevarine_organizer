@@ -74,3 +74,12 @@ files, it is standalone and the original is redundant.
 
 If you remove a plugin something else masters, the list flags the missing
 master on the affected mod.
+
+### A translation that is voices only
+
+A translation folder with `sound/` and nothing else replaces the voices and
+leaves every line of text in the original language: the plugin that carries
+the text is still the source mod's. The organizer's modlist health check
+(Tools menu, and the launch warnings) names such a translation when its source
+has a plugin and it has neither a plugin nor a `strings/` folder. A
+`strings/`-only translation of a localized plugin is complete and is not named.

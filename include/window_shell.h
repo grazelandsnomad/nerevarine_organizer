@@ -46,6 +46,10 @@ public:
     virtual bool    hasProfile() const = 0;
     virtual QString currentGameId() const = 0;     // empty without a profile
     virtual QString currentGameName() const = 0;
+    // The language mods should be in (the modlist profile's, else the shared
+    // setting); empty when nobody has been asked, and the caller falls back
+    // to the system's. What pairs a translation with its mod by name.
+    virtual QString translationLanguage() const { return {}; }
     virtual QString modsDir() const = 0;
     // The library moved: the mirror, the download queue and the profile follow.
     virtual void    setModsDir(const QString &dir) = 0;

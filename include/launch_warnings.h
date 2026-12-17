@@ -2,6 +2,7 @@
 #define LAUNCH_WARNINGS_H
 
 #include "kid_check.h"
+#include "modlist_doctor.h"
 #include "save_check.h"
 #include "modentry.h"
 #include "skse_check.h"
@@ -85,13 +86,23 @@ struct Result {
     QStringList strayConfigs;
     // Said once above that list, same reasoning as scriptExtenderExplain.
     QString     strayConfigExplain;
+    // The modlist doctor's four warnings (modlist_doctor.h), one row each: an
+    // add-on whose feature INI the shader framework bundles, a voices-only
+    // translation, two variants of one mod both active, configs for a
+    // framework that is not installed. Warnings, never blockers.
+    QStringList doctorObsolete;
+    QStringList doctorTranslations;
+    QStringList doctorVariants;
+    QStringList doctorIdleConfigs;
 
     int total() const {
         return missingDeps.size() + emptyInstalls.size() + forbiddenEnabled.size() +
                nativeRuntimeDlls.size() + unpairedArchives.size() +
                externalInstaller.size() + scriptExtenderNotes.size() +
-               scriptExtenderStale.size() + strayConfigs.size() +
-               gtavLoaders.size() + gtavInArchive.size() + saveMissing.size();
+               scriptExtenderStale.size() + strayConfigs.size() + gtavLoaders.size() +
+               gtavInArchive.size() + saveMissing.size() + doctorObsolete.size() +
+               doctorTranslations.size() + doctorVariants.size() +
+               doctorIdleConfigs.size();
     }
 };
 
@@ -145,6 +156,11 @@ void addSaveCheck(Result &into, const save_check::Findings &findings);
 // The same, for configs a distributor stopped reading where the mod put them
 // (kid_check.h). A verdict with nothing in it adds nothing.
 void addStrayConfigs(Result &into, const kid_check::Findings &findings);
+// The doctor's findings as rows, one per finding (modlist_doctor.h).
+void addDoctor(Result &into, const modlist_doctor::Findings &findings);
+// The same findings as a report on their own, for Tools > Check modlist
+// health: the sections with their rows, or the all-clear.
+QString doctorReport(const modlist_doctor::Findings &findings);
 
 struct Choice {
     bool proceed;      // false → user picked Cancel

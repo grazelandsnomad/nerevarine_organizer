@@ -8,6 +8,7 @@
 // for the usual reason: it ends in exec().
 
 #include "launch_warnings.h"
+#include "modlist_doctor.h"
 #include "launch_ui.h"
 #include "state_recovery.h"
 
@@ -42,7 +43,7 @@ ModEntry mod(const QString &name, bool enabled = true, int installStatus = 1,
 void testOnlyEnabledModsCanBlockLaunch()
 {
     std::cout << "\n[a warning needs an enabled mod behind it]\n";
-    ModEntry off = mod(QStringLiteral("Disabled One"), false);
+    ModEntry off             = mod(QStringLiteral("Disabled One"), false);
     off.hasMissingDependency = true;
     off.missingDependencies  = {QStringLiteral("Some Framework - disabled")};
 
@@ -51,12 +52,12 @@ void testOnlyEnabledModsCanBlockLaunch()
     sep.displayName = QStringLiteral("-- Visuals --");
     sep.checked     = true;
 
-    const auto r = launch_warnings::scan({off, sep}, nullptr, QStringLiteral("morrowind"));
+    const auto r =
+        launch_warnings::scan({off, sep}, nullptr, QStringLiteral("morrowind"));
     check("a disabled mod's missing deps are not launch-blocking",
           r.missingDeps.isEmpty(), r.missingDeps.join("; "));
     check("a separator is not a mod", r.total() == 0);
-    check("no rows, no warnings",
-          launch_warnings::scan({}, nullptr, {}).total() == 0);
+    check("no rows, no warnings", launch_warnings::scan({}, nullptr, {}).total() == 0);
 }
 
 void testMissingDependenciesAreNamedPerEntry()
@@ -92,11 +93,14 @@ void testAnEmptyInstallIsFlaggedAndAnyContentClearsIt()
     // missing a broken one.
     const QString anyFilePath = dir.filePath(QStringLiteral("anyfile"));
     QDir().mkpath(anyFilePath);
-    { QFile f(anyFilePath + QStringLiteral("/readme.txt"));
-      check("fixture file opens", f.open(QIODevice::WriteOnly)); f.write("hi"); }
+    {
+        QFile f(anyFilePath + QStringLiteral("/readme.txt"));
+        check("fixture file opens", f.open(QIODevice::WriteOnly));
+        f.write("hi");
+    }
 
     const QList<ModEntry> rows = {
-        mod(QStringLiteral("Empty"),   true, 1, emptyPath),
+        mod(QStringLiteral("Empty"), true, 1, emptyPath),
         mod(QStringLiteral("HasFile"), true, 1, anyFilePath),
         // Not installed yet: nothing on disk is exactly what is expected.
         mod(QStringLiteral("Pending"), true, 0, emptyPath),
@@ -227,19 +231,21 @@ void testForbiddenModsAreCaughtByModPage()
     // non-Morrowind game id, so the legacy-migration path stays out of the
     // fixture's way.
     const QString path = dir.filePath(QStringLiteral("forbidden_mods_oblivion.txt"));
-    { QFile f(path);
-      check("fixture list opens", f.open(QIODevice::WriteOnly | QIODevice::Text));
-      f.write("Bad Mod\thttps://www.nexusmods.com/oblivion/mods/123\tbreaks saves\n"); }
+    {
+        QFile f(path);
+        check("fixture list opens", f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("Bad Mod\thttps://www.nexusmods.com/oblivion/mods/123\tbreaks saves\n");
+    }
     ForbiddenModsRegistry reg;
     reg.reload(path, QStringLiteral("oblivion"), QString());
     check("the fixture entry loaded", reg.size() == 1, QString::number(reg.size()));
 
-    ModEntry bad = mod(QStringLiteral("Bad Mod"));
-    bad.nexusUrl = QStringLiteral("https://www.nexusmods.com/oblivion/mods/123");
+    ModEntry bad  = mod(QStringLiteral("Bad Mod"));
+    bad.nexusUrl  = QStringLiteral("https://www.nexusmods.com/oblivion/mods/123");
     ModEntry fine = mod(QStringLiteral("Fine Mod"));
     fine.nexusUrl = QStringLiteral("https://www.nexusmods.com/oblivion/mods/999");
-    ModEntry off = mod(QStringLiteral("Bad But Off"), false);
-    off.nexusUrl = QStringLiteral("https://www.nexusmods.com/oblivion/mods/123");
+    ModEntry off  = mod(QStringLiteral("Bad But Off"), false);
+    off.nexusUrl  = QStringLiteral("https://www.nexusmods.com/oblivion/mods/123");
     const QList<ModEntry> rows = {bad, fine, off};
 
     const auto r = launch_warnings::scan(rows, &reg, QStringLiteral("oblivion"));
@@ -266,6 +272,53 @@ void testScriptExtenderRowsOnlyExistWithFindings()
     check("and leave no explainer", r.scriptExtenderExplain.isEmpty());
 }
 
+void testDoctorRowsComeFromFindings()
+{
+    std::cout << "\n[the doctor's rows come from its findings]\n";
+    using modlist_doctor::Finding;
+    using modlist_doctor::Kind;
+    launch_warnings::Result r;
+    launch_warnings::addDoctor(r, modlist_doctor::Findings{});
+    check("empty findings add nothing", r.total() == 0);
+    modlist_doctor::Findings f;
+    f.items << Finding{Kind::ObsoleteShaderAddon,
+                       QStringLiteral("Grass Lighting"),
+                       QStringLiteral("Community Shaders"),
+                       {QStringLiteral("grasslighting.ini")}}
+            << Finding{Kind::IncompleteTranslation,
+                       QStringLiteral("AS - Spanish"),
+                       QStringLiteral("Alternate Start"),
+                       {}}
+            << Finding{Kind::SiblingVariants,
+                       QStringLiteral("SMIM"),
+                       {},
+                       {QStringLiteral("a.esp"), QStringLiteral("b.esp"),
+                        QStringLiteral("38")}}
+            << Finding{Kind::IdleConfigs,
+                       QStringLiteral("Legionary"),
+                       QStringLiteral("inventoryinjector.dll"),
+                       {QStringLiteral("inventoryinjector"), QStringLiteral("3")}};
+    launch_warnings::addDoctor(r, f);
+    check("one row per finding, each in its own section",
+          r.doctorObsolete.size() == 1 && r.doctorTranslations.size() == 1 &&
+              r.doctorVariants.size() == 1 && r.doctorIdleConfigs.size() == 1 &&
+              r.total() == 4);
+    check("the rows are the findings through their keys",
+          r.doctorObsolete.first() == T("launch_warn_doctor_obsolete_row")
+                                          .arg(QStringLiteral("Grass Lighting"),
+                                               QStringLiteral("grasslighting.ini"),
+                                               QStringLiteral("Community Shaders")) &&
+              r.doctorIdleConfigs.first() ==
+                  T("launch_warn_doctor_idle_row")
+                      .arg(QStringLiteral("inventoryinjector"),
+                           QStringLiteral("inventoryinjector.dll"),
+                           QStringLiteral("Legionary"), QStringLiteral("3")));
+    check("the report on its own carries the same rows, and the all-clear when empty",
+          launch_warnings::doctorReport(f).contains(r.doctorVariants.first()) &&
+              launch_warnings::doctorReport(modlist_doctor::Findings{}) ==
+                  T("doctor_report_clean"));
+}
+
 // Which paragraph goes above the list. Through T(), as the dialog composes it:
 // the choice is what is under test, not the English.
 void testTheExplainerNamesTheVersionThatChangedTheFormat()
@@ -273,7 +326,10 @@ void testTheExplainerNamesTheVersionThatChangedTheFormat()
     std::cout << "\n[script-extender explainer: the game's version or the format's]\n";
 
     skse_check::Findings f;
-    f.game.major = 1; f.game.minor = 7; f.game.build = 104; f.game.valid = true;
+    f.game.major     = 1;
+    f.game.minor     = 7;
+    f.game.build     = 104;
+    f.game.valid     = true;
     f.databaseFormat = 5;
     f.loaderFile     = QStringLiteral("skse64_1_7_104.dll");
     skse_check::Stale s;
@@ -284,7 +340,9 @@ void testTheExplainerNamesTheVersionThatChangedTheFormat()
 
     // 1.7.104 kept the format 1.7.99 introduced: a build for 1.7.99 is what
     // the mod needs, and another game update changes nothing.
-    f.formatSince.major = 1; f.formatSince.minor = 7; f.formatSince.build = 99;
+    f.formatSince.major = 1;
+    f.formatSince.minor = 7;
+    f.formatSince.build = 99;
     f.formatSince.valid = true;
     launch_warnings::Result inherited;
     launch_warnings::addScriptExtender(inherited, f);
@@ -307,7 +365,7 @@ void testTheExplainerNamesTheVersionThatChangedTheFormat()
     // The two outcomes, said once above the list.
     {
         skse_check::Findings two = f;
-        two.stopping = 1;
+        two.stopping             = 1;
         skse_check::Stale refused;
         refused.file    = QStringLiteral("ImmersiveEquipmentDisplays.dll");
         refused.mod     = QStringLiteral("Immersive Equipment Displays");
@@ -325,37 +383,38 @@ void testTheExplainerNamesTheVersionThatChangedTheFormat()
                            QStringLiteral("ImmersiveEquipmentDisplays.dll"),
                            QStringLiteral("2023-12-10"))),
               r2.scriptExtenderStale.last());
-        check("and the split is explained above the list",
-              r2.scriptExtenderExplain.contains(
-                  T("launch_warn_skse_outcomes").arg(QStringLiteral("1"),
-                                                     QStringLiteral("5"),
-                                                     QStringLiteral("1"))),
-              r2.scriptExtenderExplain);
+        check(
+            "and the split is explained above the list",
+            r2.scriptExtenderExplain.contains(
+                T("launch_warn_skse_outcomes")
+                    .arg(QStringLiteral("1"), QStringLiteral("5"), QStringLiteral("1"))),
+            r2.scriptExtenderExplain);
     }
 
     // A mod with no Nexus page cannot be part of the update check the dialog
     // is about to offer, so it is named instead of being dropped in silence.
     {
         ModEntry row;
-        row.displayName = QStringLiteral("Modern Lighting Overhaul 2 (MLO2)");
-        row.itemType    = QStringLiteral("mod");
+        row.displayName          = QStringLiteral("Modern Lighting Overhaul 2 (MLO2)");
+        row.itemType             = QStringLiteral("mod");
         skse_check::Findings one = f;
-        one.stale.first().mod = row.displayName;
-        one.stopping = 1;
+        one.stale.first().mod    = row.displayName;
+        one.stopping             = 1;
 
         launch_warnings::Result linked;
-        ModEntry withPage = row;
-        withPage.nexusUrl = QStringLiteral("https://www.nexusmods.com/skyrimspecialedition/mods/160748");
-        launch_warnings::addScriptExtender(linked, one, { withPage });
+        ModEntry                withPage = row;
+        withPage.nexusUrl =
+            QStringLiteral("https://www.nexusmods.com/skyrimspecialedition/mods/160748");
+        launch_warnings::addScriptExtender(linked, one, {withPage});
         check("a mod with a page is not called unlinked",
               linked.scriptExtenderUnlinked.isEmpty());
 
         launch_warnings::Result unlinked;
-        launch_warnings::addScriptExtender(unlinked, one, { row });
+        launch_warnings::addScriptExtender(unlinked, one, {row});
         check("one without is named, with where to put the page",
-              unlinked.scriptExtenderUnlinked == QStringList{ row.displayName }
-                  && unlinked.scriptExtenderExplain.contains(
-                         T("launch_warn_skse_unlinked").arg(row.displayName)),
+              unlinked.scriptExtenderUnlinked == QStringList{row.displayName} &&
+                  unlinked.scriptExtenderExplain.contains(
+                      T("launch_warn_skse_unlinked").arg(row.displayName)),
               unlinked.scriptExtenderExplain);
     }
 
@@ -365,11 +424,11 @@ void testTheExplainerNamesTheVersionThatChangedTheFormat()
     launch_warnings::addScriptExtender(own, f);
     check("a format this version introduced is explained by the game version",
           own.scriptExtenderExplain.contains(
-              T("launch_warn_skse_each_is_a_mod").arg(QStringLiteral("1.7.104")))
-              && !own.scriptExtenderExplain.contains(
-                     T("launch_warn_skse_each_is_a_mod_since")
-                         .arg(QStringLiteral("1.7.104"), QStringLiteral("5"),
-                              QStringLiteral("1.7.104"))),
+              T("launch_warn_skse_each_is_a_mod").arg(QStringLiteral("1.7.104"))) &&
+              !own.scriptExtenderExplain.contains(
+                  T("launch_warn_skse_each_is_a_mod_since")
+                      .arg(QStringLiteral("1.7.104"), QStringLiteral("5"),
+                           QStringLiteral("1.7.104"))),
           own.scriptExtenderExplain);
 }
 
@@ -385,10 +444,12 @@ static void testStrayConfigRowsNameTheirMods()
           empty.total() == 0 && empty.strayConfigExplain.isEmpty());
 
     kid_check::Findings f;
-    f.plugin.major = 5; f.plugin.minor = 0; f.plugin.build = 1;
-    f.plugin.valid = true;
+    f.plugin.major    = 5;
+    f.plugin.minor    = 0;
+    f.plugin.build    = 1;
+    f.plugin.valid    = true;
     const QString mod = QStringLiteral("B.O.O.B.I.E.S (aka Immersive Icons)");
-    for (const char *file : { "BOOBIES_GENERAL_KID.ini", "BOOBIES_Skyrim_KID.ini" }) {
+    for (const char *file : {"BOOBIES_GENERAL_KID.ini", "BOOBIES_Skyrim_KID.ini"}) {
         kid_check::Stray s;
         s.file = QString::fromLatin1(file);
         s.mod  = mod;
@@ -397,23 +458,22 @@ static void testStrayConfigRowsNameTheirMods()
 
     launch_warnings::Result r;
     launch_warnings::addStrayConfigs(r, f);
-    check("one row per config", r.strayConfigs.size() == 2,
-          r.strayConfigs.join("; "));
+    check("one row per config", r.strayConfigs.size() == 2, r.strayConfigs.join("; "));
     check("and they count towards the dialog", r.total() == 2);
     // Through T(), as the dialog composes it: what is under test is which
     // values go where, not the English.
     check("the row is the mod and the file, in that order",
-          r.strayConfigs.first()
-              == T("launch_warn_stray_kid_row")
-                     .arg(mod, QStringLiteral("BOOBIES_GENERAL_KID.ini")),
+          r.strayConfigs.first() ==
+              T("launch_warn_stray_kid_row")
+                  .arg(mod, QStringLiteral("BOOBIES_GENERAL_KID.ini")),
           r.strayConfigs.first());
     // The whole point: the game's own box names no mod, so this must - the
     // distributor's version, the folder it reads, then the mods.
     check("the explanation carries the version, the folder and the mods",
-          r.strayConfigExplain
-              == T("launch_warn_stray_kid_lead")
-                     .arg(QStringLiteral("5.0.1"),
-                          QString::fromUtf16(kid_check::kConfigFolder), mod),
+          r.strayConfigExplain == T("launch_warn_stray_kid_lead")
+                                      .arg(QStringLiteral("5.0.1"),
+                                           QString::fromUtf16(kid_check::kConfigFolder),
+                                           mod),
           r.strayConfigExplain);
 }
 
@@ -427,8 +487,8 @@ void testTheStartButtonStandsDownWhileRunning()
     check("idle is clickable and keeps the Start label",
           idle.enabled && idle.textKey == QStringLiteral("toolbar_launch_game"),
           idle.textKey);
-    check("and idle styles nothing, so the green tint survives",
-          idle.qss.isEmpty(), idle.qss);
+    check("and idle styles nothing, so the green tint survives", idle.qss.isEmpty(),
+          idle.qss);
 
     const launch_ui::Look run = launch_ui::look(true);
     check("running cannot be clicked", !run.enabled);
@@ -453,8 +513,8 @@ void testTheRunningStateAlwaysEnds()
     // that nobody is left waiting on a button.
     check("an unwatched launch is held for about half a minute",
           loose >= 10000 && loose <= 60000, QString::number(loose));
-    check("a watched one waits for its own signal, with a longer backstop",
-          held > loose, QString::number(held));
+    check("a watched one waits for its own signal, with a longer backstop", held > loose,
+          QString::number(held));
     check("but it is still bounded - nothing holds forever", held > 0 && held < 3600000,
           QString::number(held));
 }
@@ -484,8 +544,9 @@ void testTheLauncherButtonSaysLaunching()
 
     // The first callers spell Start's face look(bool); that still means Start.
     check("look(bool) is still the Start face",
-          launch_ui::look(true).textKey == launch_ui::look(Button::Start, true).textKey
-              && launch_ui::look(true).tipKey == QStringLiteral("toolbar_launch_running_tip"));
+          launch_ui::look(true).textKey == launch_ui::look(Button::Start, true).textKey &&
+              launch_ui::look(true).tipKey ==
+                  QStringLiteral("toolbar_launch_running_tip"));
 }
 
 // When the app has lost its lists to a moved folder, as a user reported, and
@@ -497,31 +558,35 @@ void testALostModlistIsRecognised()
     using state_recovery::listLostNotFirstRun;
     //                   wizard  profile  fileExists  dirHasFolders  rowsEmpty
     check("a moved app folder is recognised",
-          listLostNotFirstRun(true,  true,  false, true,  true));
+          listLostNotFirstRun(true, true, false, true, true));
     check("a first run is not - there are no settings to have survived",
-          !listLostNotFirstRun(false, true,  false, true,  true));
+          !listLostNotFirstRun(false, true, false, true, true));
     check("an ordinary start is not: the file is there",
-          !listLostNotFirstRun(true,  true,  true,  true,  true));
+          !listLostNotFirstRun(true, true, true, true, true));
     check("an empty library is not, however it got that way",
-          !listLostNotFirstRun(true,  true,  false, false, true));
+          !listLostNotFirstRun(true, true, false, false, true));
     // A list the user emptied themselves still HAS a file, so the case above
     // covers it; this is the other half - rows loaded means nothing was lost.
     check("and neither is a list that loaded rows",
-          !listLostNotFirstRun(true,  true,  false, true,  false));
+          !listLostNotFirstRun(true, true, false, true, false));
     check("no profile open, nothing to say",
-          !listLostNotFirstRun(true,  false, false, true,  true));
+          !listLostNotFirstRun(true, false, false, true, true));
 }
 
 } // namespace
 
 
 // One stale script-extender row, built on `when`, with the given outcome.
-static skse_check::Findings staleFindings(skse_check::Stale::Outcome outcome,
-                                          const QString &when = QStringLiteral("2023-03-10"),
-                                          const QString &mod = QStringLiteral("Scrambled Bugs"))
+static skse_check::Findings
+staleFindings(skse_check::Stale::Outcome outcome,
+              const QString             &when = QStringLiteral("2023-03-10"),
+              const QString             &mod  = QStringLiteral("Scrambled Bugs"))
 {
     skse_check::Findings f;
-    f.game.major = 1; f.game.minor = 7; f.game.build = 104; f.game.valid = true;
+    f.game.major     = 1;
+    f.game.minor     = 7;
+    f.game.build     = 104;
+    f.game.valid     = true;
     f.databaseFormat = 5;
     skse_check::Stale s;
     s.mod     = mod;
@@ -529,8 +594,10 @@ static skse_check::Findings staleFindings(skse_check::Stale::Outcome outcome,
     s.built   = QDateTime::fromString(when, QStringLiteral("yyyy-MM-dd"));
     s.outcome = outcome;
     f.stale << s;
-    if (outcome == skse_check::Stale::Outcome::RefusedBySkse) f.refused = 1;
-    else                                                      f.stopping = 1;
+    if (outcome == skse_check::Stale::Outcome::RefusedBySkse)
+        f.refused = 1;
+    else
+        f.stopping = 1;
     return f;
 }
 
@@ -544,7 +611,8 @@ static void testHeaderMatchesTheOutcome()
     check("a refused plugin is counted as refused, not as stopping",
           refused.scriptExtenderRefused == 1 && refused.scriptExtenderStopping == 0,
           QStringLiteral("refused=%1 stopping=%2")
-              .arg(refused.scriptExtenderRefused).arg(refused.scriptExtenderStopping));
+              .arg(refused.scriptExtenderRefused)
+              .arg(refused.scriptExtenderStopping));
     const QString soft = launch_warnings::headerFor(refused);
     check("and the headline does NOT claim the game will not start",
           soft == T("launch_warn_header_skse_refused"), soft);
@@ -568,8 +636,8 @@ static void testHeaderMatchesTheOutcome()
     launch_warnings::Result other = refused;
     other.emptyInstalls << QStringLiteral("Some Mod");
     check("with other warnings beside it, the generic headline returns",
-          launch_warnings::headerFor(other) != soft
-              && launch_warnings::headerFor(other) != hard);
+          launch_warnings::headerFor(other) != soft &&
+              launch_warnings::headerFor(other) != hard);
 }
 
 static void testAcknowledgedPluginsStayQuiet()
@@ -599,8 +667,8 @@ static void testAcknowledgedPluginsStayQuiet()
     // The point of keying on the build date: a rebuilt plugin is a new fact.
     launch_warnings::Result rebuilt;
     launch_warnings::addScriptExtender(
-        rebuilt, staleFindings(O::RefusedBySkse, QStringLiteral("2026-11-01")),
-        {}, {entry});
+        rebuilt, staleFindings(O::RefusedBySkse, QStringLiteral("2026-11-01")), {},
+        {entry});
     check("the same plugin rebuilt is news again",
           rebuilt.scriptExtenderStale.size() == 1,
           QString::number(rebuilt.scriptExtenderStale.size()));
@@ -618,11 +686,15 @@ static void testAcknowledgedPluginsStayQuiet()
 
 static void testMissingScriptExtenderWarnsInsteadOfSilentFallback()
 {
-    std::cout << "\n[script-extender missing loader: warn instead of silent launcher fallback]\n";
+    std::cout << "\n[script-extender missing loader: warn instead of silent launcher "
+                 "fallback]\n";
 
-    {   // Multiple plugins deployed, no extender in the game folder at all.
+    { // Multiple plugins deployed, no extender in the game folder at all.
         skse_check::Findings f;
-        f.game.major = 1; f.game.minor = 7; f.game.build = 104; f.game.valid = true;
+        f.game.major    = 1;
+        f.game.minor    = 7;
+        f.game.build    = 104;
+        f.game.valid    = true;
         f.missingLoader = true;
         f.pluginCount   = 33;
 
@@ -631,29 +703,35 @@ static void testMissingScriptExtenderWarnsInsteadOfSilentFallback()
         check("missing extender adds a warning note",
               r.scriptExtenderNotes.size() == 1 && r.total() == 1);
         check("plural wording names plugin count and game version",
-              r.scriptExtenderNotes.first()
-                  == T("launch_warn_skse_missing_loader")
-                         .arg(QStringLiteral("33"), QStringLiteral("1.7.104")),
+              r.scriptExtenderNotes.first() ==
+                  T("launch_warn_skse_missing_loader")
+                      .arg(QStringLiteral("33"), QStringLiteral("1.7.104")),
               r.scriptExtenderNotes.first());
     }
-    {   // Single plugin deployed, no extender.
+    { // Single plugin deployed, no extender.
         skse_check::Findings f;
-        f.game.major = 1; f.game.minor = 7; f.game.build = 104; f.game.valid = true;
+        f.game.major    = 1;
+        f.game.minor    = 7;
+        f.game.build    = 104;
+        f.game.valid    = true;
         f.missingLoader = true;
         f.pluginCount   = 1;
 
         launch_warnings::Result r;
         launch_warnings::addScriptExtender(r, f);
         check("singular wording is used for one plugin",
-              r.scriptExtenderNotes == QStringList{
-                  T("launch_warn_skse_missing_loader_one").arg(QStringLiteral("1.7.104"))
-              });
+              r.scriptExtenderNotes ==
+                  QStringList{T("launch_warn_skse_missing_loader_one")
+                                  .arg(QStringLiteral("1.7.104"))});
     }
-    {   // Runtime DLL present, loader exe missing, plus a stale plugin: must
+    { // Runtime DLL present, loader exe missing, plus a stale plugin: must
         // report the missing loader exe and must NOT reassure that the
         // extender is fine.
         skse_check::Findings f;
-        f.game.major = 1; f.game.minor = 7; f.game.build = 104; f.game.valid = true;
+        f.game.major     = 1;
+        f.game.minor     = 7;
+        f.game.build     = 104;
+        f.game.valid     = true;
         f.loaderFile     = QStringLiteral("skse64_1_7_104.dll");
         f.loaderRuntime  = f.game;
         f.missingLoader  = true;
@@ -670,18 +748,21 @@ static void testMissingScriptExtenderWarnsInsteadOfSilentFallback()
         launch_warnings::Result r;
         launch_warnings::addScriptExtender(r, f);
         check("missing loader exe names the runtime DLL and plugin count",
-              r.scriptExtenderNotes == QStringList{
-                  T("launch_warn_skse_missing_loader_exe")
-                      .arg(QStringLiteral("skse64_1_7_104.dll"), QStringLiteral("5"))
-              });
+              r.scriptExtenderNotes ==
+                  QStringList{T("launch_warn_skse_missing_loader_exe")
+                                  .arg(QStringLiteral("skse64_1_7_104.dll"),
+                                       QStringLiteral("5"))});
         check("does not claim the extender is fine when its exe is missing",
               !r.scriptExtenderExplain.contains(
                   T("launch_warn_skse_not_the_extender")
                       .arg(QStringLiteral("skse64_1_7_104.dll"))));
     }
-    {   // Single plugin with runtime DLL present and loader exe missing.
+    { // Single plugin with runtime DLL present and loader exe missing.
         skse_check::Findings f;
-        f.game.major = 1; f.game.minor = 7; f.game.build = 104; f.game.valid = true;
+        f.game.major    = 1;
+        f.game.minor    = 7;
+        f.game.build    = 104;
+        f.game.valid    = true;
         f.loaderFile    = QStringLiteral("skse64_1_7_104.dll");
         f.loaderRuntime = f.game;
         f.missingLoader = true;
@@ -690,10 +771,9 @@ static void testMissingScriptExtenderWarnsInsteadOfSilentFallback()
         launch_warnings::Result r;
         launch_warnings::addScriptExtender(r, f);
         check("singular missing-loader-exe wording is used for one plugin",
-              r.scriptExtenderNotes == QStringList{
-                  T("launch_warn_skse_missing_loader_exe_one")
-                      .arg(QStringLiteral("skse64_1_7_104.dll"))
-              });
+              r.scriptExtenderNotes ==
+                  QStringList{T("launch_warn_skse_missing_loader_exe_one")
+                                  .arg(QStringLiteral("skse64_1_7_104.dll"))});
     }
 }
 
@@ -708,6 +788,7 @@ int main(int argc, char **argv)
     testHalfAnArchivePairIsNamed();
     testAPackageForAnExternalInstallerIsNamed();
     testScriptExtenderRowsOnlyExistWithFindings();
+    testDoctorRowsComeFromFindings();
     testTheExplainerNamesTheVersionThatChangedTheFormat();
     testMissingScriptExtenderWarnsInsteadOfSilentFallback();
     testStrayConfigRowsNameTheirMods();
@@ -723,7 +804,6 @@ int main(int argc, char **argv)
         std::cout << "\033[32m" << s_passed << " / " << s_passed
                   << " tests passed\033[0m\n";
     else
-        std::cout << s_passed << " passed, \033[31m" << s_failed
-                  << " failed\033[0m\n";
+        std::cout << s_passed << " passed, \033[31m" << s_failed << " failed\033[0m\n";
     return s_failed == 0 ? 0 : 1;
 }

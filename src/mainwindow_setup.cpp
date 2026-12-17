@@ -298,6 +298,9 @@ void MainWindow::setupMenuBar()
                            &LodFlow::onRunToolInProton);
     m_toolsMenu->addAction(T(Tk::tools_tool_locations), m_lodFlow,
                            &LodFlow::onToolLocations);
+    m_toolsMenu->addSeparator();
+    m_toolsMenu->addAction(T(Tk::tools_check_health), m_lodFlow,
+                           &LodFlow::onCheckModlistHealth);
     m_toolsMenu->menuAction()->setVisible(toolsMenuVisibleFor(currentProfile().id));
     qCInfo(logging::lcTools) << "tools: menu for" << currentProfile().id
                              << (toolsMenuVisibleFor(currentProfile().id) ? "shown" : "hidden");

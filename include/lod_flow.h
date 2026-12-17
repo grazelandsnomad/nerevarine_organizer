@@ -65,6 +65,8 @@ public slots:
     void onRunQuickAutoClean();
     // Tools > Tool folders: where DynDOLOD, xEdit and xLODGen live for this game.
     void onToolLocations();
+    // Tools > Check modlist health: the modlist doctor's four checks, reported.
+    void onCheckModlistHealth();
 
 public:
     // What every run needs about the current game. Nothing when the game has

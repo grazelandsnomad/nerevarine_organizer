@@ -4,6 +4,7 @@
 #include "scan_overlay.h"
 #include "save_check.h"
 #include "report_dialog.h"
+#include "launch_warnings.h"
 #include "launch_watch.h"
 #include "async_guarded.h"
 #include "caseless_fs.h"
@@ -1084,6 +1085,21 @@ void LodFlow::onRunToolInProton()
         }
     }
     runAndFollowUp(*ctx, run);
+}
+
+// -- Tools > Check modlist health -----------------------------------------------
+
+void LodFlow::onCheckModlistHealth()
+{
+    if (!m_shell.hasProfile()) return;
+    const modlist_doctor::Findings f    = m_deploy.doctorFindings();
+    const QString                  text = launch_warnings::doctorReport(f);
+    if (QWidget *w = m_shell.dialogParent())
+        ui::showMonospaceReport(
+            w, T(Tk::doctor_report_title), text, 760, 480,
+            f.empty() ? QString() : T(Tk::doctor_report_summary).arg(f.items.size()));
+    else
+        m_shell.reportResult(T(Tk::doctor_report_title), text, !f.empty());
 }
 
 // -- Tools > Tool folders -------------------------------------------------------

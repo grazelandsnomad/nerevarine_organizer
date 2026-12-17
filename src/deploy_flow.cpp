@@ -33,6 +33,8 @@
 #include <functional>
 #include "proton_paths.h"
 #include "proton_tools.h"
+#include "translation_names.h"
+#include "target_language.h"
 #include "dll_overrides.h"
 #include "modlist_summary_dialog.h"
 #include "nexuscontroller.h"
@@ -3146,6 +3148,40 @@ void DeployFlow::refreshScriptExtenderFlags()
 // on. Missing masters are not among them: the OpenMW sync and the Bethesda
 // deploy both leave such a plugin out of the game, so it cannot stop the
 // launch, and the row's red mark says so.
+modlist_doctor::Findings DeployFlow::doctorFindings()
+{
+    const QString      id      = m_shell.currentGameId();
+    const GameAdapter *adapter = GameAdapterRegistry::find(id);
+    if (!adapter || adapter->dataSubdir().isEmpty()) return {};
+    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
+                                                   /*allowPrompt=*/false);
+    QString       manifestPath, backupDir;
+    bethesdaStatePaths(m_shell.modlistPath(), manifestPath, backupDir);
+
+    // Every row, separators included, so the pairing's indices line up.
+    const QList<ModEntry>           all = m_shell.model().all();
+    QList<modlist_doctor::ModInput> mods;
+    QList<translation_names::Row>   rows;
+    for (const ModEntry &e : all) {
+        modlist_doctor::ModInput m;
+        m.label   = e.effectiveName();
+        m.isMod   = e.isMod();
+        m.enabled = e.isMod() && e.checked && e.isInstalled();
+        m.modPath = e.modPath;
+        if (!e.modPath.isEmpty())
+            m.deployRoot = install_layout::deployRoot(e.modPath, m_shell.modsDir());
+        mods << m;
+        rows << translation_names::Row{e.effectiveName(), e.isMod()};
+    }
+    QString lang = m_shell.translationLanguage();
+    if (lang.isEmpty()) lang = target_language::fromLocale(QLocale::system().name());
+    QList<modlist_doctor::TranslationPair> pairs;
+    for (const translation_names::Pair &p : translation_names::pairs(rows, lang))
+        pairs << modlist_doctor::TranslationPair{p.translation, p.source};
+    return modlist_doctor::evaluate(
+        modlist_doctor::gather(mods, pairs, manifestOwners(manifestPath), dataDir));
+}
+
 bool DeployFlow::confirmLaunchIfWarnings()
 {
     if (m_suppressLaunchSanityCheck) return true;
@@ -3172,6 +3208,7 @@ bool DeployFlow::confirmLaunchIfWarnings()
     launch_warnings::addScriptExtender(warnings, skse, m_shell.model().all(),
                                        Settings::acknowledgedSksePlugins(gameId));
     launch_warnings::addStrayConfigs(warnings, kid);
+    launch_warnings::addDoctor(warnings, doctorFindings());
 
     // Whether the save behind "Continue" can still be loaded. The ini dir is
     // the game's own Documents/My Games folder, and the saves sit beside the
