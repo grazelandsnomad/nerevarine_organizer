@@ -39,6 +39,7 @@
 #include <QStringList>
 
 #include <functional>
+#include <memory>
 #include <optional>
 
 class DeployFlow;
@@ -93,8 +94,9 @@ public:
     // A tool's output folder as a ticked row at the bottom of the list. An
     // existing row (the user's, or one adoption made first) is ticked, marked
     // changed for the deploy and moved; a new one is installed in place.
-    // False when the folder does not exist. Never makes a second row.
-    bool registerOutput(const QString &folder);
+    // Missing when the folder does not exist. Never makes a second row.
+    enum class Registered { Missing, Added, Reused };
+    Registered registerOutput(const QString &folder);
 
     // The folder remembered for a preset (TexGen and DynDOLOD share one).
     static QString toolDirKey(const tool_presets::Preset &preset);
@@ -144,12 +146,22 @@ public:
     {
         m_askDeploy = std::move(f);
     }
+    // "The output folder from an earlier run is there; empty it first?" Yes
+    // without a window: the tools want a clean folder, and a later deploy
+    // diffs against the manifest anyway.
+    void setClearOutputQuestion(std::function<YesNo(const QString &folder)> f)
+    {
+        m_askClear = std::move(f);
+    }
 
 signals:
     void toolStarted(const QString &label);
     void toolFinished();
     // The pre-flight came back clean and the user chose to continue.
     void preflightPassed();
+    // The wizard ended: the output rows are registered and deployed (ok), or
+    // a step failed, was cancelled, or a deploy did not run.
+    void wizardFinished(bool ok);
 
 private:
     ProcessLogDialog::Labels labelsFor(const QString &label) const;
@@ -162,7 +174,29 @@ private:
     // describes the list as it is now.
     void applyFix(const Context &ctx, const lod_preflight::Finding &finding);
     // What a clean pre-flight leads to.
-    void  onPreflightPassed(const Context &ctx);
+    void onPreflightPassed(const Context &ctx);
+    // The wizard proper. Each tool run blocks on its modal dialog; each deploy
+    // is asynchronous and continues through its callback, so the steps are
+    // methods, not a loop.
+    struct Wizard {
+        Context     ctx;
+        Registered  texGen   = Registered::Missing;
+        Registered  dyndolod = Registered::Missing;
+        QString     texGenOut, dyndolodOut, toolDir;
+        QStringList notes; // warnings for the final report
+        QString     deploySummary;
+    };
+    std::unique_ptr<Wizard> m_wizard;
+    void                    runTexGen();
+    void                    afterTexGenDeployed(const QString &summary, bool ok);
+    void                    runDynDOLOD();
+    void                    afterDynDOLODDeployed(const QString &summary, bool ok);
+    // One tool step: the folder emptied if wanted, the run, the verdict with
+    // its question, the registration. False when the wizard stopped here.
+    bool  wizardStep(const tool_presets::Preset &preset, const QString &label,
+                     Registered &registered, QString &outputDir);
+    void  finishWizard(bool ok);
+    void  abortWizard(const QString &title, const QString &body);
     QUuid rowIdFor(const QString &modPath) const;
 
     WindowShell                            &m_shell;
@@ -171,6 +205,7 @@ private:
     Runner                                  m_run;
     std::function<YesNo(const QString &)>   m_askUncertain;
     std::function<YesNo(const QString &)>   m_askDeploy;
+    std::function<YesNo(const QString &)>   m_askClear;
     PreflightQuestion                       m_askPreflight;
     std::function<bool(const QString &)>    m_gameRunning;
     std::function<QString(const QString &)> m_pickToolFolder;

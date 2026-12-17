@@ -188,13 +188,15 @@ void testRegisterOutput()
     const QString out = rig.mods + QStringLiteral("/TexGen_Output");
 
     check("a folder that is not there makes no row",
-          !rig.flow.registerOutput(out) && rig.shell.modelStore.count() == 0);
+          rig.flow.registerOutput(out) == LodFlow::Registered::Missing &&
+              rig.shell.modelStore.count() == 0);
 
     rig.shell.modelStore.append(modRow(rig.mods + QStringLiteral("/A"), true));
     rig.shell.modelStore.append(modRow(rig.mods + QStringLiteral("/B"), true));
     QDir().mkpath(out);
     check("a new folder is installed as a row",
-          rig.flow.registerOutput(out) && rig.shell.installedFolders == QStringList{out});
+          rig.flow.registerOutput(out) == LodFlow::Registered::Added &&
+              rig.shell.installedFolders == QStringList{out});
     check("it is the last row and ticked",
           rig.last().modPath == out && rig.last().checked);
     check("exactly one row for it", rig.rowsFor(out) == 1);
@@ -208,7 +210,8 @@ void testRegisterOutput()
     rig2.shell.modelStore.append(modRow(rig2.mods + QStringLiteral("/B"), true));
     const int savesBefore = rig2.shell.saves;
     check("an existing row is reused",
-          rig2.flow.registerOutput(out2) && rig2.shell.installedFolders.isEmpty());
+          rig2.flow.registerOutput(out2) == LodFlow::Registered::Reused &&
+              rig2.shell.installedFolders.isEmpty());
     check("ticked and moved to the bottom",
           rig2.last().modPath == out2 && rig2.last().checked);
     check("still one row, the list saved",
@@ -223,9 +226,9 @@ void testRegisterOutput()
     QDir().mkpath(out3);
     rig3.shell.modelStore.append(modRow(rig3.mods + QStringLiteral("/A"), true));
     rig3.shell.modelStore.append(modRow(out3 + QLatin1Char('/'), false));
-    check("a differently spelled path is the same row", rig3.flow.registerOutput(out3) &&
-                                                            rig3.rowsFor(out3) == 1 &&
-                                                            rig3.last().checked);
+    check("a differently spelled path is the same row",
+          rig3.flow.registerOutput(out3) == LodFlow::Registered::Reused &&
+              rig3.rowsFor(out3) == 1 && rig3.last().checked);
 }
 
 void testRunTool()
@@ -442,6 +445,7 @@ struct PreRig {
     QStringList                    rendered;
     std::function<LodFlow::PreflightAnswer(int)> answer; // by question number
     int                                          passed = 0;
+    proton_tools::Prefix                         prefix;
 
     PreRig(bool dirtyUpdate, bool dllNgAbove)
     {
@@ -486,14 +490,13 @@ struct PreRig {
         Settings::setDataDir(shell.gameId, data);
         Settings::setToolDir(shell.gameId, QStringLiteral("dyndolod"), tools);
 
-        proton_tools::Prefix prefix;
         prefix.appId        = QStringLiteral("489830");
         prefix.compatdata   = root + QStringLiteral("/compatdata/489830");
         prefix.runner       = root + QStringLiteral("/proton");
         prefix.steamClient  = root + QStringLiteral("/steam");
         prefix.runnerExists = true;
         flow.setPrefixResolver(
-            [prefix](const QString &, const QString &) { return prefix; });
+            [this](const QString &, const QString &) { return prefix; });
         flow.setGameRunningProbe([](const QString &) { return false; });
         flow.setPreflightQuestion(
             [this](const lod_preflight::Findings &f, const QString &text) {
@@ -512,6 +515,14 @@ struct PreRig {
             resolveUserStatePath(QStringLiteral("deploy_manifest_modlist.json"));
         writeFile(manifest, QStringLiteral("{}"));
         return manifest;
+    }
+
+    int rowsFor(const QString &path) const
+    {
+        int n = 0;
+        for (const ModEntry &e : shell.modelStore.all())
+            if (QDir::cleanPath(e.modPath) == QDir::cleanPath(path)) ++n;
+        return n;
     }
 };
 
@@ -616,6 +627,173 @@ void testPreflight()
         QFile::remove(manifest);
     }
 }
+
+// The whole wizard over a scratch game: a stand-in proton that plays TexGen
+// and DynDOLOD, a real DeployFlow deploying into the scratch Data/, and the
+// list and Plugins.txt read back at the end.
+QString fakeProtonForBoth(const QString &dir, const QString &templatePlugin,
+                          const QString &ranFile)
+{
+    const QString path = dir + QStringLiteral("/proton");
+    writeFile(path,
+              QStringLiteral(
+                  "#!/bin/sh\n"
+                  "echo \"$*\" >> '%1'\n"
+                  "exedir=$(dirname \"$2\")\n"
+                  "out=\n"
+                  "for a in \"$@\"; do case \"$a\" in -o:Z:*) out=$(printf '%s' \"$a\" | "
+                  "sed 's/^-o:Z://; s#\\\\#/#g') ;; esac; done\n"
+                  "mkdir -p \"$exedir/Logs\"\n"
+                  "case \"$(basename \"$2\")\" in\n"
+                  "  TexGenx64.exe)\n"
+                  "    mkdir -p \"$out/textures/terrain/lodgen\"\n"
+                  "    : > \"$out/textures/terrain/lodgen/treepineforest01_0004b016.dds\"\n"
+                  "    printf 'TexGen starting session\\n[01:59] TexGen completed "
+                  "successfully\\n' >> \"$exedir/Logs/TexGen_SSE_log.txt\" ;;\n"
+                  "  DynDOLODx64.exe)\n"
+                  "    mkdir -p \"$out/meshes/terrain\" \"$out/textures\"\n"
+                  "    : > \"$out/meshes/terrain/tamriel.4.0.0.bto\"\n"
+                  "    cp '%2' \"$out/DynDOLOD.esm\"; cp '%2' \"$out/DynDOLOD.esp\"; cp "
+                  "'%2' \"$out/Occlusion.esp\"\n"
+                  "    printf 'DynDOLOD starting session\\n[54:02] User says \"Save and "
+                  "Exit\"\\n"
+                  "[54:02] Saving Z:\\\\x\\\\DynDOLOD_Output\\\\DynDOLOD.esm\\n[54:05] "
+                  "Saving Z:\\\\x\\\\DynDOLOD_Output\\\\DynDOLOD.esp\\n"
+                  "[54:06] Saving Z:\\\\x\\\\DynDOLOD_Output\\\\Occlusion.esp\\n' >> "
+                  "\"$exedir/Logs/DynDOLOD_SSE_log.txt\" ;;\n"
+                  "esac\n"
+                  "exit 0\n")
+                  .arg(ranFile, templatePlugin),
+              /*executable=*/true);
+    return path;
+}
+
+void writeBytes(const QString &path, const QByteArray &bytes)
+{
+    QDir().mkpath(QFileInfo(path).path());
+    QFile f(path);
+    if (f.open(QIODevice::WriteOnly)) f.write(bytes);
+}
+
+void testWizard()
+{
+    std::cout << "\n[lod_flow: the whole wizard over a scratch game]\n";
+    PreRig rig(/*dirtyUpdate=*/false, /*dllNgAbove=*/false);
+    // The deploy needs the game's own master in Data/ (DynDOLOD's plugins name
+    // it) and the prefix folder where Plugins.txt lives.
+    writeBytes(rig.data + QStringLiteral("/Skyrim.esm"), syntheticPlugin(0));
+    const QString templatePlugin = rig.root + QStringLiteral("/template.esp");
+    writeBytes(templatePlugin, syntheticPlugin(0));
+    const QString local =
+        rig.root + QStringLiteral("/steamapps/compatdata/489830/pfx/drive_c/users/"
+                                  "steamuser/AppData/Local/Skyrim Special Edition");
+    writeFile(local + QStringLiteral("/Plugins.txt"), QStringLiteral("# header\r\n"));
+    const QString manifest            = rig.markDeployed();
+    const QString ran                 = rig.root + QStringLiteral("/ran.txt");
+    rig.prefix.runner                 = fakeProtonForBoth(rig.root, templatePlugin, ran);
+    const proton_tools::Prefix prefix = rig.prefix;
+    rig.flow.setPrefixResolver(
+        [prefix](const QString &, const QString &) { return prefix; });
+    rig.answer = [](int) { return LodFlow::PreflightAnswer::Continue; };
+    QStringList cleared;
+    rig.flow.setClearOutputQuestion([&](const QString &folder) {
+        cleared << folder;
+        return LodFlow::YesNo::Yes;
+    });
+    // A stale TexGen_Output from an earlier run, as a row the user kept.
+    const QString texOut = rig.mods + QStringLiteral("/TexGen_Output");
+    writeFile(texOut + QStringLiteral("/textures/old.dds"), QStringLiteral("old"));
+    rig.shell.modelStore.insertAt(0, modRow(texOut, false));
+    int  wizardEnds = 0;
+    bool wizardOk   = false;
+    QObject::connect(&rig.flow, &LodFlow::wizardFinished, [&](bool ok) {
+        ++wizardEnds;
+        wizardOk = ok;
+    });
+    int toolRuns = 0;
+    QObject::connect(&rig.flow, &LodFlow::toolStarted,
+                     [&](const QString &) { ++toolRuns; });
+
+    rig.flow.onGenerateLods();
+    check("the wizard ran to its end", waitFor([&] { return wizardEnds == 1; }, 30000),
+          QString::number(wizardEnds));
+    check("and reports success", wizardOk);
+    const QString ranText = readFile(ran);
+    check("both tools ran, TexGen first",
+          toolRuns == 2 && ranText.contains(QStringLiteral("TexGenx64.exe")) &&
+              ranText.indexOf(QStringLiteral("TexGenx64.exe")) <
+                  ranText.indexOf(QStringLiteral("DynDOLODx64.exe")),
+          ranText);
+    check("the stale TexGen_Output was emptied first, and only it",
+          cleared == QStringList{QStringLiteral("TexGen_Output")} &&
+              !QFileInfo::exists(texOut + QStringLiteral("/textures/old.dds")),
+          cleared.join(','));
+    const int n = rig.shell.modelStore.count();
+    check("TexGen_Output and DynDOLOD_Output are the last two rows, ticked",
+          n >= 4 && rig.shell.modelStore.at(n - 2).modPath == texOut &&
+              rig.shell.modelStore.at(n - 2).checked &&
+              rig.shell.modelStore.at(n - 1).modPath.endsWith(
+                  QStringLiteral("/DynDOLOD_Output")) &&
+              rig.shell.modelStore.at(n - 1).checked);
+    check("the reused row made no twin", rig.rowsFor(texOut) == 1);
+    check("TexGen's textures reached Data/",
+          QFileInfo::exists(rig.data + QStringLiteral("/textures/terrain/lodgen")));
+    check("DynDOLOD's plugins reached Data/",
+          QFileInfo::exists(rig.data + QStringLiteral("/DynDOLOD.esm")) &&
+              QFileInfo::exists(rig.data + QStringLiteral("/Occlusion.esp")));
+    const QString plugins = readFile(local + QStringLiteral("/Plugins.txt"));
+    check("Plugins.txt activates the three, the esm first",
+          plugins.contains(QStringLiteral("*DynDOLOD.esm")) &&
+              plugins.contains(QStringLiteral("*DynDOLOD.esp")) &&
+              plugins.contains(QStringLiteral("*Occlusion.esp")) &&
+              plugins.indexOf(QStringLiteral("*DynDOLOD.esm")) <
+                  plugins.indexOf(QStringLiteral("*DynDOLOD.esp")),
+          plugins);
+    check(
+        "the report names both rows and the plugins",
+        !rig.shell.reports.isEmpty() &&
+            rig.shell.reports.last().second.contains(QStringLiteral("DynDOLOD_Output")) &&
+            rig.shell.reports.last().second.contains(QStringLiteral("DynDOLOD.esm")),
+        rig.shell.reports.isEmpty() ? QString() : rig.shell.reports.last().second);
+    check("the deploys ran quietly: one report in all", rig.shell.reports.size() == 1,
+          QString::number(rig.shell.reports.size()));
+
+    QFile::remove(manifest);
+    QFile::remove(
+        resolveUserStatePath(QStringLiteral("deploy_manifest_modlist.fingerprint")));
+    QDir(resolveUserStatePath(QStringLiteral("deploy_backup_modlist")))
+        .removeRecursively();
+}
+
+void testWizardStopsOnAFailedTool()
+{
+    std::cout << "\n[lod_flow: the wizard stops where a tool fails]\n";
+    PreRig        rig(false, false);
+    const QString manifest = rig.markDeployed();
+    rig.prefix.runner =
+        fakeProton(rig.root, rig.root + QStringLiteral("/ran.txt"), Mood::Fails);
+    const proton_tools::Prefix prefix = rig.prefix;
+    rig.flow.setPrefixResolver(
+        [prefix](const QString &, const QString &) { return prefix; });
+    rig.answer      = [](int) { return LodFlow::PreflightAnswer::Continue; };
+    int  wizardEnds = 0;
+    bool wizardOk   = true;
+    QObject::connect(&rig.flow, &LodFlow::wizardFinished, [&](bool ok) {
+        ++wizardEnds;
+        wizardOk = ok;
+    });
+    rig.flow.onGenerateLods();
+    check("the wizard ended", waitFor([&] { return wizardEnds == 1; }, 30000));
+    check("as a failure, with a report naming TexGen",
+          !wizardOk && !rig.shell.reports.isEmpty() &&
+              rig.shell.reports.last().first.contains(QStringLiteral("TexGen")));
+    check("no output row was made",
+          rig.rowsFor(rig.mods + QStringLiteral("/TexGen_Output")) == 0 &&
+              rig.rowsFor(rig.mods + QStringLiteral("/DynDOLOD_Output")) == 0);
+    check("Data/ was left alone",
+          !QFileInfo::exists(rig.data + QStringLiteral("/textures")));
+    QFile::remove(manifest);
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -634,6 +812,8 @@ int main(int argc, char **argv)
     testFollowUp();
     testHelpers();
     testPreflight();
+    testWizard();
+    testWizardStopsOnAFailedTool();
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;
 }

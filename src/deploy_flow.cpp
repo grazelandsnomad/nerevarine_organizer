@@ -169,8 +169,8 @@ using fsutils::sanitizeFolderName;
 // left out because a master is not installed - each with the mod it came from.
 struct HeldPlugin {
     QString     plugin;
-    QStringList missing;       // in no file in Data/
-    QStringList heldMasters;   // in Data/, but left out themselves
+    QStringList missing;     // in no file in Data/
+    QStringList heldMasters; // in Data/, but left out themselves
     QString     mod;
 };
 struct ActivateResult {
@@ -189,18 +189,37 @@ struct DeployOutcome {
 };
 
 // Forward-declare the moved file-statics so intra-TU call order is irrelevant.
-static ActivateResult bethesdaActivate(const QString &id, const GameAdapter *adapter, const QString &dataDir, const bethesda_deploy::Manifest &manifest, const QStringList &loadOrder);
-static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *adapter, const QString &dataDir, const QList<bethesda_deploy::DeploySource> &sources, const QList<bethesda_deploy::DeploySource> &rootSources, const QString &modlistFile, const QStringList &loadOrder, const QString &fingerprint, const bethesda_deploy::ProgressFn &progress, const QString &movedFrom);
-static QString bethesdaApplyUndeploy(const QString &id, const GameAdapter *adapter, const QString &dataDir, const QString &modlistFile, int *removedOut = nullptr);
-static int bethesdaLeaveOldFolder(const QString &id, const GameAdapter *adapter, const QString &oldDataDir, const QString &modlistFile);
+static ActivateResult bethesdaActivate(const QString &id, const GameAdapter *adapter,
+                                       const QString                   &dataDir,
+                                       const bethesda_deploy::Manifest &manifest,
+                                       const QStringList               &loadOrder);
+static DeployOutcome  bethesdaApplyDeploy(
+     const QString &id, const GameAdapter *adapter, const QString &dataDir,
+     const QList<bethesda_deploy::DeploySource> &sources,
+     const QList<bethesda_deploy::DeploySource> &rootSources, const QString &modlistFile,
+     const QStringList &loadOrder, const QString &fingerprint,
+     const bethesda_deploy::ProgressFn &progress, const QString &movedFrom);
+static QString     bethesdaApplyUndeploy(const QString &id, const GameAdapter *adapter,
+                                         const QString &dataDir, const QString &modlistFile,
+                                         int *removedOut = nullptr);
+static int         bethesdaLeaveOldFolder(const QString &id, const GameAdapter *adapter,
+                                          const QString &oldDataDir, const QString &modlistFile);
 static QStringList gameExeNames(const GameAdapter *adapter);
 static QString     bethesdaGameRoot(const GameAdapter *adapter, const QString &dataDir);
-static QStringList bethesdaConfigureArchives(const QString &id, const GameAdapter *adapter, const QString &dataDir, const bethesda_deploy::Manifest &manifest);
-static QStringList bethesdaPrefixUserDirs(const GameAdapter *adapter, const QString &dataDir);
-static QString bethesdaResolveDataDir(QWidget *parent, const QString &id, const GameAdapter *adapter, bool allowPrompt);
-static QString resolveBethesdaIniDir(const QString &id, const GameAdapter *adapter, const QString &dataDir);
-static void bethesdaStatePaths(const QString &modlistFile, QString &manifestPath, QString &backupDir);
-static QString findScriptExtenderLoader(const GameAdapter *adapter, const QString &installDir);
+static QStringList bethesdaConfigureArchives(const QString                   &id,
+                                             const GameAdapter               *adapter,
+                                             const QString                   &dataDir,
+                                             const bethesda_deploy::Manifest &manifest);
+static QStringList bethesdaPrefixUserDirs(const GameAdapter *adapter,
+                                          const QString     &dataDir);
+static QString     bethesdaResolveDataDir(QWidget *parent, const QString &id,
+                                          const GameAdapter *adapter, bool allowPrompt);
+static QString     resolveBethesdaIniDir(const QString &id, const GameAdapter *adapter,
+                                         const QString &dataDir);
+static void        bethesdaStatePaths(const QString &modlistFile, QString &manifestPath,
+                                      QString &backupDir);
+static QString     findScriptExtenderLoader(const GameAdapter *adapter,
+                                            const QString     &installDir);
 // What launchViaProton managed: NoCommand when no Proton command could be put
 // together (the log says which part was missing), StartFailed when the runner
 // would not start (and the user was told).
@@ -208,11 +227,15 @@ enum class ProtonLaunch { Started, NoCommand, StartFailed };
 static ProtonLaunch launchViaProton(QWidget *parent, const QString &appId,
                                     const QString &exePath,
                                     const QString &gameRunner = {});
-static QList<bethesda_deploy::DeploySource> gatherBethesdaSources(const ModlistModel &model, const QList<int> &order, const GameAdapter *adapter, const QString &modsDir);
-static bool launchViaGog(const QString &gogExe);
-static QString resolveBethesdaIniDir(const QString &id, const GameAdapter *adapter, const QString &dataDir);
-static QString resolveBethesdaPluginsTxt(const QString &id, const GameAdapter *adapter, const QString &dataDir);
-static void restoreNerevarineBak(const QString &path);
+static QList<bethesda_deploy::DeploySource>
+               gatherBethesdaSources(const ModlistModel &model, const QList<int> &order,
+                                     const GameAdapter *adapter, const QString &modsDir);
+static bool    launchViaGog(const QString &gogExe);
+static QString resolveBethesdaIniDir(const QString &id, const GameAdapter *adapter,
+                                     const QString &dataDir);
+static QString resolveBethesdaPluginsTxt(const QString &id, const GameAdapter *adapter,
+                                         const QString &dataDir);
+static void    restoreNerevarineBak(const QString &path);
 
 
 void DeployFlow::onTuneSkyrimIni()
@@ -222,7 +245,7 @@ void DeployFlow::onTuneSkyrimIni()
     // profile on the same engine (Skyrim AE) had no way to reach the dialog and
     // would have written into SE's ini dir if it had.
     if (!m_shell.hasProfile()) return;
-    const QString id = m_shell.currentGameId();
+    const QString      id      = m_shell.currentGameId();
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
     // Same shape as the deploy guards below: bail on no adapter OR no tuner,
     // rather than deriving one from the other (the action is hidden for both).
@@ -256,12 +279,14 @@ void DeployFlow::onTuneSkyrimIni()
     }
 
     if (!hasIni(iniDir)) {
-        ui::info(m_shell.dialogParent(), T("skyini_locate_title"), T("skyini_locate_body"));
+        ui::info(m_shell.dialogParent(), T("skyini_locate_title"),
+                 T("skyini_locate_body"));
         QString picked = QFileDialog::getExistingDirectory(
             m_shell.dialogParent(), T("skyini_locate_dialog"), QDir::homePath());
         if (picked.isEmpty()) return;
         if (!hasIni(picked)) {
-            ui::warn(m_shell.dialogParent(), T("skyini_locate_title"), T("skyini_locate_missing"));
+            ui::warn(m_shell.dialogParent(), T("skyini_locate_title"),
+                     T("skyini_locate_missing"));
             return;
         }
         iniDir = picked;
@@ -272,7 +297,8 @@ void DeployFlow::onTuneSkyrimIni()
 
     IniDoc prefs;
     if (!prefs.load(prefsPath)) {
-        ui::warn(m_shell.dialogParent(), T("skyini_error_title"), T("skyini_read_error").arg(prefsPath));
+        ui::warn(m_shell.dialogParent(), T("skyini_error_title"),
+                 T("skyini_read_error").arg(prefsPath));
         return;
     }
 
@@ -291,18 +317,18 @@ void DeployFlow::onTuneSkyrimIni()
 
     // Resolution - populate from the primary screen's supported modes, plus
     // common fallbacks, and always include whatever the INI currently holds.
-    auto *resBox = new QComboBox(&dlg);
+    auto       *resBox   = new QComboBox(&dlg);
     QStringList knownRes = {
-        "1280x720", "1600x900", "1920x1080", "2560x1080", "2560x1440",
-        "3440x1440", "3840x2160",
+        "1280x720",  "1600x900",  "1920x1080", "2560x1080",
+        "2560x1440", "3440x1440", "3840x2160",
     };
     if (auto *sc = QGuiApplication::primaryScreen()) {
-        QSize s = sc->size();
+        QSize   s  = sc->size();
         QString me = QString::number(s.width()) + "x" + QString::number(s.height());
         if (!knownRes.contains(me)) knownRes.prepend(me);
     }
-    QString curW = prefs.get("Display", "iSize W");
-    QString curH = prefs.get("Display", "iSize H");
+    QString curW   = prefs.get("Display", "iSize W");
+    QString curH   = prefs.get("Display", "iSize H");
     QString curRes = (!curW.isEmpty() && !curH.isEmpty()) ? curW + "x" + curH : QString();
     if (!curRes.isEmpty() && !knownRes.contains(curRes)) knownRes.prepend(curRes);
     knownRes.removeDuplicates();
@@ -313,9 +339,9 @@ void DeployFlow::onTuneSkyrimIni()
 
     // Display mode - three common presets; maps to the bFull Screen / bBorderless pair
     auto *modeBox = new QComboBox(&dlg);
-    modeBox->addItem(T("skyini_mode_fullscreen"));   // index 0
-    modeBox->addItem(T("skyini_mode_borderless"));   // index 1
-    modeBox->addItem(T("skyini_mode_windowed"));     // index 2
+    modeBox->addItem(T("skyini_mode_fullscreen")); // index 0
+    modeBox->addItem(T("skyini_mode_borderless")); // index 1
+    modeBox->addItem(T("skyini_mode_windowed"));   // index 2
     bool fullScreen = prefs.get("Display", "bFull Screen").toInt() == 1;
     bool borderless = prefs.get("Display", "bBorderless").toInt() == 1;
     modeBox->setCurrentIndex(fullScreen ? 0 : (borderless ? 1 : 2));
@@ -328,15 +354,16 @@ void DeployFlow::onTuneSkyrimIni()
 
     // Shadow quality preset - drives fShadowDistance + iShadowMapResolution
     auto *shadowBox = new QComboBox(&dlg);
-    shadowBox->addItem(T("skyini_shadow_low"));     // dist 2500, res 1024
-    shadowBox->addItem(T("skyini_shadow_medium"));  // dist 4000, res 2048
-    shadowBox->addItem(T("skyini_shadow_high"));    // dist 6000, res 4096
-    shadowBox->addItem(T("skyini_shadow_ultra"));   // dist 8000, res 4096
+    shadowBox->addItem(T("skyini_shadow_low"));    // dist 2500, res 1024
+    shadowBox->addItem(T("skyini_shadow_medium")); // dist 4000, res 2048
+    shadowBox->addItem(T("skyini_shadow_high"));   // dist 6000, res 4096
+    shadowBox->addItem(T("skyini_shadow_ultra"));  // dist 8000, res 4096
     // Guess current preset from fShadowDistance
     double shadowDist = prefs.get("Display", "fShadowDistance").toDouble();
-    int shadowIdx = (shadowDist >= 7000) ? 3
-                  : (shadowDist >= 5000) ? 2
-                  : (shadowDist >= 3000) ? 1 : 0;
+    int    shadowIdx  = (shadowDist >= 7000)   ? 3
+                        : (shadowDist >= 5000) ? 2
+                        : (shadowDist >= 3000) ? 1
+                                               : 0;
     shadowBox->setCurrentIndex(shadowIdx);
     form->addRow(T("skyini_shadow"), shadowBox);
 
@@ -344,8 +371,8 @@ void DeployFlow::onTuneSkyrimIni()
 
     auto *btns = new QDialogButtonBox(QDialogButtonBox::Apply | QDialogButtonBox::Cancel);
     layout->addWidget(btns);
-    connect(btns->button(QDialogButtonBox::Apply), &QPushButton::clicked,
-            &dlg, &QDialog::accept);
+    connect(btns->button(QDialogButtonBox::Apply), &QPushButton::clicked, &dlg,
+            &QDialog::accept);
     connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
 
     if (dlg.exec() != QDialog::Accepted) return;
@@ -354,7 +381,7 @@ void DeployFlow::onTuneSkyrimIni()
     QStringList parts = resBox->currentText().toLower().split('x', Qt::SkipEmptyParts);
     if (parts.size() == 2) {
         bool okW, okH;
-        int w = parts[0].toInt(&okW), h = parts[1].toInt(&okH);
+        int  w = parts[0].toInt(&okW), h = parts[1].toInt(&okH);
         if (okW && okH && w >= 640 && h >= 480) {
             prefs.set("Display", "iSize W", QString::number(w));
             prefs.set("Display", "iSize H", QString::number(h));
@@ -362,38 +389,47 @@ void DeployFlow::onTuneSkyrimIni()
     }
 
     switch (modeBox->currentIndex()) {
-        case 0: // Fullscreen
-            prefs.set("Display", "bFull Screen", "1");
-            prefs.set("Display", "bBorderless",  "0");
-            break;
-        case 1: // Borderless
-            prefs.set("Display", "bFull Screen", "0");
-            prefs.set("Display", "bBorderless",  "1");
-            break;
-        case 2: // Windowed
-            prefs.set("Display", "bFull Screen", "0");
-            prefs.set("Display", "bBorderless",  "0");
-            break;
+    case 0: // Fullscreen
+        prefs.set("Display", "bFull Screen", "1");
+        prefs.set("Display", "bBorderless", "0");
+        break;
+    case 1: // Borderless
+        prefs.set("Display", "bFull Screen", "0");
+        prefs.set("Display", "bBorderless", "1");
+        break;
+    case 2: // Windowed
+        prefs.set("Display", "bFull Screen", "0");
+        prefs.set("Display", "bBorderless", "0");
+        break;
     }
 
     prefs.set("Display", "iVSyncPresentInterval", vsyncBox->isChecked() ? "1" : "0");
 
     switch (shadowBox->currentIndex()) {
-        case 0: prefs.set("Display", "fShadowDistance",      "2500.0000");
-                prefs.set("Display", "iShadowMapResolution", "1024");  break;
-        case 1: prefs.set("Display", "fShadowDistance",      "4000.0000");
-                prefs.set("Display", "iShadowMapResolution", "2048");  break;
-        case 2: prefs.set("Display", "fShadowDistance",      "6000.0000");
-                prefs.set("Display", "iShadowMapResolution", "4096");  break;
-        case 3: prefs.set("Display", "fShadowDistance",      "8000.0000");
-                prefs.set("Display", "iShadowMapResolution", "4096");  break;
+    case 0:
+        prefs.set("Display", "fShadowDistance", "2500.0000");
+        prefs.set("Display", "iShadowMapResolution", "1024");
+        break;
+    case 1:
+        prefs.set("Display", "fShadowDistance", "4000.0000");
+        prefs.set("Display", "iShadowMapResolution", "2048");
+        break;
+    case 2:
+        prefs.set("Display", "fShadowDistance", "6000.0000");
+        prefs.set("Display", "iShadowMapResolution", "4096");
+        break;
+    case 3:
+        prefs.set("Display", "fShadowDistance", "8000.0000");
+        prefs.set("Display", "iShadowMapResolution", "4096");
+        break;
     }
 
     // Backup + write
     QFile::remove(prefsPath + ".nerevarine.bak");
     QFile::copy(prefsPath, prefsPath + ".nerevarine.bak");
     if (!prefs.save(prefsPath)) {
-        ui::warn(m_shell.dialogParent(), T("skyini_error_title"), T("skyini_write_error").arg(prefsPath));
+        ui::warn(m_shell.dialogParent(), T("skyini_error_title"),
+                 T("skyini_write_error").arg(prefsPath));
         return;
     }
 
@@ -420,7 +456,7 @@ static QStringList bethesdaCompatdataRoots(const QString &dataDir)
 // Candidate Proton-prefix "users/steamuser" dirs for a Bethesda profile, best
 // guess first.  Empty entries are dropped.
 static QStringList bethesdaPrefixUserDirs(const GameAdapter *adapter,
-                                          const QString &dataDir)
+                                          const QString     &dataDir)
 {
     const QString appId = adapter ? adapter->steamAppId() : QString();
     if (appId.isEmpty()) return {};
@@ -465,8 +501,8 @@ static QString resolveUserRegPath(const GameAdapter *adapter, const QString &dat
     // prefix that only has one of the two still resolves.
     const QString heroic = store_scan::heroicPrefixForInstall(dataDir);
     if (!heroic.isEmpty()) {
-        for (const QString &reg : { heroic + QStringLiteral("/pfx/user.reg"),
-                                    heroic + QStringLiteral("/user.reg") })
+        for (const QString &reg : {heroic + QStringLiteral("/pfx/user.reg"),
+                                   heroic + QStringLiteral("/user.reg")})
             if (QFileInfo::exists(reg)) return reg;
     }
     return {};
@@ -479,8 +515,8 @@ static QString resolveUserRegPath(const GameAdapter *adapter, const QString &dat
 //
 // Best-effort throughout: no prefix, an unreadable registry or a failed write
 // leaves the deployment itself intact, just not hooked up.
-static QStringList bethesdaRegisterDllOverrides(const GameAdapter *adapter,
-                                                const QString &dataDir,
+static QStringList bethesdaRegisterDllOverrides(const GameAdapter               *adapter,
+                                                const QString                   &dataDir,
                                                 const bethesda_deploy::Manifest &manifest)
 {
     QStringList rels;
@@ -508,9 +544,9 @@ static QStringList bethesdaRegisterDllOverrides(const GameAdapter *adapter,
     const QString before = QString::fromUtf8(in.readAll());
     in.close();
 
-    QStringList added;
+    QStringList   added;
     const QString after = dll_overrides::addOverrides(before, dlls, &added);
-    if (added.isEmpty()) return {};             // already set - nothing to undo
+    if (added.isEmpty()) return {}; // already set - nothing to undo
 
     // QSaveFile: user.reg holds the whole prefix's configuration, so a partial
     // write would be far worse than not writing at all.
@@ -524,7 +560,7 @@ static QStringList bethesdaRegisterDllOverrides(const GameAdapter *adapter,
 // Take back exactly the overrides a deployment added.  Names the user had set
 // themselves were never recorded, so they survive.
 static QStringList bethesdaUnregisterDllOverrides(const GameAdapter *adapter,
-                                                  const QString &dataDir,
+                                                  const QString     &dataDir,
                                                   const QStringList &dlls)
 {
     if (dlls.isEmpty()) return {};
@@ -536,7 +572,7 @@ static QStringList bethesdaUnregisterDllOverrides(const GameAdapter *adapter,
     const QString before = QString::fromUtf8(in.readAll());
     in.close();
 
-    QStringList removed;
+    QStringList   removed;
     const QString after = dll_overrides::removeOverrides(before, dlls, &removed);
     if (removed.isEmpty()) return {};
 
@@ -603,8 +639,7 @@ static void dropPluginsTxtTwin(const QString &id)
     Settings::setPluginsTxtPath(id, {});
 }
 
-static QString resolveBethesdaPluginsTxt(const QString &id,
-                                         const GameAdapter *adapter,
+static QString resolveBethesdaPluginsTxt(const QString &id, const GameAdapter *adapter,
                                          const QString &dataDir)
 {
     // A remembered path is one a deploy wrote; it stays while the file does
@@ -630,23 +665,22 @@ static QString resolveBethesdaPluginsTxt(const QString &id,
 
     QString firstCandidate;
     for (const QString &pu : bethesdaPrefixUserDirs(adapter, dataDir)) {
-        const QString dir = proton::localAppData(pu, name);
+        const QString dir     = proton::localAppData(pu, name);
         const QString plugins = dir + "/" + kName;
         if (firstCandidate.isEmpty()) firstCandidate = plugins;
         const QString own = bethesda_deploy::existingSpelling(dir, kName);
         if (!own.isEmpty()) return own;
         if (QDir(dir).exists())
-            return plugins;   // prefix exists: the game has run at least once
+            return plugins; // prefix exists: the game has run at least once
     }
-    return firstCandidate;    // best guess; caller mkpaths the parent
+    return firstCandidate; // best guess; caller mkpaths the parent
 }
 
 // Resolve the prefix "Documents/My Games/<myGamesName>" dir, where the engine
 // .ini lives.  Manual override (Settings::iniDir, shared with the Skyrim INI
 // tuner) wins; else the first existing My-Games dir across the layout variants;
 // else the best guess.
-static QString resolveBethesdaIniDir(const QString &id,
-                                     const GameAdapter *adapter,
+static QString resolveBethesdaIniDir(const QString &id, const GameAdapter *adapter,
                                      const QString &dataDir)
 {
     // A native engine with Documents of its own (nv-rs's manager profile): the
@@ -686,8 +720,7 @@ static void restoreNerevarineBak(const QString &path)
     const QString bak = path + QStringLiteral(".nerevarine-bak");
     if (!QFileInfo::exists(bak)) return;
     QFile::remove(path);
-    if (!QFile::rename(bak, path) && QFile::copy(bak, path))
-        QFile::remove(bak);
+    if (!QFile::rename(bak, path) && QFile::copy(bak, path)) QFile::remove(bak);
 }
 
 // Bethesda engines keep their content in Data/ and their active plugins in
@@ -721,7 +754,8 @@ static QString bethesdaResolveDataDir(QWidget *parent, const QString &id,
         if (exe.isEmpty() || !adapter) return {};
         // cleanPath so a "." subdir (Souls games load out of the exe's own
         // folder) resolves to that folder rather than a trailing "/.".
-        return QDir::cleanPath(QFileInfo(exe).absolutePath() + "/" + adapter->dataSubdir());
+        return QDir::cleanPath(QFileInfo(exe).absolutePath() + "/" +
+                               adapter->dataSubdir());
     };
     QString dataDir = Settings::dataDir(id);
     if (!ok(dataDir)) {
@@ -732,7 +766,8 @@ static QString bethesdaResolveDataDir(QWidget *parent, const QString &id,
         // old folder standing. Follow it; the next deploy takes the mods
         // back out of the old one (Settings::movedFromDataDir).
         const QStringList exes = gameExeNames(adapter);
-        if (!bethesda_deploy::missingGameExe(bethesdaGameRoot(adapter, dataDir), exes).isEmpty()) {
+        if (!bethesda_deploy::missingGameExe(bethesdaGameRoot(adapter, dataDir), exes)
+                 .isEmpty()) {
             const auto loc = bethesda_deploy::followMovedGame(
                 dataDir, storeData(), exes, adapter->gameRootFromData());
             if (!loc.movedFrom.isEmpty() && ok(loc.dataDir)) {
@@ -757,12 +792,12 @@ static QString bethesdaResolveDataDir(QWidget *parent, const QString &id,
 
 // Per game+modlist-profile deploy state paths, keyed by the modlist filename so
 // separate profiles don't share a manifest.
-static void bethesdaStatePaths(const QString &modlistFile,
-                               QString &manifestPath, QString &backupDir)
+static void bethesdaStatePaths(const QString &modlistFile, QString &manifestPath,
+                               QString &backupDir)
 {
     const QString key = QFileInfo(modlistFile).completeBaseName();
-    manifestPath = resolveUserStatePath("deploy_manifest_" + key + ".json");
-    backupDir    = resolveUserStatePath("deploy_backup_" + key);
+    manifestPath      = resolveUserStatePath("deploy_manifest_" + key + ".json");
+    backupDir         = resolveUserStatePath("deploy_backup_" + key);
 }
 
 // A SECOND manifest, for the handful of files that belong beside the game .exe
@@ -773,12 +808,12 @@ static void bethesdaStatePaths(const QString &modlistFile,
 // Script-extender loaders have to land one level up, so they get their own
 // root, their own backup store and their own manifest instead of weakening
 // that rule. Undeploy walks both.
-static void bethesdaRootStatePaths(const QString &modlistFile,
-                                   QString &manifestPath, QString &backupDir)
+static void bethesdaRootStatePaths(const QString &modlistFile, QString &manifestPath,
+                                   QString &backupDir)
 {
     const QString key = QFileInfo(modlistFile).completeBaseName();
-    manifestPath = resolveUserStatePath("deploy_manifest_" + key + ".root.json");
-    backupDir    = resolveUserStatePath("deploy_backup_" + key + "__root");
+    manifestPath      = resolveUserStatePath("deploy_manifest_" + key + ".root.json");
+    backupDir         = resolveUserStatePath("deploy_backup_" + key + "__root");
 }
 
 // Where the files a deploy makes up itself are written before being deployed
@@ -823,16 +858,17 @@ static void writeSmallFile(const QString &path, const QString &text)
 // Only root-level .exe and .dll are taken. The readme and the src/ tree that
 // SKSE also ships are not the game's business, and a recursive sweep here
 // would additionally re-deploy the mod's own Data/ into the game root.
-static QList<bethesda_deploy::DeploySource> gatherScriptExtenderSources(
-    const ModlistModel &model, const QList<int> &order, const GameAdapter *adapter,
-    const QString &modsDir)
+static QList<bethesda_deploy::DeploySource>
+gatherScriptExtenderSources(const ModlistModel &model, const QList<int> &order,
+                            const GameAdapter *adapter, const QString &modsDir)
 {
     QList<bethesda_deploy::DeploySource> out;
     if (!adapter) return out;
-    const QStringList loaders = adapter->scriptExtenderLoaders();
-    const root_routes::Routes routes = bethesdaRoutes(adapter);
-    if (loaders.isEmpty() && routes.pakModsSubdir.isEmpty()
-        && routes.extenderPluginsSubdir.isEmpty()) return out;
+    const QStringList         loaders = adapter->scriptExtenderLoaders();
+    const root_routes::Routes routes  = bethesdaRoutes(adapter);
+    if (loaders.isEmpty() && routes.pakModsSubdir.isEmpty() &&
+        routes.extenderPluginsSubdir.isEmpty())
+        return out;
 
     for (int i : order) {
         const ModEntry &item = model.at(i);
@@ -853,14 +889,14 @@ static QList<bethesda_deploy::DeploySource> gatherScriptExtenderSources(
         if (!adapter->overlayDeploy())
             out += root_routes::sourcesFor(label, modPath, routes);
 
-        const QDir dir(modPath);
+        const QDir        dir(modPath);
         const QStringList rootFiles =
             dir.entryList(QDir::Files | QDir::NoDotAndDotDot, QDir::Name);
         // Matched by file name: a loader's own path is where it GOES
         // (Oblivion Remastered's sits in Binaries/Win64), while mods ship it
         // at their top level.
         QString loaderDir;
-        bool hasLoader = false;
+        bool    hasLoader = false;
         for (const QString &l : loaders)
             if (rootFiles.contains(QFileInfo(l).fileName(), Qt::CaseInsensitive)) {
                 hasLoader = true;
@@ -871,12 +907,15 @@ static QList<bethesda_deploy::DeploySource> gatherScriptExtenderSources(
 
         QStringList payload;
         for (const QString &f : rootFiles)
-            if (f.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive)
-             || f.endsWith(QLatin1String(".dll"), Qt::CaseInsensitive))
+            if (f.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive) ||
+                f.endsWith(QLatin1String(".dll"), Qt::CaseInsensitive))
                 payload << f;
         if (payload.isEmpty()) continue;
 
-        out.append({label, modPath, payload, {},
+        out.append({label,
+                    modPath,
+                    payload,
+                    {},
                     loaderDir == QLatin1String(".") ? QString() : loaderDir});
     }
     return out;
@@ -893,8 +932,8 @@ static QList<bethesda_deploy::DeploySource> gatherScriptExtenderSources(
 // share a folder (Skywind/Skyblivion on Skyrim SE) are not deploy-classified.
 // Skyrim SE and Skyrim AE are the first two that are AND auto-detect to the
 // identical install, since AE is literally SE plus Creation Club content.
-static QStringList gamesSharingDataDir(const QList<GameProfile> &games,
-                                       const QString &id, const QString &dataDir)
+static QStringList gamesSharingDataDir(const QList<GameProfile> &games, const QString &id,
+                                       const QString &dataDir)
 {
     QStringList out;
     if (dataDir.isEmpty()) return out;
@@ -918,8 +957,7 @@ static QString bethesdaApplyUndeploy(const QString &id, const GameAdapter *adapt
     QString manifestPath, backupDir;
     bethesdaStatePaths(modlistFile, manifestPath, backupDir);
     QFile mf(manifestPath);
-    if (!mf.open(QIODevice::ReadOnly | QIODevice::Text))
-        return T("undeploy_none");
+    if (!mf.open(QIODevice::ReadOnly | QIODevice::Text)) return T("undeploy_none");
     const auto man = bethesda_deploy::manifestFromJson(QString::fromUtf8(mf.readAll()));
     mf.close();
 
@@ -939,9 +977,9 @@ static QString bethesdaApplyUndeploy(const QString &id, const GameAdapter *adapt
             rf.close();
             const auto ru = bethesda_deploy::undeploy(bethesdaGameRoot(adapter, dataDir),
                                                       rootBackupDir, rootMan);
-            u.removed  += ru.removed;
+            u.removed += ru.removed;
             u.restored += ru.restored;
-            u.errors   += ru.errors;
+            u.errors += ru.errors;
             QFile::remove(rootManifestPath);
         }
     }
@@ -953,8 +991,8 @@ static QString bethesdaApplyUndeploy(const QString &id, const GameAdapter *adapt
     // deployed it), so it has to be taken back out by name. Leaving it would
     // point the engine at a VDF list of archives that are no longer there.
     if (adapter && adapter->isOpenGothic())
-        QFile::remove(QDir(dataDir).filePath(QStringLiteral("system/")
-                                             + opengothic::generatedIniName()));
+        QFile::remove(QDir(dataDir).filePath(QStringLiteral("system/") +
+                                             opengothic::generatedIniName()));
 
     dropPluginsTxtTwin(id);
     const QString pluginsTxt = resolveBethesdaPluginsTxt(id, adapter, dataDir);
@@ -968,10 +1006,11 @@ static QString bethesdaApplyUndeploy(const QString &id, const GameAdapter *adapt
     QFile::remove(bethesdaFingerprintPath(modlistFile));
     QDir(bethesdaGeneratedDir(modlistFile)).removeRecursively();
     if (removedOut) *removedOut = u.removed;
-    QString summary = T("undeploy_done").arg(u.removed).arg(u.restored).arg(u.errors.size());
+    QString summary =
+        T("undeploy_done").arg(u.removed).arg(u.restored).arg(u.errors.size());
     if (!unset.isEmpty())
-        summary += QStringLiteral("\n\n")
-                 + T("undeploy_dll_overrides").arg(unset.join(QStringLiteral(", ")));
+        summary += QStringLiteral("\n\n") +
+                   T("undeploy_dll_overrides").arg(unset.join(QStringLiteral(", ")));
     return summary;
 }
 
@@ -996,8 +1035,8 @@ static int bethesdaLeaveOldFolder(const QString &id, const GameAdapter *adapter,
         QFile::remove(rootManifestPath);
         QFile::remove(bethesdaFingerprintPath(modlistFile));
     }
-    qCInfo(logging::lcLaunch).noquote() << "deploy: took" << removed
-                                        << "file(s) out of the old folder" << oldDataDir;
+    qCInfo(logging::lcLaunch).noquote()
+        << "deploy: took" << removed << "file(s) out of the old folder" << oldDataDir;
     return removed;
 }
 
@@ -1017,13 +1056,12 @@ static int bethesdaLeaveOldFolder(const QString &id, const GameAdapter *adapter,
 // `order` is the persisted row order (DeployFlow::rowOrderForPersist): a
 // temporary Size/Date view sort reorders the rows on screen, and deploying in
 // that order would hand every conflict to whichever mod happens to sort last.
-static QList<bethesda_deploy::DeploySource> gatherBethesdaSources(const ModlistModel &model,
-                                                                  const QList<int> &order,
-                                                                  const GameAdapter *adapter,
-                                                                  const QString &modsDir)
+static QList<bethesda_deploy::DeploySource>
+gatherBethesdaSources(const ModlistModel &model, const QList<int> &order,
+                      const GameAdapter *adapter, const QString &modsDir)
 {
-    static const QStringList kExts{".esp", ".esm", ".esl"};
-    const bool overlay = adapter && adapter->overlayDeploy();
+    static const QStringList             kExts{".esp", ".esm", ".esl"};
+    const bool                           overlay = adapter && adapter->overlayDeploy();
     QList<bethesda_deploy::DeploySource> sources;
     for (int i : order) {
         const ModEntry &item = model.at(i);
@@ -1041,9 +1079,11 @@ static QList<bethesda_deploy::DeploySource> gatherBethesdaSources(const ModlistM
                 const auto m = opengothic::mapModFolder(modPath);
                 if (!m.overlay) {
                     if (!m.archives.isEmpty())
-                        sources.append({label, modPath, m.archives, {}, QStringLiteral("Data")});
+                        sources.append(
+                            {label, modPath, m.archives, {}, QStringLiteral("Data")});
                     if (!m.inis.isEmpty())
-                        sources.append({label, modPath, m.inis, {}, QStringLiteral("system")});
+                        sources.append(
+                            {label, modPath, m.inis, {}, QStringLiteral("system")});
                     continue;
                 }
             }
@@ -1074,8 +1114,8 @@ static QList<bethesda_deploy::DeploySource> gatherBethesdaSources(const ModlistM
             // otherwise be placed at the install root, which is not a load
             // path, and the deploy would report success.
             QStringList claimed;
-            const auto routed =
-                root_routes::sourcesFor(label, modPath, bethesdaRoutes(adapter), &claimed);
+            const auto  routed = root_routes::sourcesFor(
+                label, modPath, bethesdaRoutes(adapter), &claimed);
             sources += routed;
             sources.append({label, modPath, {}, claimed});
             continue;
@@ -1107,7 +1147,7 @@ static QList<bethesda_deploy::DeploySource> gatherBethesdaSources(const ModlistM
             // litter the game's data with files nothing reads there.
             if (root_routes::onlyRoutedContent(effectiveRoot, bethesdaRoutes(adapter)))
                 continue;
-            roots << effectiveRoot;  // fallback: the folder itself
+            roots << effectiveRoot; // fallback: the folder itself
         }
         roots.removeDuplicates();
 
@@ -1117,7 +1157,10 @@ static QList<bethesda_deploy::DeploySource> gatherBethesdaSources(const ModlistM
         for (const QString &r : roots) {
             bool nested = false;
             for (const QString &k : topMost)
-                if (r == k || r.startsWith(k + "/")) { nested = true; break; }
+                if (r == k || r.startsWith(k + "/")) {
+                    nested = true;
+                    break;
+                }
             if (!nested) topMost << r;
         }
         QString label = item->data(ModRole::CustomName).toString();
@@ -1134,7 +1177,8 @@ static QStringList gameExeNames(const GameAdapter *adapter)
     QStringList names;
     if (const QString exe = adapter->steamLayout().exe; !exe.isEmpty()) names << exe;
     for (const auto &g : adapter->gogLayouts())
-        if (!g.exe.isEmpty() && !names.contains(g.exe, Qt::CaseInsensitive)) names << g.exe;
+        if (!g.exe.isEmpty() && !names.contains(g.exe, Qt::CaseInsensitive))
+            names << g.exe;
     return names;
 }
 
@@ -1153,28 +1197,28 @@ static QString namesAndMore(const QStringList &names, int shown)
 // (bethesda_loadorder::settle). Returns what it activated and what it left out;
 // a no-op for games without a plugin list.
 static ActivateResult bethesdaActivate(const QString &id, const GameAdapter *adapter,
-                                       const QString &dataDir,
+                                       const QString                   &dataDir,
                                        const bethesda_deploy::Manifest &manifest,
-                                       const QStringList &loadOrder)
+                                       const QStringList               &loadOrder)
 {
     ActivateResult result;
+    if (!adapter || !writesPluginList(adapter)) return result;
     const LoadOrderStyle style = adapter->loadOrderStyle();
-    if (!writesPluginList(adapter)) return result;
     // By name in any case, as the game matches them: the list spells a
     // plugin as its mod does, Data/ as the deploy settled on (one spelling
     // per name), and a translation's respelt plugin is the same plugin.
-    QHash<QString, QString> active;   // lower-cased -> as placed in Data/
+    QHash<QString, QString> active; // lower-cased -> as placed in Data/
     for (const auto &f : manifest.files) {
-        if (f.rel.contains('/')) continue;        // plugins load from Data/ root only
+        if (f.rel.contains('/')) continue; // plugins load from Data/ root only
         const QString low = f.rel.toLower();
         if (low.endsWith(".esp") || low.endsWith(".esm") || low.endsWith(".esl"))
             active.insert(low, f.rel);
     }
-    QStringList ordered;
-    QSet<QString> placed;   // lower-cased
+    QStringList   ordered;
+    QSet<QString> placed; // lower-cased
     for (const QString &p : loadOrder) {
         const QString low = p.toLower();
-        const auto it = active.constFind(low);
+        const auto    it  = active.constFind(low);
         if (it == active.cend() || placed.contains(low)) continue;
         ordered << it.value();
         placed.insert(low);
@@ -1193,10 +1237,9 @@ static ActivateResult bethesdaActivate(const QString &id, const GameAdapter *ada
     // Club, files put there by hand) counts as present, and nothing else is
     // assumed about it.
     {
-        static const QStringList kPlugins = {QStringLiteral("*.esp"),
-                                             QStringLiteral("*.esm"),
-                                             QStringLiteral("*.esl")};
-        const QDir data(dataDir);
+        static const QStringList kPlugins = {
+            QStringLiteral("*.esp"), QStringLiteral("*.esm"), QStringLiteral("*.esl")};
+        const QDir    data(dataDir);
         QSet<QString> present;
         for (const QString &f : data.entryList(kPlugins, QDir::Files))
             present.insert(f.toLower());
@@ -1212,13 +1255,15 @@ static ActivateResult bethesdaActivate(const QString &id, const GameAdapter *ada
         QHash<QString, QString> modOf;
         for (const auto &f : manifest.files) modOf.insert(f.rel.toLower(), f.sourceMod);
         for (const auto &h : settled.held) {
-            result.held.append({h.plugin, h.missing, h.heldMasters,
-                                modOf.value(h.plugin.toLower())});
+            result.held.append(
+                {h.plugin, h.missing, h.heldMasters, modOf.value(h.plugin.toLower())});
             QStringList why;
             if (!h.missing.isEmpty())
-                why << h.missing.join(QStringLiteral(", ")) + QStringLiteral(" (not installed)");
+                why << h.missing.join(QStringLiteral(", ")) +
+                           QStringLiteral(" (not installed)");
             if (!h.heldMasters.isEmpty())
-                why << h.heldMasters.join(QStringLiteral(", ")) + QStringLiteral(" (left out too)");
+                why << h.heldMasters.join(QStringLiteral(", ")) +
+                           QStringLiteral(" (left out too)");
             qCWarning(logging::lcLaunch).noquote()
                 << "deploy: left" << h.plugin << "out of the load order - it needs"
                 << why.join(QStringLiteral("; "));
@@ -1229,15 +1274,15 @@ static ActivateResult bethesdaActivate(const QString &id, const GameAdapter *ada
 
     dropPluginsTxtTwin(id);
     const QString pluginsTxt = resolveBethesdaPluginsTxt(id, adapter, dataDir);
-    int activated = 0;
-    QString body;
+    int           activated  = 0;
+    QString       body;
     if (style == LoadOrderStyle::PlainListPluginsTxt) {
         // Added to the game's own list, never written over it. The base is
         // the file as it was before our first deploy, so a mod removed since
         // drops out; with no backup yet, the file on disk is that original.
-        QString original;
+        QString       original;
         const QString pBak = pluginsTxt + QStringLiteral(".nerevarine-bak");
-        QFile of(QFileInfo::exists(pBak) ? pBak : pluginsTxt);
+        QFile         of(QFileInfo::exists(pBak) ? pBak : pluginsTxt);
         if (!pluginsTxt.isEmpty() && of.open(QIODevice::ReadOnly)) {
             original = QString::fromUtf8(of.readAll());
             of.close();
@@ -1246,19 +1291,21 @@ static ActivateResult bethesdaActivate(const QString &id, const GameAdapter *ada
         // writing a fresh one would load the mods and none of the game.
         if (original.trimmed().isEmpty()) return result;
         activated = int(ordered.size());
-        body = bethesda_loadorder::mergedPluginsTxtContent(original, ordered);
+        body      = bethesda_loadorder::mergedPluginsTxtContent(original, ordered);
     } else if (style == LoadOrderStyle::TimestampPluginsTxt) {
         // Oblivion/FO3/FNV: load order is file mtime in Data/; Plugins.txt is the
         // plain active list.
         const qint64 step = 2000;
-        const qint64 base = QDateTime::currentMSecsSinceEpoch() - qint64(ordered.size()) * step;
-        activated = bethesda_loadorder::applyTimestampOrder(dataDir, ordered, base, step).stamped;
+        const qint64 base =
+            QDateTime::currentMSecsSinceEpoch() - qint64(ordered.size()) * step;
+        activated =
+            bethesda_loadorder::applyTimestampOrder(dataDir, ordered, base, step).stamped;
         body = bethesda_loadorder::pluginsTxtContent(ordered);
     } else {
         // Skyrim SE/FO4: the Plugins.txt order *is* the load order; active
         // plugins are '*'-prefixed.  No mtime stamping needed.
         activated = int(ordered.size());
-        body = bethesda_loadorder::asteriskPluginsTxtContent(ordered);
+        body      = bethesda_loadorder::asteriskPluginsTxtContent(ordered);
     }
 
     if (!pluginsTxt.isEmpty()) {
@@ -1267,7 +1314,7 @@ static ActivateResult bethesdaActivate(const QString &id, const GameAdapter *ada
         if (QFileInfo::exists(pluginsTxt) && !QFileInfo::exists(pBak))
             QFile::copy(pluginsTxt, pBak);
         QFile pf(pluginsTxt);
-        if (pf.open(QIODevice::WriteOnly)) {   // binary: keep CRLFs verbatim
+        if (pf.open(QIODevice::WriteOnly)) { // binary: keep CRLFs verbatim
             pf.write(body.toUtf8());
             pf.close();
             Settings::setPluginsTxtPath(id, pluginsTxt);
@@ -1304,7 +1351,7 @@ static bool rewriteGameIni(const QString &iniPath, bool createIfMissing,
     }
 
     QFile outf(iniPath);
-    if (!outf.open(QIODevice::WriteOnly)) return false;   // binary: keep CRLFs verbatim
+    if (!outf.open(QIODevice::WriteOnly)) return false; // binary: keep CRLFs verbatim
     outf.write(transform(iniText).toUtf8());
     outf.close();
     return true;
@@ -1318,8 +1365,9 @@ static bool rewriteGameIni(const QString &iniPath, bool createIfMissing,
 //               invalidation is on; .ba2 matching a plugin name auto-loads.
 // Returns the deployed archives the engine will NOT load by itself, for the
 // caller to surface. Empty for engines with no archive config.
-static QStringList bethesdaConfigureArchives(const QString &id, const GameAdapter *adapter,
-                                             const QString &dataDir,
+static QStringList bethesdaConfigureArchives(const QString                   &id,
+                                             const GameAdapter               *adapter,
+                                             const QString                   &dataDir,
                                              const bethesda_deploy::Manifest &manifest)
 {
     if (!adapter) return {};
@@ -1327,7 +1375,7 @@ static QStringList bethesdaConfigureArchives(const QString &id, const GameAdapte
     // return;`, which silently skipped every other engine: Fallout 4 deployed
     // its mods and then loaded none of the loose ones because nothing ever
     // wrote Fallout4Custom.ini.
-    using Style = GameAdapter::ArchiveConfig::Style;
+    using Style                          = GameAdapter::ArchiveConfig::Style;
     const GameAdapter::ArchiveConfig cfg = adapter->archiveConfig();
     if (cfg.style == Style::None || cfg.iniName.isEmpty()) return {};
 
@@ -1338,22 +1386,22 @@ static QStringList bethesdaConfigureArchives(const QString &id, const GameAdapte
     QStringList archives, plugins;
     for (const auto &f : manifest.files) {
         if (f.rel.contains('/')) continue;
-        if (!cfg.archiveSuffix.isEmpty()
-            && f.rel.endsWith(cfg.archiveSuffix, Qt::CaseInsensitive)) {
+        if (!cfg.archiveSuffix.isEmpty() &&
+            f.rel.endsWith(cfg.archiveSuffix, Qt::CaseInsensitive)) {
             archives << f.rel;
-        } else if (f.rel.endsWith(QLatin1String(".esp"), Qt::CaseInsensitive)
-                || f.rel.endsWith(QLatin1String(".esm"), Qt::CaseInsensitive)
-                || f.rel.endsWith(QLatin1String(".esl"), Qt::CaseInsensitive)) {
+        } else if (f.rel.endsWith(QLatin1String(".esp"), Qt::CaseInsensitive) ||
+                   f.rel.endsWith(QLatin1String(".esm"), Qt::CaseInsensitive) ||
+                   f.rel.endsWith(QLatin1String(".esl"), Qt::CaseInsensitive)) {
             plugins << f.rel;
         }
     }
 
     const QString iniPath = QDir(iniDir).filePath(cfg.iniName);
-    bool wrote = false;
-    QStringList stray;
+    bool          wrote   = false;
+    QStringList   stray;
     if (cfg.style == Style::GamebryoArchiveList) {
-        wrote = rewriteGameIni(iniPath, cfg.createIfMissing,
-            [&archives, &cfg](const QString &t) {
+        wrote = rewriteGameIni(
+            iniPath, cfg.createIfMissing, [&archives, &cfg](const QString &t) {
                 return bethesda_archives::configureArchives(t, archives, cfg.vanillaSeed);
             });
     } else {
@@ -1362,7 +1410,7 @@ static QStringList bethesdaConfigureArchives(const QString &id, const GameAdapte
         // would unload every vanilla archive we failed to re-list.
         stray = bethesda_custom_ini::strayArchives(archives, plugins);
         wrote = rewriteGameIni(iniPath, cfg.createIfMissing,
-            &bethesda_custom_ini::configureCustomIni);
+                               &bethesda_custom_ini::configureCustomIni);
     }
     if (wrote) Settings::setIniDir(id, iniDir);
     return stray;
@@ -1398,25 +1446,25 @@ static QString opengothicActivate(const GameAdapter *adapter, const QString &gam
 
     const opengothic::ModIni merged =
         opengothic::mergeModInis(plan.modInis, plan.archiveNames);
-    const QString iniPath = QDir(gameRoot).filePath(QStringLiteral("system/")
-                                                    + opengothic::generatedIniName());
+    const QString iniPath = QDir(gameRoot).filePath(QStringLiteral("system/") +
+                                                    opengothic::generatedIniName());
     QDir().mkpath(QFileInfo(iniPath).absolutePath());
-    bool wrote = false;
+    bool  wrote = false;
     QFile out(iniPath);
-    if (out.open(QIODevice::WriteOnly)) {      // binary: the file is CRLF
+    if (out.open(QIODevice::WriteOnly)) { // binary: the file is CRLF
         out.write(opengothic::buildModIni(merged).toUtf8());
         out.close();
         wrote = true;
     }
 
-    QString note = T("deploy_gothic_ini")
-                       .arg(QString::number(merged.vdf.size()),
-                            opengothic::generatedIniName(),
-                            QString::number(stamps.stamped));
+    QString note =
+        T("deploy_gothic_ini")
+            .arg(QString::number(merged.vdf.size()), opengothic::generatedIniName(),
+                 QString::number(stamps.stamped));
     if (!wrote) note = T("deploy_gothic_ini_failed").arg(iniPath);
     if (!plan.unusable.isEmpty())
         note += QStringLiteral("\n") + T("deploy_gothic_space_in_name")
-                                            .arg(plan.unusable.join(QStringLiteral(", ")));
+                                           .arg(plan.unusable.join(QStringLiteral(", ")));
     if (!stamps.errors.isEmpty())
         note += QStringLiteral("\n") + stamps.errors.join(QStringLiteral("\n"));
     return note;
@@ -1426,14 +1474,13 @@ static QString opengothicActivate(const GameAdapter *adapter, const QString &gam
 // then activate (load order + Plugins.txt) and configure archives.  Returns the
 // human summary and what was left out.  Shared by the Deploy action and
 // deploy-on-launch.
-static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *adapter,
-                                   const QString &dataDir,
-                                   const QList<bethesda_deploy::DeploySource> &sources,
-                                   const QList<bethesda_deploy::DeploySource> &rootSources,
-                                   const QString &modlistFile, const QStringList &loadOrder,
-                                   const QString &fingerprint,
-                                   const bethesda_deploy::ProgressFn &progress,
-                                   const QString &movedFrom)
+static DeployOutcome
+bethesdaApplyDeploy(const QString &id, const GameAdapter *adapter, const QString &dataDir,
+                    const QList<bethesda_deploy::DeploySource> &sources,
+                    const QList<bethesda_deploy::DeploySource> &rootSources,
+                    const QString &modlistFile, const QStringList &loadOrder,
+                    const QString                     &fingerprint,
+                    const bethesda_deploy::ProgressFn &progress, const QString &movedFrom)
 {
     QString manifestPath, backupDir;
     bethesdaStatePaths(modlistFile, manifestPath, backupDir);
@@ -1442,10 +1489,10 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
     QString movedNote;
     if (!movedFrom.isEmpty()) {
         const int out = bethesdaLeaveOldFolder(id, adapter, movedFrom, modlistFile);
-        movedNote = T("deploy_moved_from").arg(adapter->displayName(),
-                                               QDir::toNativeSeparators(dataDir),
-                                               QDir::toNativeSeparators(movedFrom))
-                                          .arg(out);
+        movedNote     = T("deploy_moved_from")
+                        .arg(adapter->displayName(), QDir::toNativeSeparators(dataDir),
+                             QDir::toNativeSeparators(movedFrom))
+                        .arg(out);
     }
 
     // Game-root pass (script-extender loaders). Its own root, backup store and
@@ -1453,13 +1500,13 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
     // reason as the Data/ one: take the old set out before placing the new.
     QString rootManifestPath, rootBackupDir;
     bethesdaRootStatePaths(modlistFile, rootManifestPath, rootBackupDir);
-    const QString gameRoot = bethesdaGameRoot(adapter, dataDir);
-    int rootPlaced = 0;
+    const QString gameRoot   = bethesdaGameRoot(adapter, dataDir);
+    int           rootPlaced = 0;
     {
         QFile prevRoot(rootManifestPath);
         if (prevRoot.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            const auto prev = bethesda_deploy::manifestFromJson(
-                QString::fromUtf8(prevRoot.readAll()));
+            const auto prev =
+                bethesda_deploy::manifestFromJson(QString::fromUtf8(prevRoot.readAll()));
             prevRoot.close();
             bethesda_deploy::undeploy(gameRoot, rootBackupDir, prev);
         }
@@ -1480,10 +1527,9 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
     // What the last deploy left in Data/. The new one is a diff against it, so
     // a list that barely changed barely moves any files.
     bethesda_deploy::Manifest prev;
-    QFile prevFile(manifestPath);
+    QFile                     prevFile(manifestPath);
     if (prevFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        prev = bethesda_deploy::manifestFromJson(
-            QString::fromUtf8(prevFile.readAll()));
+        prev = bethesda_deploy::manifestFromJson(QString::fromUtf8(prevFile.readAll()));
         prevFile.close();
     }
     // Three of the generators below decide where files go by reading the
@@ -1493,8 +1539,8 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
     // fresh, as they always did. Every Bethesda profile takes the other path,
     // where only the difference moves.
     const bool cleanVanillaRead =
-        adapter && (!adapter->vanillaNameRoute().suffix.isEmpty()
-                    || adapter->isKingdomCome() || adapter->isGtaV());
+        adapter && (!adapter->vanillaNameRoute().suffix.isEmpty() ||
+                    adapter->isKingdomCome() || adapter->isGtaV());
     // Clear the previous run's overrides whichever path this is, so this one
     // re-adds them and records them afresh. Skipping it would leak:
     // addOverrides leaves an existing entry alone, so the new manifest would
@@ -1505,7 +1551,7 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
         // Taking the old deployment back out is half the work on a re-deploy,
         // so it reports too - otherwise the bar sits at zero through it.
         bethesda_deploy::undeploy(dataDir, backupDir, prev, progress);
-        prev = {};   // nothing of ours is left in Data/ to diff against
+        prev = {}; // nothing of ours is left in Data/ to diff against
     }
     if (!prevOverrides.isEmpty())
         bethesdaUnregisterDllOverrides(adapter, dataDir, prevOverrides);
@@ -1547,43 +1593,48 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
     // without the game's own 92 packs would leave them unloaded.
     gtav::Generated gtavMade;
     if (adapter && adapter->isGtaV()) {
-        gtavMade = gtav::withGenerated(toDeploy, dataDir, bethesdaGeneratedDir(modlistFile));
+        gtavMade =
+            gtav::withGenerated(toDeploy, dataDir, bethesdaGeneratedDir(modlistFile));
         toDeploy = gtavMade.sources;
     }
     const auto planned = bethesda_deploy::plan(dataDir, toDeploy);
-    auto res = bethesda_deploy::apply(dataDir, backupDir, planned, prev,
-                                      bethesda_deploy::LinkMethod::Hardlink,
-                                      progress);
+    auto       res     = bethesda_deploy::apply(dataDir, backupDir, planned, prev,
+                                                bethesda_deploy::LinkMethod::Hardlink, progress);
     // Logged because "the deploy took ten minutes" needs an answer, and the
     // answer is how much of it was work that had to happen: a list that only
     // gained one mod should be almost all kept.
     qCInfo(logging::lcLaunch).nospace()
-        << "deploy: planned=" << planned.size()
-        << " kept=" << res.kept << " added=" << res.added
-        << " relinked=" << res.relinked << " removed=" << res.removed
-        << " backedUp=" << res.vanillaBackedUp
+        << "deploy: planned=" << planned.size() << " kept=" << res.kept
+        << " added=" << res.added << " relinked=" << res.relinked
+        << " removed=" << res.removed << " backedUp=" << res.vanillaBackedUp
         << " errors=" << res.errors.size();
     // Before the manifest is written: a wrapper DLL we placed is inert under
     // Proton until the prefix is told to prefer it, and the manifest is what
     // undeploy reads to take the override back out again.
-    res.manifest.dllOverrides = bethesdaRegisterDllOverrides(adapter, dataDir, res.manifest);
+    res.manifest.dllOverrides =
+        bethesdaRegisterDllOverrides(adapter, dataDir, res.manifest);
     QFile outFile(manifestPath);
     if (outFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
         outFile.write(bethesda_deploy::manifestToJson(res.manifest).toUtf8());
         outFile.close();
     }
     writeSmallFile(bethesdaFingerprintPath(modlistFile), fingerprint);
-    const ActivateResult act = bethesdaActivate(id, adapter, dataDir, res.manifest, loadOrder);
+    const ActivateResult act =
+        bethesdaActivate(id, adapter, dataDir, res.manifest, loadOrder);
     const QStringList stray =
         bethesdaConfigureArchives(id, adapter, dataDir, res.manifest);
     const QString gothicNote = opengothicActivate(adapter, dataDir, res.manifest);
 
-    QString summary = writesPluginList(adapter)
-        ? T("deploy_done").arg(res.filesDeployed).arg(res.vanillaBackedUp)
-                          .arg(act.activated).arg(res.errors.size())
-        : T("deploy_done_overlay").arg(res.filesDeployed).arg(res.vanillaBackedUp)
-                                 .arg(res.errors.size());
-    QStringList details;   // the long lists, behind Show Details
+    QString     summary = writesPluginList(adapter) ? T("deploy_done")
+                                                      .arg(res.filesDeployed)
+                                                      .arg(res.vanillaBackedUp)
+                                                      .arg(act.activated)
+                                                      .arg(res.errors.size())
+                                                    : T("deploy_done_overlay")
+                                                      .arg(res.filesDeployed)
+                                                      .arg(res.vanillaBackedUp)
+                                                      .arg(res.errors.size());
+    QStringList details; // the long lists, behind Show Details
     if (!movedNote.isEmpty()) summary += QStringLiteral("\n\n") + movedNote;
 
     // Right after the counts: these are plugins the user enabled that the
@@ -1591,25 +1642,28 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
     // Said once per missing file rather than once per plugin - 22 plugins
     // that all need Skyrim.esm are one fact - and first of all, whether the
     // game is there at all: an uninstall leaves the Data folder standing.
-    const QString missingExe = writesPluginList(adapter)
-        ? bethesda_deploy::missingGameExe(gameRoot, gameExeNames(adapter)) : QString();
+    const QString missingExe =
+        writesPluginList(adapter)
+            ? bethesda_deploy::missingGameExe(gameRoot, gameExeNames(adapter))
+            : QString();
     if (!missingExe.isEmpty()) {
-        summary += QStringLiteral("\n\n")
-                 + T("deploy_game_missing").arg(adapter->displayName(), missingExe,
-                                                QDir::toNativeSeparators(gameRoot));
+        summary += QStringLiteral("\n\n") + T("deploy_game_missing")
+                                                .arg(adapter->displayName(), missingExe,
+                                                     QDir::toNativeSeparators(gameRoot));
         if (!act.held.isEmpty())
-            summary += QLatin1Char(' ') + T("deploy_game_missing_held").arg(act.held.size());
+            summary +=
+                QLatin1Char(' ') + T("deploy_game_missing_held").arg(act.held.size());
     } else if (!act.held.isEmpty()) {
         summary += QStringLiteral("\n\n") + T("deploy_held_summary").arg(act.held.size());
         constexpr int kFilesShown = 5;
-        const auto &files = act.missingFiles;
+        const auto   &files       = act.missingFiles;
         for (int i = 0; i < std::min(int(files.size()), kFilesShown); ++i)
-            summary += QLatin1Char('\n')
-                     + T("deploy_held_group").arg(files[i].master,
-                                                  namesAndMore(files[i].neededBy, 3));
+            summary += QLatin1Char('\n') +
+                       T("deploy_held_group")
+                           .arg(files[i].master, namesAndMore(files[i].neededBy, 3));
         if (files.size() > kFilesShown)
-            summary += QLatin1Char('\n')
-                     + T("deploy_held_more_groups").arg(int(files.size()) - kFilesShown);
+            summary += QLatin1Char('\n') +
+                       T("deploy_held_more_groups").arg(int(files.size()) - kFilesShown);
     }
     if (!act.held.isEmpty()) {
         QStringList lines;
@@ -1632,16 +1686,16 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
     // so: registering it would mean rewriting the engine's whole archive list.
     if (!stray.isEmpty()) {
         constexpr int kStrayShown = 5;
-        summary += QStringLiteral("\n\n")
-                 + T("deploy_stray_archives").arg(namesAndMore(stray, kStrayShown));
+        summary += QStringLiteral("\n\n") +
+                   T("deploy_stray_archives").arg(namesAndMore(stray, kStrayShown));
         if (stray.size() > kStrayShown)
             details << T("deploy_stray_archives").arg(stray.join(QStringLiteral(", ")));
     }
     // Say so plainly: this is a change to the game's Proton prefix, not just to
     // its folder, and it is the step that makes a wrapper mod do anything.
     if (!res.manifest.dllOverrides.isEmpty())
-        summary += QStringLiteral("\n\n")
-                 + T("deploy_dll_overrides")
+        summary += QStringLiteral("\n\n") +
+                   T("deploy_dll_overrides")
                        .arg(res.manifest.dllOverrides.join(QStringLiteral(", ")));
     // The Gothic line goes last because it is the one that decides what the
     // engine will actually load.
@@ -1662,11 +1716,12 @@ static DeployOutcome bethesdaApplyDeploy(const QString &id, const GameAdapter *a
     if (adapter && adapter->isGtaV()) {
         const QStringList missing = gtav::missingStack(dataDir);
         if (!missing.isEmpty())
-            summary += QStringLiteral("\n\n") +
-                       T("deploy_gtav_stack_missing").arg(missing.join(QStringLiteral(", ")));
+            summary +=
+                QStringLiteral("\n\n") +
+                T("deploy_gtav_stack_missing").arg(missing.join(QStringLiteral(", ")));
         if (gtavMade.added > 0)
-            summary += QStringLiteral("\n\n") +
-                       T("deploy_gtav_dlclist").arg(gtavMade.added);
+            summary +=
+                QStringLiteral("\n\n") + T("deploy_gtav_dlclist").arg(gtavMade.added);
         else if (!gtavMade.blocked.isEmpty())
             summary += QStringLiteral("\n\n") +
                        T("deploy_gtav_dlclist_blocked").arg(gtavMade.blocked);
@@ -1683,7 +1738,7 @@ static QString resolveContentCatalog(const QString &id, const GameAdapter *adapt
                                      const QString &dataDir)
 {
     if (!adapter || !writesPluginList(adapter) || dataDir.isEmpty()) return {};
-    QStringList localDirs, myGames;
+    QStringList   localDirs, myGames;
     const QString override = Settings::pluginsTxtPath(id);
     if (!override.isEmpty()) localDirs << QFileInfo(override).absolutePath();
     const QString local = adapter->localAppDataName();
@@ -1698,7 +1753,8 @@ static QString resolveContentCatalog(const QString &id, const GameAdapter *adapt
 }
 
 static creations::Paths creationsPathsFor(const QString &id, const GameAdapter *adapter,
-                                          const QString &dataDir, const QString &modlistFile)
+                                          const QString &dataDir,
+                                          const QString &modlistFile)
 {
     creations::Paths p;
     p.dataDir     = dataDir;
@@ -1717,7 +1773,8 @@ static creations::Plan planCreations(const ModlistModel &model, const QString &i
     if (paths.catalogPath.isEmpty() || paths.dataDir.isEmpty()) return {};
     QFile cf(paths.catalogPath);
     if (!cf.open(QIODevice::ReadOnly)) return {};
-    const QList<creations::CatalogEntry> catalog = creations::parseContentCatalog(cf.readAll());
+    const QList<creations::CatalogEntry> catalog =
+        creations::parseContentCatalog(cf.readAll());
     if (catalog.isEmpty()) return {};
 
     QHash<QString, creations::RowInfo> rows;
@@ -1731,22 +1788,25 @@ static creations::Plan planCreations(const ModlistModel &model, const QString &i
         info.version   = e.creationVersion;
         info.modPath   = e.modPath;
         // The label the deploy records as a file's mod (gatherBethesdaSources).
-        info.label     = e.customName.isEmpty() ? e.displayName : e.customName;
+        info.label = e.customName.isEmpty() ? e.displayName : e.customName;
         rows.insert(ref->id, info);
     }
     QHash<QString, QString> deployed;
-    QFile mf(paths.manifestPath);
+    QFile                   mf(paths.manifestPath);
     if (mf.open(QIODevice::ReadOnly)) {
-        const auto man = bethesda_deploy::manifestFromJson(QString::fromUtf8(mf.readAll()));
+        const auto man =
+            bethesda_deploy::manifestFromJson(QString::fromUtf8(mf.readAll()));
         for (const auto &df : man.files) {
-            if (df.rel.contains(QLatin1Char('/'))) continue;   // Creations land at Data/'s root
+            if (df.rel.contains(QLatin1Char('/')))
+                continue; // Creations land at Data/'s root
             deployed.insert(df.rel.toLower(), df.sourceMod);
         }
     }
     QSet<QString> ignored;
     for (const QString &s : Settings::ignoredCreationIds(id)) ignored.insert(s.toLower());
     return creations::planAdoption(catalog, rows, creations::dataRootFiles(paths.dataDir),
-                                   creations::cccPlugins(paths.gameRoot), deployed, ignored);
+                                   creations::cccPlugins(paths.gameRoot), deployed,
+                                   ignored);
 }
 
 DeployFlow::DeployFlow(WindowShell &shell, QObject *parent)
@@ -1775,8 +1835,7 @@ DeployFlow::DeployFlow(WindowShell &shell, QObject *parent)
         QMessageBox box(m_shell.dialogParent());
         box.setIcon(QMessageBox::Question);
         box.setWindowTitle(T("deploy_stale_launch_title"));
-        box.setText(T("deploy_stale_launch_body")
-                        .arg(QDir::toNativeSeparators(dataDir)));
+        box.setText(T("deploy_stale_launch_body").arg(QDir::toNativeSeparators(dataDir)));
         QPushButton *deploy =
             box.addButton(T("deploy_stale_launch_deploy"), QMessageBox::AcceptRole);
         QPushButton *skip =
@@ -1873,7 +1932,7 @@ QString DeployFlow::deployFingerprint() const
     // installed mods, persisted order - so it describes what a deploy uses.
     // Path AND install date: an update refreshes the date even when it lands
     // in the same folder.
-    QStringList mods;
+    QStringList         mods;
     const ModlistModel &model = const_cast<WindowShell &>(m_shell).model();
     for (int i : m_shell.rowOrderForPersist()) {
         const ModEntry &it = model.at(i);
@@ -1951,12 +2010,18 @@ void DeployFlow::updateDeployHint()
     // and announce that the list changed. The probe's epilogue calls back.
     if (!m_shell.installStatusSettled()) return;
 
-    const QString id = m_shell.currentGameId();
+    const QString      id      = m_shell.currentGameId();
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
-    if (!adapter || adapter->dataSubdir().isEmpty()) { clear(); return; }
+    if (!adapter || adapter->dataSubdir().isEmpty()) {
+        clear();
+        return;
+    }
 
     const int pending = deployableModCount(m_shell.model().all());
-    if (pending == 0) { clear(); return; }
+    if (pending == 0) {
+        clear();
+        return;
+    }
 
     // Two things to warn about, not one.
     //
@@ -1979,7 +2044,10 @@ void DeployFlow::updateDeployHint()
     // false negative a broken game, so where this cannot tell, it says stale.
     const bool deployed = everDeployed();
     const bool stale    = deployIsStale();
-    if (deployed && !stale) { clear(); return; }
+    if (deployed && !stale) {
+        clear();
+        return;
+    }
 
     m_shell.setStickyKind(StickyKind::DeployHint);
     notify->showSticky(stale ? T("deploy_hint_stale")
@@ -1998,14 +2066,15 @@ void DeployFlow::updateDeployHint()
 void DeployFlow::onDeployBethesda()
 {
     if (!m_shell.hasProfile()) return;
-    const QString id = m_shell.currentGameId();
+    const QString      id      = m_shell.currentGameId();
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
     if (!adapter || adapter->dataSubdir().isEmpty()) {
         ui::info(m_shell.dialogParent(), T("deploy_title"), T("deploy_not_supported"));
         return;
     }
 
-    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/true);
+    const QString dataDir =
+        bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/true);
     if (dataDir.isEmpty()) return;
 
     // Deploy the load order the list implies now, as a save would write it.
@@ -2016,11 +2085,13 @@ void DeployFlow::onDeployBethesda()
     m_shell.reconcileLoadOrder();
     m_shell.saveLoadOrder();
     const QList<int> order = m_shell.rowOrderForPersist();
-    const auto sources = gatherBethesdaSources(m_shell.model(), order, adapter, m_shell.modsDir());
+    const auto       sources =
+        gatherBethesdaSources(m_shell.model(), order, adapter, m_shell.modsDir());
     // Creations the game downloaded for a waiting row (or with no row yet):
     // they move into the library first and this very deploy links them back,
     // so a list whose only ticked row is such a download still has work.
-    const creations::Paths paths = creationsPathsFor(id, adapter, dataDir, m_shell.modlistPath());
+    const creations::Paths paths =
+        creationsPathsFor(id, adapter, dataDir, m_shell.modlistPath());
     const creations::Plan plan = planCreations(m_shell.model(), id, paths);
     if (sources.isEmpty() && plan.adopt.isEmpty()) {
         ui::info(m_shell.dialogParent(), T("deploy_title"), T("deploy_none"));
@@ -2031,16 +2102,17 @@ void DeployFlow::onDeployBethesda()
     // warn before the fact rather than leave the user to discover it at
     // undeploy time.  Typically Skyrim SE and AE both auto-detected to the
     // same install because the user only has one copy of the game.
-    const QStringList shared = gamesSharingDataDir(m_shell.profiles()->games(), id, dataDir);
-    if (!shared.isEmpty()
-        && !ui::confirm(m_shell.dialogParent(), T("deploy_title"),
-                        T("deploy_shared_data_dir")
-                            .arg(shared.join(QStringLiteral(", ")), dataDir)))
+    const QStringList shared =
+        gamesSharingDataDir(m_shell.profiles()->games(), id, dataDir);
+    if (!shared.isEmpty() &&
+        !ui::confirm(
+            m_shell.dialogParent(), T("deploy_title"),
+            T("deploy_shared_data_dir").arg(shared.join(QStringLiteral(", ")), dataDir)))
         return;
 
     // The downloads taken over first count as folders too: they are ones
     // by the time the deploy proper gathers its sources.
-    int folders = int(sources.size());
+    int         folders = int(sources.size());
     QStringList names;
     for (const creations::Adoption &a : plan.adopt) {
         names << a.entry.title;
@@ -2048,10 +2120,10 @@ void DeployFlow::onDeployBethesda()
     }
     QString confirmText = deployText(adapter, "deploy_confirm").arg(folders).arg(dataDir);
     if (!plan.adopt.isEmpty()) {
-        confirmText += QStringLiteral("\n\n") + T("deploy_confirm_creations").arg(namesAndMore(names, 3));
+        confirmText += QStringLiteral("\n\n") +
+                       T("deploy_confirm_creations").arg(namesAndMore(names, 3));
     }
-    if (!ui::confirm(m_shell.dialogParent(), T("deploy_title"), confirmText))
-        return;
+    if (!ui::confirm(m_shell.dialogParent(), T("deploy_title"), confirmText)) return;
 
     adoptCreations(paths, plan, /*modal=*/false,
                    [this, id, adapter, dataDir](const AdoptionReport &adopted) {
@@ -2059,16 +2131,61 @@ void DeployFlow::onDeployBethesda()
                    });
 }
 
+void DeployFlow::deployNow(bool quiet, std::function<void(const DeployReport &)> then)
+{
+    const auto fail = [&then](const QString &why) {
+        DeployReport r;
+        r.summary = why;
+        if (then) then(r);
+    };
+    if (!m_shell.hasProfile()) {
+        fail(T("deploy_not_supported"));
+        return;
+    }
+    const QString      id      = m_shell.currentGameId();
+    const GameAdapter *adapter = GameAdapterRegistry::find(id);
+    if (!adapter || adapter->dataSubdir().isEmpty()) {
+        fail(T("deploy_not_supported"));
+        return;
+    }
+    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
+                                                   /*allowPrompt=*/!quiet);
+    if (dataDir.isEmpty()) {
+        fail(T("deploy_no_data_dir"));
+        return;
+    }
+    // The load order as a save would write it - see onDeployBethesda.
+    m_shell.reconcileLoadOrder();
+    m_shell.saveLoadOrder();
+    const creations::Paths paths =
+        creationsPathsFor(id, adapter, dataDir, m_shell.modlistPath());
+    const creations::Plan plan = planCreations(m_shell.model(), id, paths);
+    adoptCreations(
+        paths, plan, /*modal=*/quiet,
+        [this, id, adapter, dataDir, quiet, then](const AdoptionReport &adopted) {
+            deployAfterAdoption(id, adapter, dataDir, adopted, quiet, then);
+        });
+}
+
 void DeployFlow::deployAfterAdoption(const QString &id, const GameAdapter *adapter,
-                                     const QString &dataDir, const AdoptionReport &adopted)
+                                     const QString        &dataDir,
+                                     const AdoptionReport &adopted, bool quiet,
+                                     std::function<void(const DeployReport &)> then)
 {
     // Gathered again: the downloads taken over just now are installed rows.
     const QList<int> order = m_shell.rowOrderForPersist();
-    const auto sources = gatherBethesdaSources(m_shell.model(), order, adapter, m_shell.modsDir());
+    const auto       sources =
+        gatherBethesdaSources(m_shell.model(), order, adapter, m_shell.modsDir());
     if (sources.isEmpty()) {
-        ui::info(m_shell.dialogParent(), T("deploy_title"),
-                 adopted.failed.isEmpty() ? T("deploy_none")
-                                          : adopted.failed.join(QStringLiteral("\n\n")));
+        const QString why = adopted.failed.isEmpty()
+                                ? T("deploy_none")
+                                : adopted.failed.join(QStringLiteral("\n\n"));
+        if (!quiet) ui::info(m_shell.dialogParent(), T("deploy_title"), why);
+        if (then) {
+            DeployReport r;
+            r.summary = why;
+            then(r);
+        }
         return;
     }
 
@@ -2087,7 +2204,8 @@ void DeployFlow::deployAfterAdoption(const QString &id, const GameAdapter *adapt
     // shared_ptr outlives whichever side goes first. Same shape as the
     // translation scan's atomic + poll.
     auto progressCell = std::make_shared<std::atomic<qint64>>(0);
-    if (ScanOverlay *overlay = m_shell.deployOverlay()) overlay->begin(T("deploy_progress"));
+    if (ScanOverlay *overlay = m_shell.deployOverlay())
+        overlay->begin(T("deploy_progress"));
     if (!m_deployProgressTimer) {
         m_deployProgressTimer = new QTimer(this);
         m_deployProgressTimer->setInterval(100);
@@ -2098,17 +2216,18 @@ void DeployFlow::deployAfterAdoption(const QString &id, const GameAdapter *adapt
         // is always consistent (two atomics could be read mid-update and show
         // a done from after a total from before).
         const qint64 packed = progressCell->load(std::memory_order_relaxed);
-        const int done  = int(packed >> 32);
-        const int total = int(packed & 0xffffffff);
+        const int    done   = int(packed >> 32);
+        const int    total  = int(packed & 0xffffffff);
         if (ScanOverlay *overlay = m_shell.deployOverlay(); total > 0 && overlay)
             overlay->setPercent(int(100LL * done / total));
     });
     m_deployProgressTimer->start();
 
-    const QString modlistFile = m_shell.modlistPath();
-    const QStringList loadOrder = m_shell.loadOrder();
+    const QString     modlistFile = m_shell.modlistPath();
+    const QStringList loadOrder   = m_shell.loadOrder();
     // Gathered on the UI thread with everything else - it reads the rows.
-    const auto rootSources = gatherScriptExtenderSources(m_shell.model(), order, adapter, m_shell.modsDir());
+    const auto rootSources =
+        gatherScriptExtenderSources(m_shell.model(), order, adapter, m_shell.modsDir());
     // Taken with the sources, on the same thread and from the same rows, so it
     // describes exactly what this deploy is about to place.
     const QString fingerprint = deployFingerprint();
@@ -2116,20 +2235,20 @@ void DeployFlow::deployAfterAdoption(const QString &id, const GameAdapter *adapt
     // folder first, so it is no longer pending.
     const QString movedFrom = Settings::movedFromDataDir(id);
     Settings::setMovedFromDataDir(id, {});
-    async::guarded(this,
+    async::guarded(
+        this,
         [id, adapter, dataDir, sources, rootSources, modlistFile, loadOrder, fingerprint,
-         progressCell, movedFrom]
-        (DeployFlow *) -> DeployOutcome {
+         progressCell, movedFrom](DeployFlow *) -> DeployOutcome {
             return bethesdaApplyDeploy(
                 id, adapter, dataDir, sources, rootSources, modlistFile, loadOrder,
                 fingerprint,
                 [progressCell](int done, int total) {
                     progressCell->store((qint64(done) << 32) | quint32(total),
-                                  std::memory_order_relaxed);
+                                        std::memory_order_relaxed);
                 },
                 movedFrom);
         },
-        [adopted](DeployFlow *self, const DeployOutcome &out) {
+        [adopted, quiet, then](DeployFlow *self, const DeployOutcome &out) {
             if (self->m_deployProgressTimer) self->m_deployProgressTimer->stop();
             if (ScanOverlay *overlay = self->m_shell.deployOverlay()) overlay->finish();
             // The game's downloads taken over just before: first in the
@@ -2137,26 +2256,39 @@ void DeployFlow::deployAfterAdoption(const QString &id, const GameAdapter *adapt
             QString summary = out.summary;
             QString details = out.details;
             if (!adopted.added.isEmpty()) {
-                summary = T("deploy_creations_added").arg(namesAndMore(adopted.added, 3))
-                        + QStringLiteral("\n\n") + summary;
-                const QString files =
-                    T("deploy_creations_files").arg(adopted.files.join(QLatin1Char('\n')));
-                details = details.isEmpty() ? files : files + QStringLiteral("\n\n") + details;
+                summary =
+                    T("deploy_creations_added").arg(namesAndMore(adopted.added, 3)) +
+                    QStringLiteral("\n\n") + summary;
+                const QString files = T("deploy_creations_files")
+                                          .arg(adopted.files.join(QLatin1Char('\n')));
+                details =
+                    details.isEmpty() ? files : files + QStringLiteral("\n\n") + details;
             }
             if (!adopted.failed.isEmpty())
-                summary = adopted.failed.join(QStringLiteral("\n\n"))
-                        + QStringLiteral("\n\n") + summary;
-            ui::info(self->m_shell.dialogParent(), T("deploy_title"), summary, details);
-            self->updateDeployHint();  // a manifest exists now; banner comes down
+                summary = adopted.failed.join(QStringLiteral("\n\n")) +
+                          QStringLiteral("\n\n") + summary;
+            if (!quiet)
+                ui::info(self->m_shell.dialogParent(), T("deploy_title"), summary,
+                         details);
+            self->updateDeployHint(); // a manifest exists now; banner comes down
             // Data/ just changed, so which plugins can load may have too.
             self->refreshScriptExtenderFlags();
             self->m_shell.scanMissingMasters();
             emit self->gameFolderChanged();
+            if (then) {
+                DeployReport r;
+                r.ok       = true;
+                r.summary  = summary;
+                r.details  = details;
+                r.heldBack = out.heldBack;
+                then(r);
+            }
         });
 }
 
-void DeployFlow::adoptCreations(const creations::Paths &paths, const creations::Plan &plan,
-                                bool modal, std::function<void(const AdoptionReport &)> then)
+void DeployFlow::adoptCreations(const creations::Paths &paths,
+                                const creations::Plan &plan, bool modal,
+                                std::function<void(const AdoptionReport &)> then)
 {
     if (plan.adopt.isEmpty()) {
         if (then) then({});
@@ -2166,8 +2298,12 @@ void DeployFlow::adoptCreations(const creations::Paths &paths, const creations::
     // Where each one goes, decided here with the rows at hand: a re-download
     // replaces the row's own folder, a first adoption gets a folder named
     // after the Creation.
-    struct Job { QUuid rowId; creations::CatalogEntry entry; QString destDir; };
-    QList<Job> jobs;
+    struct Job {
+        QUuid                   rowId;
+        creations::CatalogEntry entry;
+        QString                 destDir;
+    };
+    QList<Job>    jobs;
     QSet<QString> taken;
     const QString modsDir = m_shell.modsDir();
     for (const creations::Adoption &a : plan.adopt) {
@@ -2189,8 +2325,8 @@ void DeployFlow::adoptCreations(const creations::Paths &paths, const creations::
 
     // Progress as a percentage in one atomic the worker writes and a UI-side
     // timer reads; the worker captures values only (async_guarded.h says why).
-    auto percent = std::make_shared<std::atomic<int>>(0);
-    QPointer<QDialog> dialog;
+    auto                   percent = std::make_shared<std::atomic<int>>(0);
+    QPointer<QDialog>      dialog;
     QPointer<QProgressBar> bar;
     if (modal && m_shell.dialogParent()) {
         // Modal to the window, so the list cannot change under the move. A
@@ -2218,20 +2354,26 @@ void DeployFlow::adoptCreations(const creations::Paths &paths, const creations::
     QObject::disconnect(m_deployProgressTimer, nullptr, nullptr, nullptr);
     connect(m_deployProgressTimer, &QTimer::timeout, this, [this, percent, bar] {
         const int p = percent->load(std::memory_order_relaxed);
-        if (bar) bar->setValue(p);
-        else if (ScanOverlay *overlay = m_shell.deployOverlay()) overlay->setPercent(p);
+        if (bar)
+            bar->setValue(p);
+        else if (ScanOverlay *overlay = m_shell.deployOverlay())
+            overlay->setPercent(p);
     });
     m_deployProgressTimer->start();
     qCInfo(logging::lcLaunch) << "creations: moving" << names << "into" << modsDir;
 
-    struct Outcome { Job job; creations::MoveResult result; };
+    struct Outcome {
+        Job                   job;
+        creations::MoveResult result;
+    };
     const QString dataDir = paths.dataDir;
-    async::guarded(this,
+    async::guarded(
+        this,
         [jobs, dataDir, percent](DeployFlow *) -> QList<Outcome> {
             QList<Outcome> out;
-            const int n = jobs.size();
+            const int      n = jobs.size();
             for (int i = 0; i < n; ++i) {
-                const Job &j = jobs.at(i);
+                const Job            &j = jobs.at(i);
                 creations::MoveResult r = creations::moveCreationFiles(
                     dataDir, j.entry.files, j.destDir,
                     [percent, i, n](qint64 done, qint64 total) {
@@ -2244,29 +2386,37 @@ void DeployFlow::adoptCreations(const creations::Paths &paths, const creations::
         },
         [then, dialog](DeployFlow *self, const QList<Outcome> &outcomes) {
             if (self->m_deployProgressTimer) self->m_deployProgressTimer->stop();
-            if (dialog) dialog->deleteLater();
-            else if (ScanOverlay *overlay = self->m_shell.deployOverlay()) overlay->finish();
+            if (dialog)
+                dialog->deleteLater();
+            else if (ScanOverlay *overlay = self->m_shell.deployOverlay())
+                overlay->finish();
 
             AdoptionReport report;
-            ModlistModel &model = self->m_shell.model();
+            ModlistModel  &model = self->m_shell.model();
             const QString slug = creations::slugForProfile(self->m_shell.currentGameId());
-            bool changed = false;
+            bool          changed = false;
             for (const Outcome &o : outcomes) {
                 if (!o.result.failed.isEmpty()) {
-                    qCWarning(logging::lcLaunch) << "creations: could not move" << o.job.entry.title
-                                                 << o.result.failed << o.result.error;
+                    qCWarning(logging::lcLaunch)
+                        << "creations: could not move" << o.job.entry.title
+                        << o.result.failed << o.result.error;
                     report.failed << T("deploy_creations_failed")
                                          .arg(o.job.entry.title,
-                                              o.result.failed + QStringLiteral(": ") + o.result.error);
+                                              o.result.failed + QStringLiteral(": ") +
+                                                  o.result.error);
                     continue;
                 }
                 const QString url = creations::canonicalUrl(
                     creations::CreationRef{slug, o.job.entry.id, {}});
-                const int row = o.job.rowId.isNull() ? -1 : model.findByRowId(o.job.rowId);
-                ModEntry e = row >= 0 ? model.at(row) : ModEntry::named(o.job.entry.title);
+                const int row =
+                    o.job.rowId.isNull() ? -1 : model.findByRowId(o.job.rowId);
+                ModEntry e =
+                    row >= 0 ? model.at(row) : ModEntry::named(o.job.entry.title);
                 creations::applyAdoption(e, o.job.entry, o.job.destDir, url);
-                if (row >= 0) model.update(row, e);
-                else          model.append(e);
+                if (row >= 0)
+                    model.update(row, e);
+                else
+                    model.append(e);
                 changed = true;
                 report.added << o.job.entry.title;
                 for (const QString &f : o.result.moved)
@@ -2291,21 +2441,24 @@ void DeployFlow::scheduleCreationsCheck()
 void DeployFlow::checkCreations()
 {
     if (!m_shell.hasProfile()) return;
-    const QString id = m_shell.currentGameId();
+    const QString      id      = m_shell.currentGameId();
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
-    if (!adapter || adapter->dataSubdir().isEmpty() || creations::slugForProfile(id).isEmpty())
+    if (!adapter || adapter->dataSubdir().isEmpty() ||
+        creations::slugForProfile(id).isEmpty())
         return;
-    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/false);
+    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
+                                                   /*allowPrompt=*/false);
     if (dataDir.isEmpty()) return;
-    const creations::Paths paths = creationsPathsFor(id, adapter, dataDir, m_shell.modlistPath());
+    const creations::Paths paths =
+        creationsPathsFor(id, adapter, dataDir, m_shell.modlistPath());
     if (paths.catalogPath.isEmpty()) return;
     const creations::Plan plan = planCreations(m_shell.model(), id, paths);
 
     // Said once per download and session: the check rides every return to
     // the window, and the download sits there until the next deploy.
     QStringList told;
-    qint64 bytes = 0;
-    const auto tell = [&](const creations::CatalogEntry &entry) {
+    qint64      bytes = 0;
+    const auto  tell  = [&](const creations::CatalogEntry &entry) {
         if (m_creationsTold.contains(entry.id)) return;
         m_creationsTold.insert(entry.id);
         told << entry.title;
@@ -2318,10 +2471,11 @@ void DeployFlow::checkCreations()
             ModEntry e = creations::waitingRow(creations::CreationRef{slug, entry.id, {}},
                                                T("creations_ready_tip"));
             e.creationDownloaded = true;
-            e.customName  = entry.title;
-            e.displayName = entry.title;
+            e.customName         = entry.title;
+            e.displayName        = entry.title;
             m_shell.model().append(e);
-            qCInfo(logging::lcLaunch) << "creations: row for the game's download" << entry.title;
+            qCInfo(logging::lcLaunch)
+                << "creations: row for the game's download" << entry.title;
             tell(entry);
         }
         m_shell.saveModList();
@@ -2336,14 +2490,16 @@ void DeployFlow::checkCreations()
         ModEntry e = m_shell.model().at(row);
         if (e.creationDownloaded && e.toolTip == T("creations_ready_tip")) continue;
         e.creationDownloaded = true;
-        e.toolTip = T("creations_ready_tip");
+        e.toolTip            = T("creations_ready_tip");
         m_shell.model().update(row, e);
     }
     if (told.isEmpty()) return;
-    const QString msg = T("creations_downloaded_status")
-                            .arg(namesAndMore(told, 3), QLocale().formattedDataSize(bytes));
+    const QString msg =
+        T("creations_downloaded_status")
+            .arg(namesAndMore(told, 3), QLocale().formattedDataSize(bytes));
     m_shell.showStatus(msg, 10000);
-    if (NotifyBanner *notify = m_shell.notify()) notify->show(msg, QStringLiteral("#1a6fa8"));
+    if (NotifyBanner *notify = m_shell.notify())
+        notify->show(msg, QStringLiteral("#1a6fa8"));
 }
 
 // Experimental: undo a Bethesda deployment - take our files back out of Data/,
@@ -2353,7 +2509,7 @@ void DeployFlow::checkCreations()
 void DeployFlow::onUndeployBethesda()
 {
     if (!m_shell.hasProfile()) return;
-    const QString id = m_shell.currentGameId();
+    const QString      id      = m_shell.currentGameId();
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
     if (!adapter || adapter->dataSubdir().isEmpty()) {
         ui::info(m_shell.dialogParent(), T("undeploy_title"), T("deploy_not_supported"));
@@ -2365,7 +2521,8 @@ void DeployFlow::onUndeployBethesda()
         ui::info(m_shell.dialogParent(), T("undeploy_title"), T("undeploy_none"));
         return;
     }
-    QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/true);
+    QString dataDir =
+        bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/true);
     if (dataDir.isEmpty()) return;
     // The deployment is where it was made: in the old folder, if the game
     // has moved since.
@@ -2375,13 +2532,16 @@ void DeployFlow::onUndeployBethesda()
                      deployText(adapter, "undeploy_confirm").arg(dataDir)))
         return;
     if (!movedFrom.isEmpty()) Settings::setMovedFromDataDir(id, {});
-    const QString summary = QDir(dataDir).exists()
-        ? bethesdaApplyUndeploy(id, adapter, dataDir, m_shell.modlistPath())
-        : T("undeploy_done").arg(bethesdaLeaveOldFolder(id, adapter, dataDir,
-                                                        m_shell.modlistPath()))
-                            .arg(0).arg(0);
+    const QString summary =
+        QDir(dataDir).exists()
+            ? bethesdaApplyUndeploy(id, adapter, dataDir, m_shell.modlistPath())
+            : T("undeploy_done")
+                  .arg(
+                      bethesdaLeaveOldFolder(id, adapter, dataDir, m_shell.modlistPath()))
+                  .arg(0)
+                  .arg(0);
     ui::info(m_shell.dialogParent(), T("undeploy_title"), summary);
-    updateDeployHint();   // manifest is gone, so the banner comes back
+    updateDeployHint(); // manifest is gone, so the banner comes back
     emit gameFolderChanged();
 }
 
@@ -2397,11 +2557,12 @@ void DeployFlow::onUndeployBethesda()
 // vanilla game starts with nothing said but a banner the user had already
 // read past. So it asks - once, because after a yes there is a manifest and
 // every later launch takes the silent path above - and a no still launches.
-void DeployFlow::maybeDeployBeforeLaunch(const QString &id,
-                                         std::function<void()> then,
+void DeployFlow::maybeDeployBeforeLaunch(const QString &id, std::function<void()> then,
                                          std::function<void()> onCancel)
 {
-    const auto go = [&then] { if (then) then(); };
+    const auto go = [&then] {
+        if (then) then();
+    };
     // Not while the list is still assumptions. Everything below reads
     // "installed": the load-order prune a line later, and the deploy itself,
     // which undeploys the whole previous manifest before putting back only
@@ -2420,16 +2581,26 @@ void DeployFlow::maybeDeployBeforeLaunch(const QString &id,
     }
     m_shell.flushPendingSave();
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
-    if (!adapter || adapter->dataSubdir().isEmpty()) { go(); return; }
+    if (!adapter || adapter->dataSubdir().isEmpty()) {
+        go();
+        return;
+    }
     QString manifestPath, backupDir;
     bethesdaStatePaths(m_shell.modlistPath(), manifestPath, backupDir);
-    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/false);
-    if (dataDir.isEmpty()) { go(); return; }
+    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
+                                                   /*allowPrompt=*/false);
+    if (dataDir.isEmpty()) {
+        go();
+        return;
+    }
     if (!QFileInfo::exists(manifestPath)) {
         // Never deployed. Only worth asking about if there is something to
         // deploy: the same rows the banner counts.
         const int pending = deployableModCount(m_shell.model().all());
-        if (pending == 0) { go(); return; }
+        if (pending == 0) {
+            go();
+            return;
+        }
         if (!ui::confirm(m_shell.dialogParent(), T("deploy_first_launch_title"),
                          deployText(adapter, "deploy_first_launch_body")
                              .arg(pending)
@@ -2454,8 +2625,7 @@ void DeployFlow::maybeDeployBeforeLaunch(const QString &id,
                 go();
                 return;
             case StaleDeployAnswer::Cancel:
-                qCInfo(logging::lcLaunch)
-                    << "stale-deploy prompt: launch cancelled";
+                qCInfo(logging::lcLaunch) << "stale-deploy prompt: launch cancelled";
                 if (onCancel) onCancel();
                 return;
             }
@@ -2464,43 +2634,56 @@ void DeployFlow::maybeDeployBeforeLaunch(const QString &id,
     // Creations the game downloaded move into the library first, behind a
     // progress dialog (a copy across devices takes a while), and the re-sync
     // that follows links them back before the game starts.
-    const creations::Paths paths = creationsPathsFor(id, adapter, dataDir, m_shell.modlistPath());
+    const creations::Paths paths =
+        creationsPathsFor(id, adapter, dataDir, m_shell.modlistPath());
     const creations::Plan plan = planCreations(m_shell.model(), id, paths);
-    adoptCreations(paths, plan, /*modal=*/true,
-                   [this, id, adapter, dataDir, then](const AdoptionReport &adopted) {
-    m_shell.reconcileLoadOrder();   // see onDeployBethesda
-    m_shell.saveLoadOrder();
-    const QList<int> order = m_shell.rowOrderForPersist();
-    const auto sources = gatherBethesdaSources(m_shell.model(), order, adapter, m_shell.modsDir());
-    if (sources.isEmpty()) { if (then) then(); return; }
-    // No progress panel here: this is the pre-launch re-sync, it only runs when
-    // a deployment already exists, and the user is on their way into the game
-    // rather than watching the window.
-    const QString movedFrom = Settings::movedFromDataDir(id);
-    Settings::setMovedFromDataDir(id, {});
-    const DeployOutcome out = bethesdaApplyDeploy(
-        id, adapter, dataDir, sources,
-        gatherScriptExtenderSources(m_shell.model(), order, adapter, m_shell.modsDir()),
-        m_shell.modlistPath(), m_shell.loadOrder(), deployFingerprint(), {}, movedFrom);
-    updateDeployHint();
-    // The summary is not shown here - the user is on their way into the game -
-    // but a plugin left out is worth a line: the game starts without it.
-    if (out.heldBack > 0)
-        m_shell.showStatus(T("deploy_relaunch_synced_held").arg(out.heldBack), 10000);
-    else
-        m_shell.showStatus(T("deploy_relaunch_synced"), 3000);
-    // Worth saying even on the way into the game: the mods changed folders.
-    if (!movedFrom.isEmpty())
-        m_shell.showStatus(T("deploy_moved_status").arg(QDir::toNativeSeparators(dataDir)), 10000);
-    if (!adopted.added.isEmpty())
-        m_shell.showStatus(T("deploy_creations_status").arg(namesAndMore(adopted.added, 3)), 10000);
-    else if (!adopted.failed.isEmpty())
-        m_shell.showStatus(adopted.failed.first(), 10000);
-    refreshScriptExtenderFlags();
-    m_shell.scanMissingMasters();
-    emit gameFolderChanged();
-    if (then) then();
-    });
+    adoptCreations(
+        paths, plan, /*modal=*/true,
+        [this, id, adapter, dataDir, then](const AdoptionReport &adopted) {
+            m_shell.reconcileLoadOrder(); // see onDeployBethesda
+            m_shell.saveLoadOrder();
+            const QList<int> order = m_shell.rowOrderForPersist();
+            const auto       sources =
+                gatherBethesdaSources(m_shell.model(), order, adapter, m_shell.modsDir());
+            if (sources.isEmpty()) {
+                if (then) then();
+                return;
+            }
+            // No progress panel here: this is the pre-launch re-sync, it only runs when
+            // a deployment already exists, and the user is on their way into the game
+            // rather than watching the window.
+            const QString movedFrom = Settings::movedFromDataDir(id);
+            Settings::setMovedFromDataDir(id, {});
+            const DeployOutcome out = bethesdaApplyDeploy(
+                id, adapter, dataDir, sources,
+                gatherScriptExtenderSources(m_shell.model(), order, adapter,
+                                            m_shell.modsDir()),
+                m_shell.modlistPath(), m_shell.loadOrder(), deployFingerprint(), {},
+                movedFrom);
+            updateDeployHint();
+            // The summary is not shown here - the user is on their way into the game -
+            // but a plugin left out is worth a line: the game starts without it.
+            if (out.heldBack > 0)
+                m_shell.showStatus(T("deploy_relaunch_synced_held").arg(out.heldBack),
+                                   10000);
+            else
+                m_shell.showStatus(T("deploy_relaunch_synced"), 3000);
+            // Worth saying even on the way into the game: the mods changed folders.
+            if (!movedFrom.isEmpty())
+                m_shell.showStatus(
+                    T("deploy_moved_status").arg(QDir::toNativeSeparators(dataDir)),
+                    10000);
+            if (!adopted.added.isEmpty())
+                m_shell.showStatus(
+                    T("deploy_creations_status").arg(namesAndMore(adopted.added, 3)),
+                    10000);
+            else if (!adopted.failed.isEmpty())
+                m_shell.showStatus(adopted.failed.first(), 10000);
+            refreshScriptExtenderFlags();
+            m_shell.scanMissingMasters();
+            emit gameFolderChanged();
+            if (then) then();
+        });
 }
 
 // Read-only diagnostic for the experimental Bethesda deployment: shows every
@@ -2510,10 +2693,11 @@ void DeployFlow::maybeDeployBeforeLaunch(const QString &id,
 void DeployFlow::onInspectDeployment()
 {
     if (!m_shell.hasProfile()) return;
-    const QString id = m_shell.currentGameId();
+    const QString      id      = m_shell.currentGameId();
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
     if (!adapter || adapter->dataSubdir().isEmpty()) {
-        ui::info(m_shell.dialogParent(), T("deploy_inspect_title"), T("deploy_not_supported"));
+        ui::info(m_shell.dialogParent(), T("deploy_inspect_title"),
+                 T("deploy_not_supported"));
         return;
     }
 
@@ -2525,50 +2709,64 @@ void DeployFlow::onInspectDeployment()
     f.gameId     = id;
     f.steamAppId = adapter->steamAppId();
     switch (adapter->loadOrderStyle()) {
-    case LoadOrderStyle::TimestampPluginsTxt: f.loadOrderStyle = "timestamp + Plugins.txt (Oblivion/FO3/FNV)"; break;
-    case LoadOrderStyle::AsteriskPluginsTxt:  f.loadOrderStyle = "*-prefixed Plugins.txt (Skyrim SE/FO4)"; break;
-    case LoadOrderStyle::PlainListPluginsTxt: f.loadOrderStyle = "Plugins.txt in Data/, added to the game's list (Oblivion Remastered)"; break;
-    case LoadOrderStyle::OpenMW:              f.loadOrderStyle = "OpenMW"; break;
-    default:                                  f.loadOrderStyle = "unknown"; break;
+    case LoadOrderStyle::TimestampPluginsTxt:
+        f.loadOrderStyle = "timestamp + Plugins.txt (Oblivion/FO3/FNV)";
+        break;
+    case LoadOrderStyle::AsteriskPluginsTxt:
+        f.loadOrderStyle = "*-prefixed Plugins.txt (Skyrim SE/FO4)";
+        break;
+    case LoadOrderStyle::PlainListPluginsTxt:
+        f.loadOrderStyle =
+            "Plugins.txt in Data/, added to the game's list (Oblivion Remastered)";
+        break;
+    case LoadOrderStyle::OpenMW:
+        f.loadOrderStyle = "OpenMW";
+        break;
+    default:
+        f.loadOrderStyle = "unknown";
+        break;
     }
 
-    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/false);
-    f.dataFolder = { dataDir, !dataDir.isEmpty() && QDir(dataDir).exists() };
+    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
+                                                   /*allowPrompt=*/false);
+    f.dataFolder          = {dataDir, !dataDir.isEmpty() && QDir(dataDir).exists()};
 
     const QString installDir = bethesdaGameRoot(adapter, dataDir);
-    f.installDirKnown = !installDir.isEmpty();
+    f.installDirKnown        = !installDir.isEmpty();
     if (f.installDirKnown) {
         const QString se = findScriptExtenderLoader(adapter, installDir);
         f.scriptExtender = se.isEmpty() ? QString() : QFileInfo(se).fileName();
     }
 
-    const QString pluginsTxt = dataDir.isEmpty() ? QString()
-                                                 : resolveBethesdaPluginsTxt(id, adapter, dataDir);
-    f.pluginsTxt = { pluginsTxt, !pluginsTxt.isEmpty() && QFileInfo::exists(pluginsTxt) };
+    const QString pluginsTxt =
+        dataDir.isEmpty() ? QString() : resolveBethesdaPluginsTxt(id, adapter, dataDir);
+    f.pluginsTxt = {pluginsTxt, !pluginsTxt.isEmpty() && QFileInfo::exists(pluginsTxt)};
     f.pluginsTxtTwin = otherSpellingBeside(pluginsTxt);
     if (!creations::slugForProfile(id).isEmpty()) {
-        f.showContentCatalog = true;
+        f.showContentCatalog  = true;
         const QString catalog = resolveContentCatalog(id, adapter, dataDir);
-        f.contentCatalog = { catalog, !catalog.isEmpty() && QFileInfo::exists(catalog) };
+        f.contentCatalog = {catalog, !catalog.isEmpty() && QFileInfo::exists(catalog)};
     }
 
     if (id == QLatin1String("oblivion") && !dataDir.isEmpty()) {
-        f.showOblivionIni = true;
+        f.showOblivionIni    = true;
         const QString iniDir = resolveBethesdaIniDir(id, adapter, dataDir);
-        const QString iniPath = iniDir.isEmpty() ? QString() : QDir(iniDir).filePath("Oblivion.ini");
-        f.oblivionIni = { iniPath, !iniPath.isEmpty() && QFileInfo::exists(iniPath) };
+        const QString iniPath =
+            iniDir.isEmpty() ? QString() : QDir(iniDir).filePath("Oblivion.ini");
+        f.oblivionIni = {iniPath, !iniPath.isEmpty() && QFileInfo::exists(iniPath)};
     }
 
     QString manifestPath, backupDir;
     bethesdaStatePaths(m_shell.modlistPath(), manifestPath, backupDir);
-    f.manifestPath  = manifestPath;
-    f.backupDir     = backupDir;
-    f.haveManifest  = QFileInfo::exists(manifestPath);
+    f.manifestPath = manifestPath;
+    f.backupDir    = backupDir;
+    f.haveManifest = QFileInfo::exists(manifestPath);
     if (f.haveManifest) {
         QFile mf(manifestPath);
         if (mf.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            f.deployedFileCount = int(bethesda_deploy::manifestFromJson(
-                                      QString::fromUtf8(mf.readAll())).files.size());
+            f.deployedFileCount =
+                int(bethesda_deploy::manifestFromJson(QString::fromUtf8(mf.readAll()))
+                        .files.size());
             mf.close();
         }
     }
@@ -2576,13 +2774,12 @@ void DeployFlow::onInspectDeployment()
     const QList<ModEntry> modRows = m_shell.model().all();
     for (int i = 0; i < modRows.size(); ++i) {
         const ModEntry &it = modRows.at(i);
-        if (it.isMod()
-            && it.checked
-            && it.isInstalled())
-            ++f.enabledInstalledMods;
+        if (it.isMod() && it.checked && it.isInstalled()) ++f.enabledInstalledMods;
     }
-    f.dataRootCount = int(gatherBethesdaSources(m_shell.model(), m_shell.rowOrderForPersist(),
-                                                adapter, m_shell.modsDir()).size());
+    f.dataRootCount =
+        int(gatherBethesdaSources(m_shell.model(), m_shell.rowOrderForPersist(), adapter,
+                                  m_shell.modsDir())
+                .size());
 
     f.prefixCandidates = bethesdaPrefixUserDirs(adapter, dataDir);
     for (const QString &p : f.prefixCandidates)
@@ -2593,10 +2790,10 @@ void DeployFlow::onInspectDeployment()
                             deployment_report::format(f), 760, 520);
 }
 
-bool DeployFlow::launchProgram(QString &storedPath,
-                                std::function<void(const QString&)> savePath,
-                                const QString &execName, const QString &locateTitle,
-                                bool monitored)
+bool DeployFlow::launchProgram(QString                             &storedPath,
+                               std::function<void(const QString &)> savePath,
+                               const QString &execName, const QString &locateTitle,
+                               bool monitored)
 {
     // Auto-detect via PATH if not configured or binary moved, then the
     // Flathub OpenMW, which puts no openmw on PATH.
@@ -2604,14 +2801,13 @@ bool DeployFlow::launchProgram(QString &storedPath,
         storedPath = QStandardPaths::findExecutable(execName);
         if (storedPath.isEmpty())
             storedPath = openmw_paths::flatpakWrapper(QDir::homePath());
-        if (!storedPath.isEmpty() && savePath)
-            savePath(storedPath);
+        if (!storedPath.isEmpty() && savePath) savePath(storedPath);
     }
 
     // Still not found - ask user
     if (storedPath.isEmpty() || !QFile::exists(storedPath)) {
-        storedPath = QFileDialog::getOpenFileName(
-            m_shell.dialogParent(), locateTitle, "/usr/bin");
+        storedPath =
+            QFileDialog::getOpenFileName(m_shell.dialogParent(), locateTitle, "/usr/bin");
         if (storedPath.isEmpty()) return false;
         if (savePath) savePath(storedPath);
     }
@@ -2623,26 +2819,29 @@ bool DeployFlow::launchProgram(QString &storedPath,
 
     if (monitored) {
         auto *proc = new QProcess(this);
-        subprocess::applyEnv(*proc);  // scrub AppImage Qt env for the launched program
+        subprocess::applyEnv(*proc); // scrub AppImage Qt env for the launched program
         connect(proc, &QProcess::finished, this,
                 [this, proc](int code, QProcess::ExitStatus) {
-            proc->deleteLater();
-            // The only launch in the app that really does see the game quit.
-            emit launchFinished();
-            if (code != 0)
-                QTimer::singleShot(0, this, [this] { m_shell.triageOpenMWLog(); });
-        });
+                    proc->deleteLater();
+                    // The only launch in the app that really does see the game quit.
+                    emit launchFinished();
+                    if (code != 0)
+                        QTimer::singleShot(0, this,
+                                           [this] { m_shell.triageOpenMWLog(); });
+                });
         proc->start(cmd.program, cmd.args);
         if (!proc->waitForStarted(3000)) {
             proc->deleteLater();
-            ui::warn(m_shell.dialogParent(), T("launch_error_title"), T("launch_error_body").arg(storedPath));
+            ui::warn(m_shell.dialogParent(), T("launch_error_title"),
+                     T("launch_error_body").arg(storedPath));
             return false;
         }
         emit launchMonitored();
         return true;
     }
     if (!subprocess::startDetached(cmd.program, cmd.args)) {
-        ui::warn(m_shell.dialogParent(), T("launch_error_title"), T("launch_error_body").arg(storedPath));
+        ui::warn(m_shell.dialogParent(), T("launch_error_title"),
+                 T("launch_error_body").arg(storedPath));
         return false;
     }
     return true;
@@ -2667,7 +2866,7 @@ bool DeployFlow::launchNvRs(const QString &id)
     if (!cmd.valid()) {
         ui::warn(m_shell.dialogParent(), T("launch_error_title"),
                  T("nvrs_not_runnable").arg(chosen));
-        Settings::setNvrsPath(id, QString());   // ask again next time, not for this
+        Settings::setNvrsPath(id, QString()); // ask again next time, not for this
         return false;
     }
     Settings::setNvrsPath(id, chosen);
@@ -2686,13 +2885,15 @@ bool DeployFlow::launchNvRs(const QString &id)
     proc->setProcessChannelMode(QProcess::ForwardedChannels);
     connect(proc, &QProcess::finished, this,
             [this, proc](int code, QProcess::ExitStatus) {
-        proc->deleteLater();
-        qCInfo(logging::lcLaunch) << "launch game: nv-rs quit with" << code;
-        emit launchFinished();
-        if (code != 0)
-            ui::warn(m_shell.dialogParent(), T("launch_error_title"),
-                     T("nvrs_exit_error").arg(code).arg(nvrs::ownDir() + QStringLiteral("/logs")));
-    });
+                proc->deleteLater();
+                qCInfo(logging::lcLaunch) << "launch game: nv-rs quit with" << code;
+                emit launchFinished();
+                if (code != 0)
+                    ui::warn(m_shell.dialogParent(), T("launch_error_title"),
+                             T("nvrs_exit_error")
+                                 .arg(code)
+                                 .arg(nvrs::ownDir() + QStringLiteral("/logs")));
+            });
     proc->start(cmd.program, cmd.args);
     if (!proc->waitForStarted(3000)) {
         proc->deleteLater();
@@ -2707,7 +2908,7 @@ bool DeployFlow::launchNvRs(const QString &id)
 const game_runtime::Probe &DeployFlow::gameRuntimeProbe()
 {
     const QString id = m_shell.currentGameId();
-    if (id == m_gameRuntimeFor) return m_gameRuntime;   // cached per profile
+    if (id == m_gameRuntimeFor) return m_gameRuntime; // cached per profile
 
     m_gameRuntimeFor = id;
     m_gameRuntime    = {};
@@ -2727,7 +2928,8 @@ const game_runtime::Probe &DeployFlow::gameRuntimeProbe()
     if (const GameAdapter *ad = GameAdapterRegistry::find(id)) {
         const QStringList loaders = ad->scriptExtenderLoaders();
         if (!loaders.isEmpty())
-            prefix = QFileInfo(loaders.first()).completeBaseName()
+            prefix = QFileInfo(loaders.first())
+                         .completeBaseName()
                          .section(QStringLiteral("_loader"), 0, 0);
     }
     m_gameRuntime = game_runtime::probe(fi.absolutePath(), fi.fileName(), prefix);
@@ -2740,7 +2942,7 @@ const game_runtime::Probe &DeployFlow::gameRuntimeProbe()
 QString DeployFlow::gameRoot()
 {
     if (!m_shell.hasProfile()) return {};
-    const QString id = m_shell.currentGameId();
+    const QString      id      = m_shell.currentGameId();
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
     if (!adapter || adapter->dataSubdir().isEmpty()) return {};
     return bethesdaGameRoot(adapter,
@@ -2752,7 +2954,7 @@ DeployFlow::GameData DeployFlow::gameData()
 {
     GameData out;
     if (!m_shell.hasProfile()) return out;
-    const QString id = m_shell.currentGameId();
+    const QString      id      = m_shell.currentGameId();
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
     if (!adapter || adapter->dataSubdir().isEmpty()) return out;
     out.dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
@@ -2780,20 +2982,17 @@ DeployFlow::GameData DeployFlow::gameData()
 static QHash<QString, QString> manifestOwners(const QString &manifestPath)
 {
     QHash<QString, QString> owners;
-    QFile mf(manifestPath);
+    QFile                   mf(manifestPath);
     if (!mf.open(QIODevice::ReadOnly)) return owners;
-    const auto man =
-        bethesda_deploy::manifestFromJson(QString::fromUtf8(mf.readAll()));
-    for (const auto &df : man.files)
-        owners.insert(df.rel.toLower(), df.sourceMod);
+    const auto man = bethesda_deploy::manifestFromJson(QString::fromUtf8(mf.readAll()));
+    for (const auto &df : man.files) owners.insert(df.rel.toLower(), df.sourceMod);
     return owners;
 }
 
 // The paths for skse_check::gather, which does the reading. Only the "where"
 // lives here: which exe this profile launches, where its Data/ is, and which
 // mod put each file there according to the deploy manifest.
-static skse_check::Facts gatherSkseFacts(const QString &id,
-                                         const QString &dataDir,
+static skse_check::Facts gatherSkseFacts(const QString &id, const QString &dataDir,
                                          const QString &manifestPath)
 {
     QString exe = Settings::gameExePath(id);
@@ -2804,8 +3003,7 @@ static skse_check::Facts gatherSkseFacts(const QString &id,
     // a game without one has no script extender plugins to check.
     const QString gameRoot = QFileInfo(dataDir).absolutePath();
 
-    return skse_check::gather(exe, gameRoot,
-                              dataDir + QStringLiteral("/SKSE/Plugins"),
+    return skse_check::gather(exe, gameRoot, dataDir + QStringLiteral("/SKSE/Plugins"),
                               manifestOwners(manifestPath));
 }
 
@@ -2813,11 +3011,11 @@ static skse_check::Facts gatherSkseFacts(const QString &id,
 // script-extender check has already read. Empty for a plugin that is not
 // installed, so the caller can stay quiet about it.
 static pe_info::Version declaredPluginVersion(const skse_check::Facts &facts,
-                                              const QString &pluginName)
+                                              const QString           &pluginName)
 {
     for (const skse_check::Plugin &p : facts.plugins)
-        if (p.declared.valid
-            && p.declared.name.compare(pluginName, Qt::CaseInsensitive) == 0)
+        if (p.declared.valid &&
+            p.declared.name.compare(pluginName, Qt::CaseInsensitive) == 0)
             return pe_info::decodeSkseVersion(p.declared.pluginVersion);
     return {};
 }
@@ -2828,8 +3026,7 @@ static pe_info::Version declaredPluginVersion(const skse_check::Facts &facts,
 // records serves both: reading every DLL twice is the kind of per-file work
 // this library cannot afford.
 static void deployedDataFindings(QWidget *parent, const QString &gameId,
-                                 const QString &modlistFile,
-                                 skse_check::Findings *skse,
+                                 const QString &modlistFile, skse_check::Findings *skse,
                                  kid_check::Findings *kid)
 {
     const GameAdapter *adapter = GameAdapterRegistry::find(gameId);
@@ -2871,30 +3068,30 @@ void DeployFlow::refreshScriptExtenderFlags()
     // Same split as the launch dialog: when the game kept a format an earlier
     // version introduced, the build the mod needs is for that version, and
     // the tooltip must not send anyone to update the game again.
-    const bool inherited = findings.formatSince.valid
-                        && !findings.formatSince.sameRuntime(findings.game);
+    const bool inherited =
+        findings.formatSince.valid && !findings.formatSince.sameRuntime(findings.game);
     const QString game  = findings.game.shortString();
     const QString since = findings.formatSince.shortString();
 
-    QHash<QString, QString> stale;   // mod label -> tooltip detail
+    QHash<QString, QString> stale; // mod label -> tooltip detail
     for (const skse_check::Stale &st : findings.stale) {
         if (st.mod.isEmpty()) continue;
-        const QString when = st.built.toString(QStringLiteral("yyyy-MM-dd"));
-        const bool refused = st.outcome == skse_check::Stale::Outcome::RefusedBySkse;
-        QString detail;
+        const QString when    = st.built.toString(QStringLiteral("yyyy-MM-dd"));
+        const bool    refused = st.outcome == skse_check::Stale::Outcome::RefusedBySkse;
+        QString       detail;
         if (st.declaredFor.valid) {
             const QString made = st.declaredFor.shortString();
-            detail = refused
-                ? T("skse_row_detail_for_refused").arg(st.file, when, made, game, since)
+            detail =
+                refused ? T("skse_row_detail_for_refused")
+                              .arg(st.file, when, made, game, since)
                 : inherited
-                      ? T("skse_row_detail_for_since").arg(st.file, when, made, since, game)
-                      : T("skse_row_detail_for").arg(st.file, when, made, game);
+                    ? T("skse_row_detail_for_since").arg(st.file, when, made, since, game)
+                    : T("skse_row_detail_for").arg(st.file, when, made, game);
         } else {
-            detail = refused
-                ? T("skse_row_detail_refused").arg(st.file, when, since)
-                : inherited
-                      ? T("skse_row_detail_since").arg(st.file, when, since, game)
-                      : T("skse_row_detail").arg(st.file, when, game);
+            detail = refused ? T("skse_row_detail_refused").arg(st.file, when, since)
+                     : inherited
+                         ? T("skse_row_detail_since").arg(st.file, when, since, game)
+                         : T("skse_row_detail").arg(st.file, when, game);
         }
         stale.insert(st.mod, detail);
     }
@@ -2906,21 +3103,21 @@ void DeployFlow::refreshScriptExtenderFlags()
         QString label = item->data(ModRole::CustomName).toString();
         if (label.isEmpty()) label = item->text();
 
-        const auto hit    = stale.constFind(label);
+        const auto hit     = stale.constFind(label);
         const bool isStale = hit != stale.constEnd();
-        item->setData(ModRole::ScriptExtenderStale,  isStale);
+        item->setData(ModRole::ScriptExtenderStale, isStale);
         item->setData(ModRole::ScriptExtenderDetail, isStale ? *hit : QString());
 
         // Composed the same way the mod-properties dialog composes it, plus
         // the detail. A later property edit rewrites it without this line;
         // the next deploy puts it back, and a missing tooltip is better than
         // a stale one that names the wrong game version.
-        QStringList tip;
+        QStringList   tip;
         const QString modPath = item->data(ModRole::ModPath).toString();
         const QString annot   = item->data(ModRole::Annotation).toString();
         if (!modPath.isEmpty()) tip << modPath;
-        if (!annot.isEmpty())   tip << annot;
-        if (isStale)            tip << *hit;
+        if (!annot.isEmpty()) tip << annot;
+        if (isStale) tip << *hit;
         item->setToolTip(tip.join(QStringLiteral("\n\n")));
     }
 
@@ -2931,15 +3128,14 @@ void DeployFlow::refreshScriptExtenderFlags()
     // version was read and how many rows matched a finding.
     if (findings.game.valid)
         qCInfo(logging::lcLaunch).nospace()
-            << "skse check: game=" << findings.game.shortString()
-            << " loader=" << (findings.loaderFile.isEmpty()
-                                  ? QStringLiteral("(none)") : findings.loaderFile)
+            << "skse check: game=" << findings.game.shortString() << " loader="
+            << (findings.loaderFile.isEmpty() ? QStringLiteral("(none)")
+                                              : findings.loaderFile)
             << (findings.missingLoader ? QStringLiteral(" (missing)") : QString())
             << " dbFormat=" << findings.databaseFormat
             << " since=" << findings.formatSince.shortString()
             << " anchor=" << findings.anchor.toString(Qt::ISODate)
-            << " stale=" << findings.stale.size()
-            << " refused=" << findings.refused
+            << " stale=" << findings.stale.size() << " refused=" << findings.refused
             << " marked=" << stale.size();
 }
 
@@ -2961,8 +3157,8 @@ bool DeployFlow::confirmLaunchIfWarnings()
 
     const QString     gameId       = m_shell.currentGameId();
     const QStringList acknowledged = Settings::acknowledgedDlls(gameId);
-    auto warnings = launch_warnings::scan(m_shell.model().all(),
-                                          m_shell.forbidden(), gameId, acknowledged);
+    auto warnings = launch_warnings::scan(m_shell.model().all(), m_shell.forbidden(),
+                                          gameId, acknowledged);
 
     // What the deployed Data/ says: script-extender plugins against the
     // installed game, and configs a distributor no longer reads where they
@@ -2971,8 +3167,8 @@ bool DeployFlow::confirmLaunchIfWarnings()
     // part of an update check.
     skse_check::Findings skse;
     kid_check::Findings  kid;
-    deployedDataFindings(m_shell.dialogParent(), gameId, m_shell.modlistPath(),
-                         &skse, &kid);
+    deployedDataFindings(m_shell.dialogParent(), gameId, m_shell.modlistPath(), &skse,
+                         &kid);
     launch_warnings::addScriptExtender(warnings, skse, m_shell.model().all(),
                                        Settings::acknowledgedSksePlugins(gameId));
     launch_warnings::addStrayConfigs(warnings, kid);
@@ -2983,21 +3179,19 @@ bool DeployFlow::confirmLaunchIfWarnings()
     // returns empty for a game with no such folder, which keeps this quiet
     // everywhere it does not apply.
     const GameAdapter *adapter = GameAdapterRegistry::find(gameId);
-    const QString dataDir =
+    const QString      dataDir =
         adapter && !adapter->dataSubdir().isEmpty()
-            ? bethesdaResolveDataDir(m_shell.dialogParent(), gameId, adapter,
-                                     /*allowPrompt=*/false)
-            : QString();
-    const QString myGames = dataDir.isEmpty()
-                                ? QString()
-                                : resolveBethesdaIniDir(gameId, adapter, dataDir);
+                 ? bethesdaResolveDataDir(m_shell.dialogParent(), gameId, adapter,
+                                          /*allowPrompt=*/false)
+                 : QString();
+    const QString myGames =
+        dataDir.isEmpty() ? QString() : resolveBethesdaIniDir(gameId, adapter, dataDir);
     if (!myGames.isEmpty()) {
         QStringList willLoad = m_shell.loadOrder();
         // The game reads its Creation Club list whatever the manager wrote,
         // and no load order names one; without these every save looks like it
         // is missing the Fishing plugin.
-        willLoad += save_check::creationClubPlugins(
-            bethesdaGameRoot(adapter, dataDir));
+        willLoad += save_check::creationClubPlugins(bethesdaGameRoot(adapter, dataDir));
         // And the game's own list, which is not the same as the managed one:
         // .esl files can be active there and untracked here, and every one of
         // those would otherwise be reported as a mod the save has lost.
@@ -3006,8 +3200,7 @@ bool DeployFlow::confirmLaunchIfWarnings()
         launch_warnings::addSaveCheck(
             warnings,
             save_check::evaluate(
-                save_check::readNewest(myGames + QStringLiteral("/Saves")),
-                willLoad));
+                save_check::readNewest(myGames + QStringLiteral("/Saves")), willLoad));
     }
 
     if (warnings.total() == 0) return true;
@@ -3040,7 +3233,7 @@ bool DeployFlow::confirmLaunchIfWarnings()
     // user had answered with Cancel.
     qCInfo(logging::lcLaunch).nospace()
         << "launch warnings: " << warnings.total() << " shown, user chose "
-        << (choice.proceed      ? "launch"
+        << (choice.proceed        ? "launch"
             : choice.checkUpdates ? "check for updates (launch abandoned)"
                                   : "cancel (launch abandoned)");
     return choice.proceed;
@@ -3059,13 +3252,13 @@ void DeployFlow::onLaunchOpenMW()
     offerGroundcover(openmw_paths::configDir());
     // After the guards, so a cancelled warning dialog never stands the button
     // down. Released again below when nothing starts.
-    emit launchStarted();
-    const QString id = m_shell.currentGameId();
-    QString path = m_shell.openmwPath();
-    if (!launchProgram(path,
-                       [id](const QString &p) { Settings::setOpenmwPath(id, p); },
-                       "openmw", T("launch_locate_openmw"),
-                       /*monitored=*/true))
+    emit          launchStarted();
+    const QString id   = m_shell.currentGameId();
+    QString       path = m_shell.openmwPath();
+    if (!launchProgram(
+            path, [id](const QString &p) { Settings::setOpenmwPath(id, p); }, "openmw",
+            T("launch_locate_openmw"),
+            /*monitored=*/true))
         emit launchFinished();
     m_shell.setOpenmwPath(path);
 }
@@ -3080,12 +3273,12 @@ void DeployFlow::onLaunchOpenMWLauncher()
     // "Launching…" from the click, watched by process name so it lasts while
     // the launcher is up rather than a fixed half minute. After the guards, so
     // a cancelled warning dialog never stands the button down.
-    emit launcherStarted();
-    const QString id = m_shell.currentGameId();
-    QString path = m_shell.openmwLauncherPath();
-    if (launchProgram(path,
-                      [id](const QString &p) { Settings::setOpenmwLauncherPath(id, p); },
-                      "openmw-launcher", T("launch_locate_launcher")))
+    emit          launcherStarted();
+    const QString id   = m_shell.currentGameId();
+    QString       path = m_shell.openmwLauncherPath();
+    if (launchProgram(
+            path, [id](const QString &p) { Settings::setOpenmwLauncherPath(id, p); },
+            "openmw-launcher", T("launch_locate_launcher")))
         watchLauncher(
             openmw_paths::processNameFor(path, QStringLiteral("openmw-launcher")));
     else
@@ -3106,8 +3299,9 @@ void DeployFlow::onLaunchOpenMWLauncher()
 static bool launchViaGog(const QString &gogExe)
 {
     if (gogExe.isEmpty() || !QFile::exists(gogExe)) {
-        qCWarning(logging::lcLaunch) << "launch gog: no exe at"
-                                     << (gogExe.isEmpty() ? QStringLiteral("(none)") : gogExe);
+        qCWarning(logging::lcLaunch)
+            << "launch gog: no exe at"
+            << (gogExe.isEmpty() ? QStringLiteral("(none)") : gogExe);
         return false;
     }
 
@@ -3119,7 +3313,7 @@ static bool launchViaGog(const QString &gogExe)
         << (appId.isEmpty() ? QStringLiteral("(not in Heroic)") : appId);
     if (!appId.isEmpty()) {
         const QString url = "heroic://launch/gog/" + appId;
-        if (subprocess::startDetached("xdg-open",  {url})) {
+        if (subprocess::startDetached("xdg-open", {url})) {
             qCInfo(logging::lcLaunch) << "launch gog: handed" << url
                                       << "to the desktop (Heroic reports nothing back)";
             return true;
@@ -3129,9 +3323,10 @@ static bool launchViaGog(const QString &gogExe)
             qCInfo(logging::lcLaunch) << "launch gog: ran heroic launch" << appId;
             return true;
         }
-        if (subprocess::startDetached("flatpak", {"run",
-                "com.heroicgameslauncher.hgl", "launch", appId})) {
-            qCInfo(logging::lcLaunch) << "launch gog: ran the Heroic flatpak for" << appId;
+        if (subprocess::startDetached(
+                "flatpak", {"run", "com.heroicgameslauncher.hgl", "launch", appId})) {
+            qCInfo(logging::lcLaunch)
+                << "launch gog: ran the Heroic flatpak for" << appId;
             return true;
         }
         qCWarning(logging::lcLaunch) << "launch gog: nothing could reach Heroic";
@@ -3157,22 +3352,24 @@ static bool launchGogExeDirectly(const QString &gogExe)
 {
     if (gogExe.isEmpty() || !QFile::exists(gogExe)) return false;
     const QString installDir = QFileInfo(gogExe).path();
-    const QString prefix = store_scan::heroicPrefixForInstall(installDir);
-    const store_scan::HeroicRunner runner = store_scan::heroicRunnerForInstall(installDir);
+    const QString prefix     = store_scan::heroicPrefixForInstall(installDir);
+    const store_scan::HeroicRunner runner =
+        store_scan::heroicRunnerForInstall(installDir);
     const heroic_launch::Command cmd = heroic_launch::build(runner, prefix, gogExe);
     qCInfo(logging::lcLaunch).nospace()
         << "launch gog direct: prefix="
         << (prefix.isEmpty() ? QStringLiteral("(none)") : prefix)
         << " runner=" << (runner.bin.isEmpty() ? QStringLiteral("(none)") : runner.bin)
         << " type=" << (runner.type.isEmpty() ? QStringLiteral("(none)") : runner.type)
-        << " app=" << (runner.appName.isEmpty() ? QStringLiteral("(none)") : runner.appName);
+        << " app="
+        << (runner.appName.isEmpty() ? QStringLiteral("(none)") : runner.appName);
     if (!cmd.valid()) {
         qCInfo(logging::lcLaunch)
             << "launch gog direct: not enough to build a command, asking Heroic instead";
         return false;
     }
-    const bool ok = subprocess::startDetachedWithEnv(cmd.program, cmd.args,
-                                                     cmd.env, cmd.workingDir);
+    const bool ok =
+        subprocess::startDetachedWithEnv(cmd.program, cmd.args, cmd.env, cmd.workingDir);
     qCInfo(logging::lcLaunch).nospace()
         << "launch gog direct: " << cmd.program << " " << cmd.args.join(QLatin1Char(' '))
         << " -> " << ok;
@@ -3182,7 +3379,8 @@ static bool launchGogExeDirectly(const QString &gogExe)
 // Find this game's script-extender loader (OBSE/SKSE/...) in `installDir`, if
 // installed - preferred over the raw game exe for a direct launch so
 // script-extender mods load.  Empty if none is present.
-static QString findScriptExtenderLoader(const GameAdapter *adapter, const QString &installDir)
+static QString findScriptExtenderLoader(const GameAdapter *adapter,
+                                        const QString     &installDir)
 {
     if (!adapter || installDir.isEmpty()) return {};
     for (const QString &name : adapter->scriptExtenderLoaders()) {
@@ -3206,8 +3404,8 @@ static bool dispatchSteamUrl(QWidget *parent, const QString &url)
         qCInfo(logging::lcLaunch) << "launch: xdg-open" << url;
         return true;
     }
-    qCWarning(logging::lcLaunch) << "launch: xdg-open failed for" << url
-                                 << "- falling back to the steam binary";
+    qCWarning(logging::lcLaunch)
+        << "launch: xdg-open failed for" << url << "- falling back to the steam binary";
     if (subprocess::startDetached("steam", {url})) {
         qCInfo(logging::lcLaunch) << "launch: steam" << url;
         return true;
@@ -3276,11 +3474,10 @@ static ProtonLaunch launchViaProton(QWidget *parent, const QString &appId,
     }
 
     qCInfo(logging::lcLaunch).nospace()
-        << "proton: " << runner << " run " << exePath
-        << " (prefix " << compatdata << ")";
+        << "proton: " << runner << " run " << exePath << " (prefix " << compatdata << ")";
     const bool ok = subprocess::startDetachedWithEnv(
         runner, {QStringLiteral("run"), exePath},
-        {{QStringLiteral("STEAM_COMPAT_DATA_PATH"),          compatdata},
+        {{QStringLiteral("STEAM_COMPAT_DATA_PATH"), compatdata},
          {QStringLiteral("STEAM_COMPAT_CLIENT_INSTALL_PATH"), steamClient}},
         // Working dir beside the exe: the extender resolves the game binary
         // and its own DLLs relative to where it starts.
@@ -3308,28 +3505,36 @@ void DeployFlow::launchWhenSteamReady(const QString &appId, const QString &loade
         qCWarning(logging::lcLaunch)
             << "launch game: found" << loader
             << "but could not build a Proton command - falling back to Steam";
-        if (dispatchSteamUrl(parent, "steam://rungameid/" + appId)) watchLaunch(gameExe);
-        else emit launchFinished();   // nothing started, so release the button
+        if (dispatchSteamUrl(parent, "steam://rungameid/" + appId))
+            watchLaunch(gameExe);
+        else
+            emit launchFinished(); // nothing started, so release the button
     };
 
     const steam_client::State now = steam_client::state();
-    if (steam_client::next(now, 0) == steam_client::Next::Go) { run(); return; }
-    if (m_steamWait) {            // already waiting: one Steam, one game
+    if (steam_client::next(now, 0) == steam_client::Next::Go) {
+        run();
+        return;
+    }
+    if (m_steamWait) { // already waiting: one Steam, one game
         m_steamWait->raise();
         m_steamWait->activateWindow();
         return;
     }
     if (!now.running) {
-        qCInfo(logging::lcLaunch) << "launch game: Steam is not running - starting it first";
-        if (!subprocess::startDetached(QStringLiteral("steam"), {QStringLiteral("-silent")})
-            && !subprocess::startDetached(QStringLiteral("xdg-open"),
-                                          {QStringLiteral("steam://open/main")})) {
+        qCInfo(logging::lcLaunch)
+            << "launch game: Steam is not running - starting it first";
+        if (!subprocess::startDetached(QStringLiteral("steam"),
+                                       {QStringLiteral("-silent")}) &&
+            !subprocess::startDetached(QStringLiteral("xdg-open"),
+                                       {QStringLiteral("steam://open/main")})) {
             qCWarning(logging::lcLaunch) << "launch game: could not start Steam";
             ui::warn(parent, T("launch_error_title"), T("launch_steam_cannot_start"));
             return;
         }
     } else {
-        qCInfo(logging::lcLaunch) << "launch game: Steam is up but not signed in - waiting";
+        qCInfo(logging::lcLaunch)
+            << "launch game: Steam is up but not signed in - waiting";
     }
 
     // Non-modal, with the window usable behind it; polled, never blocking.
@@ -3337,7 +3542,8 @@ void DeployFlow::launchWhenSteamReady(const QString &appId, const QString &loade
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowTitle(T("launch_steam_wait_title"));
     auto *lay = new QVBoxLayout(dlg);
-    auto *label = new QLabel(T("launch_steam_wait_body").arg(m_shell.currentGameName()), dlg);
+    auto *label =
+        new QLabel(T("launch_steam_wait_body").arg(m_shell.currentGameName()), dlg);
     label->setWordWrap(true);
     lay->addWidget(label);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, dlg);
@@ -3356,9 +3562,9 @@ void DeployFlow::launchWhenSteamReady(const QString &appId, const QString &loade
             return;
         case steam_client::Next::Go: {
             timer->stop();
-            qCInfo(logging::lcLaunch) << "launch game: Steam ready after"
-                                      << waited->elapsed() << "ms";
-            const auto go = run;   // the lambda owning `run` goes with the dialog
+            qCInfo(logging::lcLaunch)
+                << "launch game: Steam ready after" << waited->elapsed() << "ms";
+            const auto go = run; // the lambda owning `run` goes with the dialog
             dlg->accept();
             go();
             return;
@@ -3369,7 +3575,7 @@ void DeployFlow::launchWhenSteamReady(const QString &appId, const QString &loade
                                          << waited->elapsed() << "ms - not launching";
             dlg->reject();
             ui::warn(parent, T("launch_error_title"), T("launch_steam_timeout"));
-            emit launchFinished();   // launchGameNow handed the outcome over
+            emit launchFinished(); // launchGameNow handed the outcome over
             return;
         }
     });
@@ -3390,25 +3596,24 @@ void DeployFlow::onLaunchSteamLauncher()
     // leaving this out meant Launcher played the set deployed last time
     // while Start played the current one, with nothing saying why they
     // differed.
-    maybeDeployBeforeLaunch(id,
-                            [this, id] { launchLauncherNow(id); },
-                            [this] { emit launcherFinished(); });
+    maybeDeployBeforeLaunch(
+        id, [this, id] { launchLauncherNow(id); }, [this] { emit launcherFinished(); });
 }
 
 void DeployFlow::launchLauncherNow(const QString &id)
 {
-    const QString appId  = GameProfileRegistry::steamAppId(id);
+    const QString appId = GameProfileRegistry::steamAppId(id);
     qCInfo(logging::lcLaunch).nospace()
         << "launch launcher: game=" << id << " appId=" << appId;
 
     // Every path out of here that does not arm a watch on the launcher
     // releases the button again - the guard launchGameNow uses, so no return
     // forgets.
-    bool handedOff = false;
-    const auto release = qScopeGuard([this, &handedOff] {
+    bool       handedOff = false;
+    const auto release   = qScopeGuard([this, &handedOff] {
         if (!handedOff) emit launcherFinished();
     });
-    const auto watch = [this, &handedOff](const QString &exe) {
+    const auto watch     = [this, &handedOff](const QString &exe) {
         handedOff = true;
         watchLauncher(QFileInfo(exe).fileName());
     };
@@ -3425,7 +3630,8 @@ void DeployFlow::launchLauncherNow(const QString &id)
         if (launchGogExeDirectly(gogExe) || launchViaGog(gogExe))
             watch(gogExe);
         else
-            ui::warn(m_shell.dialogParent(), T("launch_error_title"), T("launch_error_body").arg(gogExe));
+            ui::warn(m_shell.dialogParent(), T("launch_error_title"),
+                     T("launch_error_body").arg(gogExe));
         return;
     }
 
@@ -3442,8 +3648,8 @@ void DeployFlow::launchLauncherNow(const QString &id)
     const QString launcherPath = GameProfileRegistry::findSteamLauncherExe(id);
     const QString steamExe     = GameProfileRegistry::findSteamGameExe(id);
     const bool    launcherHere = !launcherPath.isEmpty() && QFile::exists(launcherPath);
-    const bool    steamPresent = launcherHere
-                              || (!steamExe.isEmpty() && QFile::exists(steamExe));
+    const bool    steamPresent =
+        launcherHere || (!steamExe.isEmpty() && QFile::exists(steamExe));
     if (!appId.isEmpty() && steamPresent) {
         // Steam runs the game's default launch option, which for the Bethesda
         // titles is the launcher: watch for that one, or for the game itself
@@ -3475,7 +3681,8 @@ void DeployFlow::launchLauncherNow(const QString &id)
     if (subprocess::startDetached(path, {}))
         watch(path);
     else
-        ui::warn(m_shell.dialogParent(), T("launch_error_title"), T("launch_error_body").arg(path));
+        ui::warn(m_shell.dialogParent(), T("launch_error_title"),
+                 T("launch_error_body").arg(path));
 }
 
 // Resolve the two paths an OpenGothic launch needs, asking only for what is
@@ -3485,8 +3692,8 @@ void DeployFlow::launchLauncherNow(const QString &id)
 // Kept together because neither is useful alone, and because both are stored
 // under keys that already exist: the engine is this profile's "game exe" (it
 // IS what gets run) and the root is its data dir (it IS what mods deploy into).
-bool opengothicResolvePaths(QWidget *parent, const QString &id,
-                            QString &engine, QString &root)
+bool opengothicResolvePaths(QWidget *parent, const QString &id, QString &engine,
+                            QString &root)
 {
     root = Settings::dataDir(id);
     if (!opengothic::isGameRoot(root)) {
@@ -3514,7 +3721,7 @@ bool opengothicResolvePaths(QWidget *parent, const QString &id,
         if (found.size() == 1) {
             root = found.first();
         } else if (found.size() > 1) {
-            bool ok = false;
+            bool          ok     = false;
             const QString picked = QInputDialog::getItem(
                 parent, T("gothic_title"), T("gothic_pick_install"), found, 0,
                 /*editable=*/false, &ok);
@@ -3524,11 +3731,14 @@ bool opengothicResolvePaths(QWidget *parent, const QString &id,
     bool asked = false;
     while (!opengothic::isGameRoot(root)) {
         if (!asked) ui::info(parent, T("gothic_title"), T("gothic_locate_game"));
-        asked = true;
+        asked                = true;
         const QString picked = QFileDialog::getExistingDirectory(
             parent, T("gothic_locate_game_dialog"), QDir::homePath());
         if (picked.isEmpty()) return false;
-        if (opengothic::isGameRoot(picked)) { root = picked; break; }
+        if (opengothic::isGameRoot(picked)) {
+            root = picked;
+            break;
+        }
 
         // The engine, offered as the game. This is the mistake to expect: it is
         // the folder they just downloaded, and the profile is named after it.
@@ -3549,17 +3759,19 @@ bool opengothicResolvePaths(QWidget *parent, const QString &id,
         QStringList near = opengothic::findGameRoots(picked);
         if (near.isEmpty())
             near = opengothic::findGameRoots(QFileInfo(picked).absolutePath());
-        if (!near.isEmpty()
-            && ui::confirm(parent, T("gothic_title"),
-                           T("gothic_found_nearby").arg(QDir::toNativeSeparators(near.first())))) {
+        if (!near.isEmpty() &&
+            ui::confirm(
+                parent, T("gothic_title"),
+                T("gothic_found_nearby").arg(QDir::toNativeSeparators(near.first())))) {
             root = near.first();
             break;
         }
 
         // Wrong folder for no reason we can name (people pick system/ or Data/),
         // so say what was looked for.
-        if (!ui::confirm(parent, T("gothic_title"),
-                         T("gothic_not_a_game_root").arg(QDir::toNativeSeparators(picked))))
+        if (!ui::confirm(
+                parent, T("gothic_title"),
+                T("gothic_not_a_game_root").arg(QDir::toNativeSeparators(picked))))
             return false;
     }
     Settings::setDataDir(id, root);
@@ -3571,8 +3783,8 @@ bool opengothicResolvePaths(QWidget *parent, const QString &id,
         engine = opengothic::findEngine(opengothic::engineSearchHints(root));
         if (engine.isEmpty()) {
             ui::info(parent, T("gothic_title"), T("gothic_locate_engine"));
-            engine = QFileDialog::getOpenFileName(parent, T("gothic_locate_engine_dialog"),
-                                                  QDir::homePath());
+            engine = QFileDialog::getOpenFileName(
+                parent, T("gothic_locate_engine_dialog"), QDir::homePath());
             if (engine.isEmpty()) return false;
         }
         Settings::setGameExePath(id, engine);
@@ -3651,8 +3863,8 @@ void DeployFlow::onStartScriptHook()
 
 void DeployFlow::onLaunchGame()
 {
-    const QString id    = m_shell.currentGameId();
-    const QString appId = GameProfileRegistry::steamAppId(id);
+    const QString      id      = m_shell.currentGameId();
+    const QString      appId   = GameProfileRegistry::steamAppId(id);
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
     qCInfo(logging::lcLaunch).nospace()
         << "launch game: game=" << id << " appId=" << appId
@@ -3667,9 +3879,8 @@ void DeployFlow::onLaunchGame()
     // to the current list before the game starts (best-effort; it only waits
     // when a Creation the game downloaded is being copied into the library,
     // behind a progress dialog). The launch itself follows in launchGameNow.
-    maybeDeployBeforeLaunch(id,
-                            [this, id] { launchGameNow(id); },
-                            [this] { emit launchFinished(); });
+    maybeDeployBeforeLaunch(
+        id, [this, id] { launchGameNow(id); }, [this] { emit launchFinished(); });
 }
 
 void DeployFlow::watchLaunch(const QString &gameExe)
@@ -3801,7 +4012,7 @@ void DeployFlow::watchLaunch(const QString &gameExe)
 // until its window is closed or it has started the game and quit.
 void DeployFlow::watchLauncher(const QString &launcherExe)
 {
-    if (launcherExe.isEmpty()) return;   // nothing to watch: the short hold applies
+    if (launcherExe.isEmpty()) return; // nothing to watch: the short hold applies
     struct Watch {
         QString                exe, gameName;
         QElapsedTimer          clock;
@@ -3837,8 +4048,8 @@ void DeployFlow::watchLauncher(const QString &launcherExe)
                 << w->sight.lastSeenMs / 1000 << " s";
         } else {
             qCWarning(logging::lcLaunch).nospace()
-                << "launcher watch: " << w->exe << " never appeared in "
-                << now / 1000 << " s";
+                << "launcher watch: " << w->exe << " never appeared in " << now / 1000
+                << " s";
             m_shell.showStatus(T("launcher_watch_never_started").arg(w->gameName), 10000);
         }
         // The app's knowledge of this launcher ends here, so the button comes back.
@@ -3850,7 +4061,7 @@ void DeployFlow::watchLauncher(const QString &launcherExe)
 
 void DeployFlow::launchGameNow(const QString &id)
 {
-    const QString appId = GameProfileRegistry::steamAppId(id);
+    const QString      appId   = GameProfileRegistry::steamAppId(id);
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
 
     // Every path out of here that does NOT start something has to release the
@@ -3858,8 +4069,8 @@ void DeployFlow::launchGameNow(const QString &id)
     // unresolved OpenGothic pair, a missing exe. One guard rather than an emit
     // per return: `handedOff` is set wherever something really was started, or
     // taken over by launchWhenSteamReady.
-    bool handedOff = false;
-    const auto release = qScopeGuard([this, &handedOff] {
+    bool       handedOff = false;
+    const auto release   = qScopeGuard([this, &handedOff] {
         if (!handedOff) emit launchFinished();
     });
 
@@ -3884,12 +4095,14 @@ void DeployFlow::launchGameNow(const QString &id)
         // one makes the engine log "no file in path" and fall back to vanilla,
         // which looks exactly like the mods not working.
         const QString iniName = opengothic::generatedIniName();
-        const bool haveIni = QFileInfo::exists(
-            QDir(root).filePath(QStringLiteral("system/") + iniName));
-        const QStringList args = opengothic::launchArgs(root, haveIni ? iniName : QString());
+        const bool    haveIni =
+            QFileInfo::exists(QDir(root).filePath(QStringLiteral("system/") + iniName));
+        const QStringList args =
+            opengothic::launchArgs(root, haveIni ? iniName : QString());
         qCInfo(logging::lcLaunch) << "launch game: opengothic" << engine << args;
         if (!subprocess::startDetached(engine, args))
-            ui::warn(m_shell.dialogParent(), T("launch_error_title"), T("launch_error_body").arg(engine));
+            ui::warn(m_shell.dialogParent(), T("launch_error_title"),
+                     T("launch_error_body").arg(engine));
         else
             handedOff = true;
         return;
@@ -3916,7 +4129,8 @@ void DeployFlow::launchGameNow(const QString &id)
     if (!gogExe.isEmpty() && QFile::exists(gogExe)) {
         const bool ok = launchGogExeDirectly(gogExe) || launchViaGog(gogExe);
         if (!ok) {
-            ui::warn(m_shell.dialogParent(), T("launch_error_title"), T("launch_error_body").arg(gogExe));
+            ui::warn(m_shell.dialogParent(), T("launch_error_title"),
+                     T("launch_error_body").arg(gogExe));
             return;
         }
         handedOff = true;
@@ -3930,7 +4144,8 @@ void DeployFlow::launchGameNow(const QString &id)
     // -- 2. Steam - confirmed installed (exe found in Steam library) ---
     const QString steamExe = GameProfileRegistry::findSteamGameExe(id);
     qCInfo(logging::lcLaunch) << "launch game: steam exe ="
-                              << (steamExe.isEmpty() ? QStringLiteral("(not found)") : steamExe);
+                              << (steamExe.isEmpty() ? QStringLiteral("(not found)")
+                                                     : steamExe);
     if (!appId.isEmpty() && !steamExe.isEmpty() && QFile::exists(steamExe)) {
         // Script extender first, when one is actually sitting beside the exe.
         //
@@ -3965,7 +4180,7 @@ void DeployFlow::launchGameNow(const QString &id)
         qCInfo(logging::lcLaunch) << "launch game: exe not confirmed on disk,"
                                   << "asking Steam to run" << appId << "anyway";
         if (dispatchSteamUrl(m_shell.dialogParent(), "steam://rungameid/" + appId))
-            handedOff = true;   // no exe name to poll for, so nothing watches it
+            handedOff = true; // no exe name to poll for, so nothing watches it
         return;
     }
 
@@ -3982,11 +4197,11 @@ void DeployFlow::launchGameNow(const QString &id)
     // (non-Steam) launch.  On Steam the extender's own steam loader auto-loads
     // on the normal rungameid launch above, so paths 2/3 need no change.
     const QString seLoader = findScriptExtenderLoader(adapter, QFileInfo(exePath).path());
-    const QString toRun = seLoader.isEmpty() ? exePath : seLoader;
-    if (!seLoader.isEmpty())
-        m_shell.showStatus(T("launch_with_script_extender"), 3000);
+    const QString toRun    = seLoader.isEmpty() ? exePath : seLoader;
+    if (!seLoader.isEmpty()) m_shell.showStatus(T("launch_with_script_extender"), 3000);
     if (!subprocess::startDetached(toRun, {}))
-        ui::warn(m_shell.dialogParent(), T("launch_error_title"), T("launch_error_body").arg(toRun));
+        ui::warn(m_shell.dialogParent(), T("launch_error_title"),
+                 T("launch_error_body").arg(toRun));
     else
         handedOff = true;
 }

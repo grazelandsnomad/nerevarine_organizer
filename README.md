@@ -132,6 +132,11 @@ Bug reports and pull requests are welcome.
 | TES3 `.bsa` TOC reader (conflict inspector) | `src/bsareader.cpp` |
 | Which mod wins a shared file (load-order aware) | `src/conflict_direction.cpp` |
 | TES4-family record reader (plugin-level clashes) | `src/plugin_records.cpp` |
+| Deleted references DynDOLOD stops on (exterior, Skyrim.esm's) | `src/plugin_deleted.cpp` |
+| A Windows tool in the game's Proton prefix: prefix, runner, command | `src/proton_tools.cpp` |
+| TexGen / DynDOLOD / xLODGen / xEdit presets and their verdicts | `src/tool_presets.cpp` |
+| What must hold before TexGen and DynDOLOD run | `src/lod_preflight.cpp` |
+| Tools menu: Generate LODs wizard, Run a tool, Tool folders | `src/lod_flow.cpp` |
 | Backup / cross-FS copy + verify | `src/safe_fs.cpp` |
 | Same-modpage auto-link, dep resolver | `src/deps_resolver.cpp` |
 | TES3 plugin parsing + recursive data scan | `src/pluginparser.cpp` |

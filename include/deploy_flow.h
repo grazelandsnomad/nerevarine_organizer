@@ -27,15 +27,17 @@ public:
     explicit DeployFlow(WindowShell &shell, QObject *parent = nullptr);
 
 public slots:
-    void onDeployBethesda();        // experimental: link enabled mods into a Bethesda game's Data/
-    void onUndeployBethesda();      // revert a Bethesda deployment, restoring the original game files
-    void onInspectDeployment();     // read-only diagnostics: resolved paths + manifest state
-    void onTuneSkyrimIni();         // BethINI-style INI tweaks for Skyrim SE
+    void
+    onDeployBethesda(); // experimental: link enabled mods into a Bethesda game's Data/
+    void
+    onUndeployBethesda(); // revert a Bethesda deployment, restoring the original game files
+    void onInspectDeployment(); // read-only diagnostics: resolved paths + manifest state
+    void onTuneSkyrimIni();     // BethINI-style INI tweaks for Skyrim SE
     void onLaunchOpenMW();
     void onLaunchOpenMWLauncher();
-    void onLaunchGame();            // generic launch for non-Morrowind games
-    void onLaunchSteamLauncher();   // launches the game's official launcher
-    void onStartScriptHook();       // runs a script hook's launcher into the running game
+    void onLaunchGame();          // generic launch for non-Morrowind games
+    void onLaunchSteamLauncher(); // launches the game's official launcher
+    void onStartScriptHook();     // runs a script hook's launcher into the running game
 
 public:
     // Bethesda profiles only load what is physically in the game's Data
@@ -69,14 +71,13 @@ public:
     // launch without deploying, or cancel (see StaleDeployAnswer). `then` runs
     // once Data/ is ready; `onCancel` runs if the user cancels the prompt.
     enum class StaleDeployAnswer { DeployAndLaunch, LaunchWithoutDeploy, Cancel };
-    void maybeDeployBeforeLaunch(const QString &id,
-                                 std::function<void()> then = {},
+    void maybeDeployBeforeLaunch(const QString &id, std::function<void()> then = {},
                                  std::function<void()> onCancel = {});
     // The question maybeDeployBeforeLaunch asks when an existing deployment is
     // stale. A message box by default (when a dialogParent exists); a test
     // answers it instead.
-    void setStaleDeployQuestion(
-        std::function<StaleDeployAnswer(const QString &dataDir)> ask);
+    void
+    setStaleDeployQuestion(std::function<StaleDeployAnswer(const QString &dataDir)> ask);
     // The current game's script hook launcher (GameAdapter::scriptHookLauncher)
     // in the folder the last deploy went to, or empty: the game names none,
     // nothing was deployed, or the file is not there. One listing of the game
@@ -134,9 +135,9 @@ public:
     void scheduleCreationsCheck();
     void checkCreations();
     struct AdoptionReport {
-        QStringList added;    // titles now in the library
-        QStringList files;    // "title: file" lines, for Show Details
-        QStringList failed;   // one finished sentence each
+        QStringList added;  // titles now in the library
+        QStringList files;  // "title: file" lines, for Show Details
+        QStringList failed; // one finished sentence each
     };
     // Move the planned downloads into the mod library and turn their rows
     // installed, off the UI thread: behind the deploy overlay, or a
@@ -146,6 +147,21 @@ public:
     // them.
     void adoptCreations(const creations::Paths &paths, const creations::Plan &plan,
                         bool modal, std::function<void(const AdoptionReport &)> then);
+
+    // The deploy without its questions, for a flow that has already asked
+    // its own (the LOD wizard, which must have Data/ hold the list before and
+    // after each tool run): Data/ resolved without a prompt, the load order
+    // reconciled and saved, the game's downloads taken over, then the worker
+    // behind the overlay. With `quiet` the summary box is not shown; `then`
+    // runs on the UI thread with the outcome either way, also when nothing
+    // could be deployed (ok = false, summary says why).
+    struct DeployReport {
+        bool    ok = false;
+        QString summary;
+        QString details;
+        int     heldBack = 0;
+    };
+    void deployNow(bool quiet, std::function<void(const DeployReport &)> then);
 
 signals:
     // The Start button's state, so the window can stand it down and stop a
@@ -175,7 +191,9 @@ private:
     // The deploy proper, once the game's downloads have moved: gathers the
     // sources again (rows changed hands) and runs the worker.
     void deployAfterAdoption(const QString &id, const GameAdapter *adapter,
-                             const QString &dataDir, const AdoptionReport &adopted);
+                             const QString &dataDir, const AdoptionReport &adopted,
+                             bool                                      quiet = false,
+                             std::function<void(const DeployReport &)> then  = {});
     // onLaunchGame after the pre-launch re-sync.
     void launchGameNow(const QString &id);
     // onLaunchSteamLauncher after the same pre-launch re-sync: a launcher is
@@ -191,8 +209,7 @@ private:
     // Returns whether something was started; the caller owns the button
     // signals for the failure paths. A monitored launch still emits
     // launchMonitored itself and launchFinished when the process quits.
-    bool launchProgram(QString &storedPath,
-                       std::function<void(const QString &)> savePath,
+    bool launchProgram(QString &storedPath, std::function<void(const QString &)> savePath,
                        const QString &execName, const QString &locateTitle,
                        bool monitored = false);
     // Start for the nv-rs profile (nvrs.h): the program remembered, found or
@@ -205,7 +222,7 @@ private:
     // (steam_client.h says why it has to be).
     void              launchWhenSteamReady(const QString &appId, const QString &loader,
                                            const QString &gameExe);
-    QPointer<QDialog> m_steamWait;   // the wait in progress, if any
+    QPointer<QDialog> m_steamWait; // the wait in progress, if any
 
     // Watch what Start just started: poll /proc for `gameExe` and, when the
     // game never appears or is gone again within seconds, say so with what the
@@ -219,11 +236,11 @@ private:
     void    watchLauncher(const QString &launcherExe);
     QTimer *m_launcherWatchTimer = nullptr;
 
-    WindowShell &m_shell;
-    QTimer      *m_deployProgressTimer = nullptr;
-    QTimer      *m_deployHintTimer     = nullptr;
-    QTimer      *m_creationsTimer      = nullptr;
-    QSet<QString> m_creationsTold;     // downloads already announced this session
+    WindowShell  &m_shell;
+    QTimer       *m_deployProgressTimer = nullptr;
+    QTimer       *m_deployHintTimer     = nullptr;
+    QTimer       *m_creationsTimer      = nullptr;
+    QSet<QString> m_creationsTold; // downloads already announced this session
     // Pre-launch sanity check "don't warn again this session" - cleared on
     // restart so a new install pass re-validates.
     bool m_suppressLaunchSanityCheck = false;
@@ -234,6 +251,6 @@ private:
     // Whether offerGroundcover asked this session, whatever the answer.
     bool m_groundcoverAsked = false;
 
-    game_runtime::Probe m_gameRuntime;      // cached; see gameRuntimeProbe()
-    QString             m_gameRuntimeFor;   // profile id the cache is for
+    game_runtime::Probe m_gameRuntime;    // cached; see gameRuntimeProbe()
+    QString             m_gameRuntimeFor; // profile id the cache is for
 };

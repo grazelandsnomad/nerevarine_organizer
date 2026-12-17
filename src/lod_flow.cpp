@@ -6,6 +6,7 @@
 #include "report_dialog.h"
 #include "launch_watch.h"
 #include "async_guarded.h"
+#include "caseless_fs.h"
 #include "game_adapter.h"
 #include "logging.h"
 #include "modlist_model.h"
@@ -82,6 +83,14 @@ LodFlow::LodFlow(WindowShell &shell, DeployFlow &deploy, QObject *parent)
         if (!w) return YesNo::No;
         return ui::confirm(w, T(Tk::tools_run_title),
                            T(Tk::tools_output_registered).arg(folder))
+                   ? YesNo::Yes
+                   : YesNo::No;
+    };
+    m_askClear = [this](const QString &folder) {
+        QWidget *w = m_shell.dialogParent();
+        if (!w) return YesNo::Yes;
+        return ui::confirm(w, T(Tk::lod_clear_output_title),
+                           T(Tk::lod_clear_output_body).arg(folder))
                    ? YesNo::Yes
                    : YesNo::No;
     };
@@ -260,7 +269,7 @@ void LodFlow::runAndFollowUp(const Context &ctx, const Run &run)
         m_shell.showStatus(T(Tk::tools_dialog_done_ok), 5000);
         return;
     }
-    if (!registerOutput(run.outputDir)) {
+    if (registerOutput(run.outputDir) == Registered::Missing) {
         m_shell.reportResult(T(Tk::tools_run_title),
                              T(Tk::tools_output_missing).arg(run.outputDir),
                              /*warning=*/true);
@@ -270,10 +279,10 @@ void LodFlow::runAndFollowUp(const Context &ctx, const Run &run)
         m_deploy.onDeployBethesda();
 }
 
-bool LodFlow::registerOutput(const QString &folder)
+LodFlow::Registered LodFlow::registerOutput(const QString &folder)
 {
     const QString clean = QDir::cleanPath(folder);
-    if (clean.isEmpty() || !QDir(clean).exists()) return false;
+    if (clean.isEmpty() || !QDir(clean).exists()) return Registered::Missing;
     const QString canon = QFileInfo(clean).canonicalFilePath();
 
     // The row for this folder, by its path however it is spelled: the
@@ -290,7 +299,8 @@ bool LodFlow::registerOutput(const QString &folder)
         return -1;
     };
 
-    int row = rowFor();
+    int        row   = rowFor();
+    const bool fresh = row < 0;
     if (row < 0) {
         // Appends, ticks, stamps the date, marks the deploy stale and saves.
         m_shell.installFolderAsMod(clean);
@@ -298,7 +308,7 @@ bool LodFlow::registerOutput(const QString &folder)
         if (row < 0) {
             qCWarning(logging::lcTools)
                 << "tools: installFolderAsMod made no row for" << clean;
-            return false;
+            return Registered::Missing;
         }
         qCInfo(logging::lcTools) << "tools: new row for" << clean;
     } else {
@@ -311,7 +321,7 @@ bool LodFlow::registerOutput(const QString &folder)
     }
     m_shell.moveRowToEnd(m_shell.model().rowId(row));
     m_shell.updateSectionCounts();
-    return true;
+    return fresh ? Registered::Added : Registered::Reused;
 }
 
 // -- Tools > Generate LODs: the pre-flight -------------------------------------
@@ -525,9 +535,185 @@ void LodFlow::applyFix(const Context &ctx, const lod_preflight::Finding &finding
 
 void LodFlow::onPreflightPassed(const Context &ctx)
 {
-    Q_UNUSED(ctx);
     emit preflightPassed();
-    m_shell.showStatus(T(Tk::lod_preflight_passed), 10000);
+    m_wizard          = std::make_unique<Wizard>();
+    m_wizard->ctx     = ctx;
+    m_wizard->toolDir = Settings::toolDir(ctx.gameId, QStringLiteral("dyndolod"));
+    m_shell.showStatus(T(Tk::lod_preflight_passed), 5000);
+    runTexGen();
+}
+
+bool LodFlow::wizardStep(const tool_presets::Preset &preset, const QString &label,
+                         Registered &registered, QString &outputDir)
+{
+    Wizard             &w     = *m_wizard;
+    tool_presets::Paths paths = w.ctx.paths;
+    paths.toolDir             = w.toolDir;
+    outputDir                 = tool_presets::outputDir(preset, paths);
+    const QString exe =
+        firstExistingExe(w.toolDir, tool_presets::exeCandidatesFor(preset, w.ctx.gameId));
+    if (exe.isEmpty()) {
+        abortWizard(T(Tk::tools_failed_title).arg(label),
+                    (preset.kind == tool_presets::Kind::TexGen
+                         ? T(Tk::lod_pf_texgen_missing)
+                         : T(Tk::lod_pf_dyndolod_missing))
+                        .arg(w.toolDir));
+        return false;
+    }
+    // An earlier run's folder: the tools want it empty. It may be a deployed
+    // row; the deploy after this run diffs against the manifest and removes
+    // what is gone.
+    if (QDir(outputDir).exists() && !QDir(outputDir).isEmpty() &&
+        m_askClear(QFileInfo(outputDir).fileName()) == YesNo::Yes) {
+        QDir(outputDir).removeRecursively();
+        qCInfo(logging::lcTools) << "lod: emptied" << outputDir;
+    }
+
+    Run run;
+    run.preset                  = &preset;
+    run.label                   = label;
+    run.exePath                 = exe;
+    run.args                    = tool_presets::arguments(preset, w.ctx.gameId, paths);
+    run.outputDir               = outputDir;
+    run.logPath                 = tool_presets::logPath(preset, paths, w.ctx.gameId);
+    const tool_runner::Result r = runTool(w.ctx, run);
+
+    using V = tool_presets::Verdict;
+    V v     = r.judgement.verdict;
+    if (v == V::Cancelled) {
+        m_shell.showStatus(T(Tk::lod_tool_cancelled).arg(label), 8000);
+        finishWizard(false);
+        return false;
+    }
+    if (v == V::Uncertain)
+        v = m_askUncertain(label) == YesNo::Yes ? V::Success : V::Failed;
+    if (v != V::Success) {
+        abortWizard(
+            T(Tk::tools_failed_title).arg(label),
+            T(Tk::tools_failed_body)
+                .arg(r.judgement.reason, r.judgement.evidence.join(QLatin1Char('\n'))));
+        return false;
+    }
+    registered = registerOutput(outputDir);
+    if (registered == Registered::Missing) {
+        abortWizard(T(Tk::tools_failed_title).arg(label),
+                    T(Tk::tools_output_missing).arg(outputDir));
+        return false;
+    }
+    return true;
+}
+
+void LodFlow::runTexGen()
+{
+    const tool_presets::Preset *texgen = tool_presets::find(tool_presets::Kind::TexGen);
+    if (!texgen || !m_wizard) return;
+    if (!wizardStep(*texgen, QStringLiteral("TexGen"), m_wizard->texGen,
+                    m_wizard->texGenOut))
+        return;
+    // TexGen's textures have to be in Data/ before DynDOLOD reads it.
+    m_shell.reconcileLoadOrder();
+    m_deploy.deployNow(/*quiet=*/true, [this](const DeployFlow::DeployReport &r) {
+        afterTexGenDeployed(r.summary, r.ok);
+    });
+}
+
+void LodFlow::afterTexGenDeployed(const QString &summary, bool ok)
+{
+    if (!m_wizard) return;
+    if (!ok) {
+        abortWizard(T(Tk::lod_wizard_title), T(Tk::lod_deploy_failed).arg(summary));
+        return;
+    }
+    // Tree billboards are what DynDOLOD reads from here; a TexGen configured
+    // without them is a choice, so their absence is a note, not a stop.
+    if (!caseless::exists(m_wizard->ctx.dataDir,
+                          QStringLiteral("textures/terrain/lodgen")))
+        m_wizard->notes << T(Tk::lod_texgen_not_deployed);
+    runDynDOLOD();
+}
+
+void LodFlow::runDynDOLOD()
+{
+    const tool_presets::Preset *dyn = tool_presets::find(tool_presets::Kind::DynDOLOD);
+    if (!dyn || !m_wizard) return;
+    if (!wizardStep(*dyn, QStringLiteral("DynDOLOD"), m_wizard->dyndolod,
+                    m_wizard->dyndolodOut))
+        return;
+    m_shell.reconcileLoadOrder();
+    m_deploy.deployNow(/*quiet=*/true, [this](const DeployFlow::DeployReport &r) {
+        afterDynDOLODDeployed(r.summary, r.ok);
+    });
+}
+
+void LodFlow::afterDynDOLODDeployed(const QString &summary, bool ok)
+{
+    if (!m_wizard) return;
+    if (!ok) {
+        abortWizard(T(Tk::lod_wizard_title), T(Tk::lod_deploy_failed).arg(summary));
+        return;
+    }
+    m_wizard->deploySummary = summary;
+    finishWizard(true);
+}
+
+void LodFlow::finishWizard(bool ok)
+{
+    if (!m_wizard) return;
+    std::unique_ptr<Wizard> w = std::move(m_wizard);
+    if (ok) {
+        const auto rowLine = [](Registered reg, const QString &folder) {
+            const QString name = QFileInfo(folder).fileName();
+            return reg == Registered::Added ? T(Tk::lod_report_row_added).arg(name)
+                                            : T(Tk::lod_report_row_reused).arg(name);
+        };
+        QStringList lines;
+        lines << rowLine(w->texGen, w->texGenOut) << rowLine(w->dyndolod, w->dyndolodOut)
+              << QString();
+        // Which of DynDOLOD's plugins the game will load, as Plugins.txt says.
+        QStringList       active, missing;
+        const QStringList have =
+            save_check::activePlugins(Settings::pluginsTxtPath(w->ctx.gameId));
+        for (const QString &p :
+             {QStringLiteral("DynDOLOD.esm"), QStringLiteral("DynDOLOD.esp"),
+              QStringLiteral("Occlusion.esp")}) {
+            bool found = false;
+            for (const QString &h : have)
+                if (h.compare(p, Qt::CaseInsensitive) == 0) {
+                    found = true;
+                    break;
+                }
+            (found ? active : missing) << p;
+        }
+        if (!active.isEmpty())
+            lines << T(Tk::lod_report_plugins_active)
+                         .arg(active.join(QStringLiteral(", ")));
+        if (!missing.isEmpty()) {
+            // Occlusion.esp is an option; the two DynDOLOD plugins are not.
+            const QString line =
+                T(Tk::lod_report_plugins_missing).arg(missing.join(QStringLiteral(", ")));
+            if (missing == QStringList{QStringLiteral("Occlusion.esp")})
+                lines << line;
+            else
+                w->notes << line;
+        }
+        if (!w->deploySummary.isEmpty()) lines << QString() << w->deploySummary;
+        if (!w->notes.isEmpty()) lines << QString() << w->notes;
+        lines << QString()
+              << T(Tk::lod_report_summary_path)
+                     .arg(QDir::toNativeSeparators(w->toolDir +
+                                                   QStringLiteral("/Summary")))
+              << T(Tk::lod_report_next);
+        m_shell.reportResult(T(Tk::lod_report_title), lines.join(QLatin1Char('\n')),
+                             !w->notes.isEmpty());
+    }
+    qCInfo(logging::lcTools) << "lod: wizard" << (ok ? "finished" : "stopped");
+    emit wizardFinished(ok);
+}
+
+void LodFlow::abortWizard(const QString &title, const QString &body)
+{
+    m_shell.reportResult(title, body, /*warning=*/true);
+    finishWizard(false);
 }
 
 // -- Tools > Run a tool in the game's Proton prefix ---------------------------

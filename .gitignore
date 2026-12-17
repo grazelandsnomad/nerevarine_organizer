@@ -61,6 +61,7 @@ packaging/aur/*.src.tar.*
 !docs/conflicts.md
 !docs/far-cry.md
 !docs/gta-v.md
+!docs/lod-generation.md
 
 # Downloads / modlist state the user runs with
 modlist_*.txt
