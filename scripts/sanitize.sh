@@ -39,7 +39,10 @@ if [[ ! -f $BUILD_DIR/CMakeCache.txt ]]; then
         -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
 fi
 
-cmake --build "$BUILD_DIR" -j"$(nproc)"
+# NRV_JOBS, or 8. A bare -j$(nproc) on this 32-core box has taken the machine
+# down: each compile peaks near half a gig and systemd-oomd kills the busiest
+# cgroup once RAM and swap both pass 80%. Eight fit comfortably.
+cmake --build "$BUILD_DIR" -j"${NRV_JOBS:-8}"
 
 # detect_stack_use_after_return is the cheap-but-high-signal check the
 # stranded-placeholder bug would have tripped on; keep it on for CI.
@@ -48,4 +51,5 @@ cmake --build "$BUILD_DIR" -j"$(nproc)"
 # violation hits, not just a stderr blob.
 ASAN_OPTIONS="halt_on_error=1:abort_on_error=1:strict_string_checks=1:detect_stack_use_after_return=1:detect_leaks=1" \
 UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
-ctest --test-dir "$BUILD_DIR" -L unit --output-on-failure -j"$(nproc)"
+# Sanitised binaries are memory-hungry too; keep the same cap.
+ctest --test-dir "$BUILD_DIR" -L unit --output-on-failure -j"${NRV_JOBS:-8}"

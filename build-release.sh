@@ -68,7 +68,10 @@ if (( DO_BUILD )); then
     step "Configuring CMake (Release)"
     cmake -S "$REPO_ROOT" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release
     step "Compiling"
-    cmake --build "$BUILD_DIR" -j"$(nproc)"
+    # NRV_JOBS, or 8. A bare -j$(nproc) on this 32-core box has taken the machine
+    # down: each compile peaks near half a gig and systemd-oomd kills the busiest
+    # cgroup once RAM and swap both pass 80%. Eight fit comfortably.
+    cmake --build "$BUILD_DIR" -j"${NRV_JOBS:-8}"
 fi
 [[ -x "$BUILD_DIR/nerevarine_organizer" ]] || die "binary missing: build first (drop --no-build)"
 

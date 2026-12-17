@@ -62,7 +62,10 @@ if (( DO_BUILD )); then
     echo "-- Building Release ---"
     cmake -S "$ROOT" -B "$ROOT/build" -DCMAKE_BUILD_TYPE=Release >/dev/null 2>&1 \
         || { echo "error: cmake configure failed" >&2; exit 2; }
-    if ! cmake --build "$ROOT/build" -j"$(nproc)"; then
+    # NRV_JOBS, or 8. A bare -j$(nproc) on this 32-core box has taken the machine
+    # down: each compile peaks near half a gig and systemd-oomd kills the busiest
+    # cgroup once RAM and swap both pass 80%. Eight fit comfortably.
+    if ! cmake --build "$ROOT/build" -j"${NRV_JOBS:-8}"; then
         echo "error: cmake build failed" >&2
         exit 2
     fi

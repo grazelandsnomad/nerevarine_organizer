@@ -167,8 +167,11 @@ else
     cp "$BUILD_DIR/compile_commands.json" "$TIDY_DB/compile_commands.json"
 fi
 
-# Walk every project source.  -P"$(nproc)" gives one process per CPU (-P0
-# would be unlimited); -I{} prevents word-splitting on paths with spaces.
+# Walk every project source.  -P"${NRV_JOBS:-8}" caps the fan-out (-P0 would be
+# unlimited, and one per CPU is 32 here); -I{} prevents word-splitting on paths
+# with spaces. A clang-tidy process is heavier than a compile, so a bare
+# -P"$(nproc)" is the surest way to have systemd-oomd kill this terminal: it
+# shoots the busiest cgroup once RAM and swap both pass 80%.
 # We don't use
 # run-clang-tidy because its prefix-matching of source files trips on
 # our tests/ subdir layout.
@@ -218,7 +221,7 @@ export CLANG_TIDY TIDY_DB tidy_logs
 total=$(find src -name "*.cpp" | wc -l)
 walk_rc=0
 find src -name "*.cpp" -print0 \
-    | xargs -0 -P"$(nproc)" -I{} bash -c 'tidy_one "$@"' _ {} || walk_rc=$?
+    | xargs -0 -P"${NRV_JOBS:-8}" -I{} bash -c 'tidy_one "$@"' _ {} || walk_rc=$?
 
 shopt -s nullglob
 tidy_out=("$tidy_logs"/*.out)

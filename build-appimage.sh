@@ -64,7 +64,10 @@ cmake -S "$REPO_ROOT" -B "$BUILD_DIR" \
     -DCMAKE_INSTALL_PREFIX=/usr
 
 step "Compiling"
-cmake --build "$BUILD_DIR" -j"$(nproc)"
+# NRV_JOBS, or 8. A bare -j$(nproc) on this 32-core box has taken the machine
+# down: each compile peaks near half a gig and systemd-oomd kills the busiest
+# cgroup once RAM and swap both pass 80%. Eight fit comfortably.
+cmake --build "$BUILD_DIR" -j"${NRV_JOBS:-8}"
 
 # Install into AppDir
 step "Installing into AppDir"
