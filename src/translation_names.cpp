@@ -136,42 +136,57 @@ QString matchKey(const QString &modName, bool keepNumbers)
     QString s = mod_naming::stripTrailingVersionChain(modName);
     if (s.isEmpty()) s = modName;
 
-    s = target_language::foldForMatch(s);
-
     // An apostrophe is dropped rather than turned into a space, so "JK's
     // Whiterun Outskirts" and "JKs Whiterun Outskirts" are one key. Every
     // other punctuation mark separates, which is what makes "Land of
     // Vominheim - SE -" and "Land of Vominheim SE" meet.
+    //
+    // Split before folding so pure-letter CamelCase names ("TradeRoutes" vs
+    // "Trade Routes - Regional Economy SE", "QuickLoot" vs "Quick Loot") can
+    // split into words without breaking hash-tail stripping (which checks
+    // mixed-digit tokens like "Yj6wQRvIp" before splitting).
     static const QRegularExpression kApostrophe(QStringLiteral("['’ʼ]"));
     s.remove(kApostrophe);
 
     static const QRegularExpression kNotWord(QStringLiteral("[^\\p{L}\\p{N}]+"));
-    const QStringList raw = s.split(kNotWord, Qt::SkipEmptyParts);
+    const QStringList rawOrig = s.split(kNotWord, Qt::SkipEmptyParts);
 
     // Bare version-ish tokens: "3.3" became "3" and "3" above, "v2", "1760726463"
     // and the hash tail a browser download leaves behind. None of them say
     // which mod this is, and only one side of a pair usually carries them.
     static const QRegularExpression kVersion(QStringLiteral("^v?\\d+[a-z]?$"));
+    static const QRegularExpression kCamelSplit(QStringLiteral("(\\p{Ll})(\\p{Lu})"));
 
     QStringList out;
-    out.reserve(raw.size());
-    for (const QString &w : raw) {
-        if (editionTags().contains(w)) continue;
-        // A bare number can be a sequel - "Pandorable's NPCs - males 2" is
-        // not "males" - so whether it survives is the caller's question, not
-        // this one's. A "v2" is a version either way.
-        if (kVersion.match(w).hasMatch()
-            && (!keepNumbers || w.startsWith(QLatin1Char('v'))))
-            continue;
+    out.reserve(rawOrig.size());
+    for (const QString &orig : rawOrig) {
         // A download's hash tail: long, and mixed letters and digits. A real
         // word that length is all letters, so the digits are what tell them
         // apart ("Yj6wQRvIp" goes, "Predators" stays).
-        if (w.size() >= 9) {
-            int digits = 0;
-            for (const QChar c : w) if (c.isDigit()) ++digits;
-            if (digits >= 2) continue;
+        int digits = 0;
+        for (const QChar c : orig) if (c.isDigit()) ++digits;
+        if (orig.size() >= 9 && digits >= 2) continue;
+
+        QStringList pieces;
+        if (digits == 0) {
+            QString split = orig;
+            split.replace(kCamelSplit, QStringLiteral("\\1 \\2"));
+            pieces = target_language::foldForMatch(split).split(QLatin1Char(' '),
+                                                                Qt::SkipEmptyParts);
+        } else {
+            pieces = {target_language::foldForMatch(orig)};
         }
-        out << w;
+
+        for (const QString &w : std::as_const(pieces)) {
+            if (editionTags().contains(w)) continue;
+            // A bare number can be a sequel - "Pandorable's NPCs - males 2" is
+            // not "males" - so whether it survives is the caller's question, not
+            // this one's. A "v2" is a version either way.
+            if (kVersion.match(w).hasMatch()
+                && (!keepNumbers || w.startsWith(QLatin1Char('v'))))
+                continue;
+            out << w;
+        }
     }
     return out.join(QLatin1Char(' '));
 }

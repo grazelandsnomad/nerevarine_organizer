@@ -494,6 +494,15 @@ void testAVersionAfterTheClaim()
     check("trailing 'con Voces' after language still pairs",
           sourceOf(notes, QStringLiteral("Unofficial Skyrim Special Edition Patch - Spanish con Voces"))
               == QStringLiteral("Unofficial Skyrim Special Edition Patch"));
+
+    // CamelCase translation title vs spaced base mod title.
+    const QList<Row> camel = mods({
+        QStringLiteral("Trade Routes - Regional Economy SE"),
+        QStringLiteral("TradeRoutes - Spanish"),
+    });
+    check("CamelCase translation pairs with spaced base mod",
+          sourceOf(camel, QStringLiteral("TradeRoutes - Spanish"))
+              == QStringLiteral("Trade Routes - Regional Economy SE"));
 }
 
 int main(int argc, char **argv)
