@@ -1,27 +1,35 @@
 #include "ini_doc.h"
 
+#include <QByteArray>
 #include <QFile>
 #include <QIODevice>
-#include <QTextStream>
 #include <Qt>
 
 bool IniDoc::load(const QString &path)
 {
     QFile f(path);
-    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
-    QTextStream in(&f);
-    while (!in.atEnd()) lines.append(in.readLine());
+    // Deliberately not QIODevice::Text: it folds CRLF to LF on the way in, and
+    // the original ending is then unrecoverable at save() time.
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    const QByteArray raw = f.readAll();
+    eol = raw.contains("\r\n") ? QStringLiteral("\r\n") : QStringLiteral("\n");
+    QString text = QString::fromUtf8(raw);
+    text.remove(QLatin1Char('\r'));
+    lines = text.split(QLatin1Char('\n'));
+    // A trailing terminator splits into a final empty element. Drop one, so a
+    // load/save round-trip does not grow a blank line each time.
+    if (!lines.isEmpty() && lines.last().isEmpty()) lines.removeLast();
     return true;
 }
 
 bool IniDoc::save(const QString &path) const
 {
     QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate))
-        return false;
-    QTextStream out(&f);
-    for (const QString &l : lines) out << l << "\n";
-    return true;
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+    const QByteArray sep = eol.toUtf8();
+    QByteArray out;
+    for (const QString &l : lines) out += l.toUtf8() + sep;
+    return f.write(out) == out.size();
 }
 
 int IniDoc::findKey(const QString &section, const QString &key) const

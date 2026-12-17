@@ -15,6 +15,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <optional>
+
 struct Settings {
     // -- Game registry (`games/list`, `games/current`) ---
     static QStringList gameIds();
@@ -268,6 +270,31 @@ struct Settings {
     // -- Separator presets the user has hidden ---
     static QStringList hiddenSeparatorPresets();
     static void        setHiddenSeparatorPresets(const QStringList &keys);
+
+    // -- Per-game launch environment (`games/<id>/launch/...`) ---
+    // Composed into the child environment by launch_env::compose() when the
+    // organizer starts a game through Proton. See include/launch_env.h for what
+    // each value means to Proton and why "unset" is spelled the way it is.
+    // Tri-state on purpose. Nothing stored means "say nothing to Proton", which
+    // leaves any inherited WINE_FULLSCREEN_FSR alone; an explicit false means
+    // "send WINE_FULLSCREEN_FSR=0" and really does turn it off. Collapsing the
+    // two would silently disable FSR for every game nobody has configured yet.
+    static std::optional<bool> fsrEnabled(const QString &gameId);
+    static void                setFsrEnabled(const QString &gameId, std::optional<bool> on);
+    // One of launch_env::fsrModes(); empty leaves Proton's own default.
+    static QString fsrMode(const QString &gameId);
+    static void    setFsrMode(const QString &gameId, const QString &mode);
+    // 0 (sharpest) to 5; -1 means unset. 0 is a real value, so never test this
+    // for truthiness.
+    static int     fsrStrength(const QString &gameId);
+    static void    setFsrStrength(const QString &gameId, int strength);
+    // "WIDTHxHEIGHT", lowercase x; empty means none.
+    static QString fsrCustomMode(const QString &gameId);
+    static void    setFsrCustomMode(const QString &gameId, const QString &mode);
+    // Free-form "NAME=VALUE" entries, applied after the FSR ones so a hand-typed
+    // variable of the same name wins.
+    static QStringList extraLaunchEnv(const QString &gameId);
+    static void        setExtraLaunchEnv(const QString &gameId, const QStringList &entries);
 
     // -- Launch warnings ---
     // Escape hatch for NixOS / sandboxes / odd module layouts where the

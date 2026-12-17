@@ -39,6 +39,7 @@ public slots:
     void onLaunchGame();          // generic launch for non-Morrowind games
     void onLaunchSteamLauncher(); // launches the game's official launcher
     void onStartScriptHook();     // runs a script hook's launcher into the running game
+    void onLaunchSettings();      // per-game FSR upscaling + extra environment variables
 
 public:
     // Bethesda profiles only load what is physically in the game's Data
@@ -231,8 +232,8 @@ private:
     // Run a script-extender loader through Proton once Steam is up - starting
     // Steam and waiting for it, behind a small dialog, when it is not
     // (steam_client.h says why it has to be).
-    void              launchWhenSteamReady(const QString &appId, const QString &loader,
-                                           const QString &gameExe);
+    void              launchWhenSteamReady(const QString &gameId, const QString &appId,
+                                           const QString &loader, const QString &gameExe);
     QPointer<QDialog> m_steamWait; // the wait in progress, if any
 
     // Watch what Start just started: poll /proc for `gameExe` and, when the

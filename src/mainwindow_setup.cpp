@@ -372,6 +372,10 @@ void MainWindow::setupMenuBar()
             Settings::setOpenmwLauncherPath(currentProfile().id, path);
         }
     });
+    // Per-game, like the two above: FSR upscaling and any extra environment
+    // variables to hand the game when Start runs it through Proton.
+    settingsMenu->addAction(T("menu_launch_settings"), m_deployFlow,
+                            &DeployFlow::onLaunchSettings);
     settingsMenu->addSeparator();
 
     // The same dialog the game dropdown ends in: add, remove and reorder the

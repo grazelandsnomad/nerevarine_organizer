@@ -291,6 +291,79 @@ void Settings::setCustomTools(const QString &gameId, const QStringList &entries)
         QSettings().setValue(gameKey(gameId, "tools/custom"), entries);
 }
 
+// -- Per-game launch environment ---
+
+std::optional<bool> Settings::fsrEnabled(const QString &gameId)
+{
+    const QString key = gameKey(gameId, "launch/fsr_enabled");
+    QSettings s;
+    if (!s.contains(key)) return std::nullopt;
+    return s.value(key).toBool();
+}
+
+void Settings::setFsrEnabled(const QString &gameId, std::optional<bool> on)
+{
+    const QString key = gameKey(gameId, "launch/fsr_enabled");
+    if (!on.has_value())
+        QSettings().remove(key);
+    else
+        QSettings().setValue(key, *on);
+}
+
+QString Settings::fsrMode(const QString &gameId)
+{
+    return QSettings().value(gameKey(gameId, "launch/fsr_mode")).toString();
+}
+
+void Settings::setFsrMode(const QString &gameId, const QString &mode)
+{
+    if (mode.isEmpty())
+        QSettings().remove(gameKey(gameId, "launch/fsr_mode"));
+    else
+        QSettings().setValue(gameKey(gameId, "launch/fsr_mode"), mode);
+}
+
+int Settings::fsrStrength(const QString &gameId)
+{
+    return QSettings().value(gameKey(gameId, "launch/fsr_strength"), -1).toInt();
+}
+
+void Settings::setFsrStrength(const QString &gameId, int strength)
+{
+    // Negative is the "unset" spelling, not a value to store: 0 is legal and is
+    // the sharpest setting, so it must survive a round-trip.
+    if (strength < 0)
+        QSettings().remove(gameKey(gameId, "launch/fsr_strength"));
+    else
+        QSettings().setValue(gameKey(gameId, "launch/fsr_strength"), strength);
+}
+
+QString Settings::fsrCustomMode(const QString &gameId)
+{
+    return QSettings().value(gameKey(gameId, "launch/fsr_custom_mode")).toString();
+}
+
+void Settings::setFsrCustomMode(const QString &gameId, const QString &mode)
+{
+    if (mode.isEmpty())
+        QSettings().remove(gameKey(gameId, "launch/fsr_custom_mode"));
+    else
+        QSettings().setValue(gameKey(gameId, "launch/fsr_custom_mode"), mode);
+}
+
+QStringList Settings::extraLaunchEnv(const QString &gameId)
+{
+    return QSettings().value(gameKey(gameId, "launch/extra_env")).toStringList();
+}
+
+void Settings::setExtraLaunchEnv(const QString &gameId, const QStringList &entries)
+{
+    if (entries.isEmpty())
+        QSettings().remove(gameKey(gameId, "launch/extra_env"));
+    else
+        QSettings().setValue(gameKey(gameId, "launch/extra_env"), entries);
+}
+
 // -- Modlist profiles ---
 
 bool Settings::autoAdoptFolders(const QString &gameId)

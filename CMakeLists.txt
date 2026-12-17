@@ -267,6 +267,7 @@ set(CORE_SOURCES
     src/backup_ops.cpp
     src/bulk_install_queue.cpp
     src/review_updates_dialog.cpp
+    src/launch_env.cpp
     src/launch_warnings.cpp
     src/launch_watch.cpp
     src/modlist_sort.cpp
@@ -319,6 +320,7 @@ set(CORE_SOURCES
     include/bulk_install_queue.h
     include/review_updates_dialog.h
     include/launch_ui.h
+    include/launch_env.h
     include/launch_warnings.h
     include/modlist_sort.h
     include/send_to_dialog.h

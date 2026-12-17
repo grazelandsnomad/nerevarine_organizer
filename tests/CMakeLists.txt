@@ -73,6 +73,10 @@ endfunction()
 #   test_tool_fetch             the pinned xEdit download and its unpack
 #   test_tool_locate            where DynDOLOD and xEdit already are: roots, logs, the registry
 #   test_modlist_doctor         four things a list has wrong that no file conflict shows
+#   test_launch_env             the FSR variables a game's launch settings become, the
+#                               tri-state switch, and the extras that override them
+#   test_ini_doc                that the preserving INI editor preserves: CRLF endings,
+#                               line order, and keys with spaces in them
 set(UNIT_TESTS
     test_openmw_config
     test_fomod
@@ -121,6 +125,8 @@ set(UNIT_TESTS
     test_tool_fetch
     test_tool_locate
     test_modlist_doctor
+    test_launch_env
+    test_ini_doc
 )
 foreach(t IN LISTS UNIT_TESTS)
     nrv_test(${t})

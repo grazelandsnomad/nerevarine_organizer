@@ -7,6 +7,7 @@
 #include "modlist_model.h"
 #include "modrow.h"
 #include "settings.h"
+#include "launch_env.h"
 #include "openmw_paths.h"
 #include "openmwconfigwriter.h"
 #include "safe_fs.h"
@@ -94,6 +95,10 @@
 #include <QMessageBox>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QRadioButton>
+#include <QRegularExpressionValidator>
+#include <QSpinBox>
+#include <QTableWidgetItem>
 #include <QScrollArea>
 #include <QSettings>
 #include <QDir>
@@ -226,8 +231,12 @@ static QString     findScriptExtenderLoader(const GameAdapter *adapter,
 // together (the log says which part was missing), StartFailed when the runner
 // would not start (and the user was told).
 enum class ProtonLaunch { Started, NoCommand, StartFailed };
-static ProtonLaunch launchViaProton(QWidget *parent, const QString &appId,
-                                    const QString &exePath,
+// gameId sits before appId deliberately, with no default: it keys the per-game
+// launch environment, and a silently-defaulted empty one would lose those
+// settings without a word. Putting it mid-list makes every call site a compile
+// error until it has been threaded through.
+static ProtonLaunch launchViaProton(QWidget *parent, const QString &gameId,
+                                    const QString &appId, const QString &exePath,
                                     const QString &gameRunner = {});
 static QList<bethesda_deploy::DeploySource>
                gatherBethesdaSources(const ModlistModel &model, const QList<int> &order,
@@ -3492,8 +3501,9 @@ static bool dispatchSteamUrl(QWidget *parent, const QString &url)
 // share one wineserver, and config_info names the build that last set the
 // prefix up - normally the same one, but not after a switch of Proton version
 // that has not run the game yet.
-static ProtonLaunch launchViaProton(QWidget *parent, const QString &appId,
-                                    const QString &exePath, const QString &gameRunner)
+static ProtonLaunch launchViaProton(QWidget *parent, const QString &gameId,
+                                    const QString &appId, const QString &exePath,
+                                    const QString &gameRunner)
 {
     if (appId.isEmpty() || exePath.isEmpty()) return ProtonLaunch::NoCommand;
 
@@ -3526,12 +3536,21 @@ static ProtonLaunch launchViaProton(QWidget *parent, const QString &appId,
         return ProtonLaunch::NoCommand;
     }
 
+    // STEAM_COMPAT_* first so a deliberate override of either still wins.
+    QList<QPair<QString, QString>> env = {
+        {QStringLiteral("STEAM_COMPAT_DATA_PATH"), compatdata},
+        {QStringLiteral("STEAM_COMPAT_CLIENT_INSTALL_PATH"), steamClient}};
+    env += launch_env::compose(launch_env::forGame(gameId));
+
     qCInfo(logging::lcLaunch).nospace()
         << "proton: " << runner << " run " << exePath << " (prefix " << compatdata << ")";
+    // Log the composed pairs: "upscaling did nothing" arrives with a launch log
+    // otherwise identical to a working one, and this is the difference.
+    for (const auto &kv : env)
+        qCInfo(logging::lcLaunch).nospace() << "proton: env " << kv.first << "=" << kv.second;
+
     const bool ok = subprocess::startDetachedWithEnv(
-        runner, {QStringLiteral("run"), exePath},
-        {{QStringLiteral("STEAM_COMPAT_DATA_PATH"), compatdata},
-         {QStringLiteral("STEAM_COMPAT_CLIENT_INSTALL_PATH"), steamClient}},
+        runner, {QStringLiteral("run"), exePath}, env,
         // Working dir beside the exe: the extender resolves the game binary
         // and its own DLLs relative to where it starts.
         QFileInfo(exePath).path());
@@ -3542,16 +3561,20 @@ static ProtonLaunch launchViaProton(QWidget *parent, const QString &appId,
     return ok ? ProtonLaunch::Started : ProtonLaunch::StartFailed;
 }
 
-void DeployFlow::launchWhenSteamReady(const QString &appId, const QString &loader,
-                                      const QString &gameExe)
+void DeployFlow::launchWhenSteamReady(const QString &gameId, const QString &appId,
+                                      const QString &loader, const QString &gameExe)
 {
     QWidget *parent = m_shell.dialogParent();
     // Falls back to the plain Steam launch when no Proton command can be built
     // - never worse than before, as onLaunchGame always did. The watch starts
     // once something has actually been launched, not before: a wait for Steam
     // can take a minute and would eat the window the game has to appear in.
-    const auto run = [this, parent, appId, loader, gameExe] {
-        if (launchViaProton(parent, appId, loader) == ProtonLaunch::Started) {
+    //
+    // gameId is captured rather than re-read from the shell inside: that wait
+    // for Steam can sit behind a dialog for a minute, and a game switch during
+    // it would otherwise launch this game with the other one's settings.
+    const auto run = [this, parent, gameId, appId, loader, gameExe] {
+        if (launchViaProton(parent, gameId, appId, loader) == ProtonLaunch::Started) {
             watchLaunch(gameExe);
             return;
         }
@@ -3901,7 +3924,11 @@ void DeployFlow::onStartScriptHook()
     qCInfo(logging::lcLaunch).noquote()
         << "script hook:" << real << "into the running" << exeName << "- its runner"
         << (runner.isEmpty() ? QStringLiteral("not seen") : runner);
-    switch (launchViaProton(m_shell.dialogParent(), GameProfileRegistry::steamAppId(id),
+    // FSR is read once per process, so it cannot change anything for an
+    // injector going into an already-running game. The generic extras can
+    // though, and PROTON_LOG or WINEDEBUG is exactly what someone debugging a
+    // script hook wants, so pass the whole environment rather than a subset.
+    switch (launchViaProton(m_shell.dialogParent(), id, GameProfileRegistry::steamAppId(id),
                             real, runner)) {
     case ProtonLaunch::Started:
         m_shell.showStatus(T("script_hook_started").arg(game), 10000);
@@ -3912,6 +3939,251 @@ void DeployFlow::onStartScriptHook()
     case ProtonLaunch::StartFailed:
         break; // launchViaProton has said so
     }
+}
+
+void DeployFlow::onLaunchSettings()
+{
+    QWidget *parent = m_shell.dialogParent();
+    if (!parent || !m_shell.hasProfile()) return;
+    const QString gameId = m_shell.currentGameId();
+
+    QDialog dlg(parent);
+    dlg.setWindowTitle(T(Tk::launch_settings_title).arg(m_shell.currentGameName()));
+    dlg.setMinimumWidth(620);
+    auto *v     = new QVBoxLayout(&dlg);
+    auto *intro = new QLabel(T(Tk::launch_settings_intro), &dlg);
+    intro->setWordWrap(true);
+    v->addWidget(intro);
+
+    // -- Upscaling ---
+    auto *fsrBox  = new QGroupBox(T(Tk::launch_settings_fsr_group), &dlg);
+    auto *fsrCol  = new QVBoxLayout(fsrBox);
+    auto *enable  = new QCheckBox(T(Tk::launch_settings_fsr_enable), fsrBox);
+    enable->setChecked(Settings::fsrEnabled(gameId).value_or(false));
+    enable->setToolTip(T(Tk::launch_settings_fsr_enable_tip));
+    auto *enableTip = new QLabel(T(Tk::launch_settings_fsr_enable_tip), fsrBox);
+    enableTip->setWordWrap(true);
+    enableTip->setEnabled(false); // reads as the fine print it is
+    fsrCol->addWidget(enable);
+    fsrCol->addWidget(enableTip);
+
+    // A preset ratio and an explicit render size answer the same question, and
+    // Proton's precedence between them is undocumented, so the UI makes them
+    // exclusive rather than letting both reach it.
+    auto *inner      = new QWidget(fsrBox);
+    auto *form       = new QFormLayout(inner);
+    auto *usePreset  = new QRadioButton(T(Tk::launch_settings_fsr_source_preset), inner);
+    auto *useCustom  = new QRadioButton(T(Tk::launch_settings_fsr_source_custom), inner);
+    auto *mode       = new QComboBox(inner);
+    mode->addItem(T(Tk::launch_settings_fsr_mode_default), QString());
+    mode->addItem(T(Tk::launch_settings_fsr_mode_ultra), QStringLiteral("ultra"));
+    mode->addItem(T(Tk::launch_settings_fsr_mode_quality), QStringLiteral("quality"));
+    mode->addItem(T(Tk::launch_settings_fsr_mode_balanced), QStringLiteral("balanced"));
+    mode->addItem(T(Tk::launch_settings_fsr_mode_performance), QStringLiteral("performance"));
+    const int modeAt = mode->findData(Settings::fsrMode(gameId));
+    mode->setCurrentIndex(modeAt >= 0 ? modeAt : 0);
+
+    auto *custom = new QLineEdit(Settings::fsrCustomMode(gameId), inner);
+    custom->setPlaceholderText(QStringLiteral("2560x1440"));
+    // Belt and braces: the validator stops a bad string being typed, and
+    // launch_env::isValidCustomMode still guards compose() because the config
+    // file can be edited by hand.
+    custom->setValidator(new QRegularExpressionValidator(
+        QRegularExpression(QStringLiteral("[1-9][0-9]{0,4}x[1-9][0-9]{0,4}")), &dlg));
+
+    auto *renders = new QLabel(&dlg);
+    renders->setWordWrap(true);
+    renders->setEnabled(false);
+
+    auto *strength = new QSpinBox(inner);
+    strength->setRange(-1, 5);
+    // -1 is the "unset" spelling. 0 has to stay reachable: it is the sharpest
+    // real value, not an absence.
+    strength->setSpecialValueText(T(Tk::launch_settings_fsr_strength_default));
+    strength->setValue(Settings::fsrStrength(gameId));
+    strength->setToolTip(T(Tk::launch_settings_fsr_strength_tip));
+
+    form->addRow(usePreset, mode);
+    form->addRow(useCustom, custom);
+    form->addRow(QString(), renders);
+    form->addRow(T(Tk::launch_settings_fsr_strength), strength);
+    fsrCol->addWidget(inner);
+    v->addWidget(fsrBox);
+
+    useCustom->setChecked(launch_env::isValidCustomMode(Settings::fsrCustomMode(gameId)));
+    usePreset->setChecked(!useCustom->isChecked());
+
+    // The ratio only means something against an output size, so show what the
+    // chosen preset actually renders at on this display.
+    // REAL pixels, not QScreen::size(): that is logical, so on this 4K panel at
+    // scale 2 it reads 1920x1080, and dividing it again by the preset ratio gave
+    // 1280x720 where 2560x1440 was meant - a render resolution LOWER than the
+    // 1080p it replaced, which just looks blurry.
+    QSize output;
+    if (QScreen *s = parent->screen()) {
+        const qreal dpr = s->devicePixelRatio();
+        output = QSize(qRound(s->size().width() * dpr), qRound(s->size().height() * dpr));
+    }
+    const auto renderSize = [=]() -> QSize {
+        if (useCustom->isChecked()) {
+            const QStringList wh = custom->text().split(QLatin1Char('x'));
+            if (wh.size() == 2) return QSize(wh.at(0).toInt(), wh.at(1).toInt());
+            return {};
+        }
+        return launch_env::renderSizeFor(mode->currentData().toString(), output);
+    };
+    const auto refresh = [=] {
+        mode->setEnabled(usePreset->isChecked());
+        custom->setEnabled(useCustom->isChecked());
+        const QSize render = renderSize();
+        if (render.isValid() && output.isValid())
+            renders->setText(T(Tk::launch_settings_fsr_renders_at)
+                                 .arg(render.width())
+                                 .arg(render.height())
+                                 .arg(output.width())
+                                 .arg(output.height()));
+        else if (render.isValid())
+            renders->setText(T(Tk::launch_settings_fsr_renders_unknown));
+        else
+            renders->clear();
+    };
+    connect(usePreset, &QRadioButton::toggled, &dlg, refresh);
+    connect(mode, &QComboBox::currentIndexChanged, &dlg, refresh);
+    connect(custom, &QLineEdit::textChanged, &dlg, refresh);
+    connect(enable, &QCheckBox::toggled, inner, &QWidget::setEnabled);
+    inner->setEnabled(enable->isChecked());
+    refresh();
+
+    // The render resolution is the game's own setting, not an environment
+    // variable, so a preset only half-works unless the ini agrees. Same
+    // discovery chain as the INI tuner, and never prompting: this dialog is not
+    // the place to send someone hunting for a folder, so if the file cannot be
+    // named the resolution is simply left to the user.
+    const GameAdapter *adapter   = GameAdapterRegistry::find(gameId);
+    const QString      prefsName = adapter ? adapter->prefsIniName() : QString();
+    QString            prefsPath;
+    if (!prefsName.isEmpty()) {
+        const auto hasIni = [&prefsName](const QString &dir) {
+            return !dir.isEmpty() && QFileInfo::exists(QDir(dir).filePath(prefsName));
+        };
+        QString iniDir = Settings::iniDir(gameId);
+        if (!hasIni(iniDir)) {
+            const QString dataDir =
+                bethesdaResolveDataDir(parent, gameId, adapter, /*allowPrompt=*/false);
+            if (!dataDir.isEmpty()) {
+                const QString resolved = resolveBethesdaIniDir(gameId, adapter, dataDir);
+                if (hasIni(resolved)) iniDir = resolved;
+            }
+        }
+        if (!hasIni(iniDir) && !adapter->myGamesName().isEmpty()) {
+            const QString plain =
+                QDir::homePath() + "/Documents/My Games/" + adapter->myGamesName();
+            if (hasIni(plain)) iniDir = plain;
+        }
+        if (hasIni(iniDir)) prefsPath = QDir(iniDir).filePath(prefsName);
+    }
+    if (!prefsPath.isEmpty()) {
+        auto *iniNote = new QLabel(T(Tk::launch_settings_ini_note).arg(prefsName), fsrBox);
+        iniNote->setWordWrap(true);
+        iniNote->setEnabled(false);
+        fsrCol->addWidget(iniNote);
+    }
+
+    // -- Extra environment variables ---
+    auto *envBox   = new QGroupBox(T(Tk::launch_settings_env_group), &dlg);
+    auto *envCol   = new QVBoxLayout(envBox);
+    auto *envIntro = new QLabel(T(Tk::launch_settings_env_intro), envBox);
+    envIntro->setWordWrap(true);
+    envCol->addWidget(envIntro);
+    auto *table = new QTableWidget(0, 2, envBox);
+    table->setHorizontalHeaderLabels(
+        {T(Tk::launch_settings_env_name), T(Tk::launch_settings_env_value)});
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    table->verticalHeader()->setVisible(false);
+    const auto addRow = [table](const QString &name, const QString &value) {
+        const int r = table->rowCount();
+        table->insertRow(r);
+        table->setItem(r, 0, new QTableWidgetItem(name));
+        table->setItem(r, 1, new QTableWidgetItem(value));
+    };
+    for (const QString &entry : Settings::extraLaunchEnv(gameId)) {
+        const int eq = entry.indexOf(QLatin1Char('='));
+        if (eq <= 0) continue;
+        addRow(entry.left(eq), entry.mid(eq + 1));
+    }
+    envCol->addWidget(table);
+    auto *envBtns = new QHBoxLayout;
+    auto *add     = new QPushButton(T(Tk::launch_settings_env_add), envBox);
+    auto *remove  = new QPushButton(T(Tk::launch_settings_env_remove), envBox);
+    envBtns->addStretch(1);
+    envBtns->addWidget(add);
+    envBtns->addWidget(remove);
+    envCol->addLayout(envBtns);
+    v->addWidget(envBox);
+    connect(add, &QPushButton::clicked, &dlg, [addRow] { addRow(QString(), QString()); });
+    connect(remove, &QPushButton::clicked, &dlg, [table] {
+        const int r = table->currentRow();
+        if (r >= 0) table->removeRow(r);
+    });
+
+    auto *btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    v->addWidget(btns);
+    connect(btns, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() != QDialog::Accepted) return;
+
+    // Accepting is what makes the setting explicit: from here on this game's
+    // answer is stored, including an explicit "off".
+    Settings::setFsrEnabled(gameId, enable->isChecked());
+    Settings::setFsrMode(gameId, usePreset->isChecked() ? mode->currentData().toString()
+                                                        : QString());
+    Settings::setFsrCustomMode(gameId,
+                               useCustom->isChecked() ? custom->text().trimmed() : QString());
+    Settings::setFsrStrength(gameId, strength->value());
+
+    QStringList entries;
+    for (int r = 0; r < table->rowCount(); ++r) {
+        const QString name = table->item(r, 0) ? table->item(r, 0)->text().trimmed() : QString();
+        if (name.isEmpty()) continue;
+        const QString value = table->item(r, 1) ? table->item(r, 1)->text() : QString();
+        entries << name + QLatin1Char('=') + value;
+    }
+    Settings::setExtraLaunchEnv(gameId, entries);
+
+    const QSize render = renderSize();
+    if (prefsPath.isEmpty() || !enable->isChecked() || !render.isValid()) return;
+
+    IniDoc prefs;
+    QString why;
+    if (!prefs.load(prefsPath)) {
+        why = T("skyini_read_error").arg(prefsPath);
+    } else {
+        // Keep a copy before the first write: this is a save-adjacent file the
+        // user has probably tuned by hand.
+        const QString backup = prefsPath + QStringLiteral(".nrv-bak");
+        if (!QFile::exists(backup)) QFile::copy(prefsPath, backup);
+        prefs.set(QStringLiteral("Display"), QStringLiteral("iSize W"),
+                  QString::number(render.width()));
+        prefs.set(QStringLiteral("Display"), QStringLiteral("iSize H"),
+                  QString::number(render.height()));
+        // Fullscreen is not a preference here: fshack only scales a real
+        // fullscreen mode below the display resolution, and in borderless the
+        // whole feature silently does nothing.
+        prefs.set(QStringLiteral("Display"), QStringLiteral("bFull Screen"),
+                  QStringLiteral("1"));
+        prefs.set(QStringLiteral("Display"), QStringLiteral("bBorderless"),
+                  QStringLiteral("0"));
+        if (!prefs.save(prefsPath)) why = prefsPath;
+    }
+    if (!why.isEmpty()) {
+        qCWarning(logging::lcLaunch) << "launch settings: could not update" << prefsPath;
+        ui::warn(parent, T(Tk::launch_settings_ini_failed_title).arg(prefsName),
+                 T(Tk::launch_settings_ini_failed_body).arg(prefsName, why));
+        return;
+    }
+    qCInfo(logging::lcLaunch).nospace()
+        << "launch settings: " << prefsPath << " set to " << render.width() << "x"
+        << render.height() << " fullscreen";
 }
 
 void DeployFlow::onLaunchGame()
@@ -4218,9 +4490,18 @@ void DeployFlow::launchGameNow(const QString &id)
             // It may wait on Steam behind a dialog first, so it owns the
             // outcome from here, the watch included.
             handedOff = true;
-            launchWhenSteamReady(appId, loader, gameExe);
+            launchWhenSteamReady(id, appId, loader, gameExe);
             return;
         }
+        // No loader: Steam forks the game itself, from a process that inherits
+        // nothing from us, so the per-game launch environment cannot reach it.
+        // Structural, not a bug - but say so, because the symptom is settings
+        // that silently do nothing.
+        if (!launch_env::compose(launch_env::forGame(id)).isEmpty())
+            qCWarning(logging::lcLaunch)
+                << "launch game:" << id
+                << "has launch-environment settings, but with no script extender it is"
+                << "started by Steam itself - they cannot be applied";
         if (dispatchSteamUrl(m_shell.dialogParent(), "steam://rungameid/" + appId)) {
             handedOff = true;
             watchLaunch(gameExe);
