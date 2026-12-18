@@ -886,6 +886,9 @@ private:
     // save (e.g. reordered in the OpenMW Launcher).
     void        absorbExternalLoadOrder();
     void        autoSortLoadOrder();
+    // WindowShell's sorter: the LOOT sort plus the saving the
+    // toolbar button does around it, so a flow can ask for it.
+    void        sortLoadOrderWithLoot() override;
     void        onEditLoadOrder();
 
     // Per-game config sync, called on every modlist change. Dispatches to
@@ -1048,6 +1051,10 @@ private:
     QToolButton *m_launchOpenMWBtn  = nullptr;
     QTimer      *m_launchResetTimer = nullptr;  // the safety net, see launch_ui.h
     bool         m_launchRunning    = false;
+    // The LODs button, kept so its words and colour can follow the state:
+    // red "Update LODs" while they are missing or stale for this list, blue
+    // "LODs updated" when they are the list's (LodFlow::lodStateChanged).
+    QToolButton *m_lodsBtn            = nullptr;
     QToolButton *m_launcherBtn        = nullptr;  // "▶ Launcher" for non-Morrowind
     QToolButton *m_launchLauncherBtn  = nullptr;  // its openmw-launcher twin
     QTimer      *m_launcherResetTimer = nullptr;

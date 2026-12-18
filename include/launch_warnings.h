@@ -156,6 +156,10 @@ void addSaveCheck(Result &into, const save_check::Findings &findings);
 // The same, for configs a distributor stopped reading where the mod put them
 // (kid_check.h). A verdict with nothing in it adds nothing.
 void addStrayConfigs(Result &into, const kid_check::Findings &findings);
+// One finding as its row of prose - the same sentence the launch warnings
+// and Tools > Check modlist health show. Exposed so the LOD wizard's final
+// report can carry the headlines without re-wording them.
+QString doctorRow(const modlist_doctor::Finding &finding);
 // The doctor's findings as rows, one per finding (modlist_doctor.h).
 void addDoctor(Result &into, const modlist_doctor::Findings &findings);
 // The same findings as a report on their own, for Tools > Check modlist

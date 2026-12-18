@@ -889,6 +889,12 @@ void testWizard()
         rig.shell.reports.isEmpty() ? QString() : rig.shell.reports.last().second);
     check("the deploys ran quietly: one report in all", rig.shell.reports.size() == 1,
           QString::number(rig.shell.reports.size()));
+    check("the load order was sorted with LOOT to finish", rig.shell.lootSorts == 1,
+          QString::number(rig.shell.lootSorts));
+    check("and the health check went into the report",
+          !rig.shell.reports.isEmpty() &&
+              rig.shell.reports.last().second.contains(T(Tk::lod_report_doctor_clean)),
+          rig.shell.reports.isEmpty() ? QString() : rig.shell.reports.last().second);
 
     // The button's question: are these the LODs for this list?
     using LodState = LodFlow::LodState;

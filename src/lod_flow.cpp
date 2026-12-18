@@ -1074,7 +1074,24 @@ void LodFlow::afterDynDOLODDeployed(const QString &summary, bool ok)
         return;
     }
     m_wizard->deploySummary = summary;
-    finishWizard(true);
+    // The generation put three plugins at the end of the load order; LOOT's
+    // masterlist knows where they belong, and sorting is the last thing
+    // between a finished run and a list that can be played. It has to happen
+    // BEFORE the fingerprint is written, or the record would describe an
+    // order that no longer exists and the LODs would read as stale the
+    // moment they were made.
+    m_shell.sortLoadOrderWithLoot();
+    m_shell.showStatus(T(Tk::lod_sorting), 8000);
+    // And the sorted order has to reach the game, which is this deploy.
+    m_deploy.deployNow(/*quiet=*/true, [this](const DeployFlow::DeployReport &r) {
+        if (!m_wizard) return;
+        if (!r.ok) {
+            abortWizard(T(Tk::lod_wizard_title), T(Tk::lod_deploy_failed).arg(r.summary));
+            return;
+        }
+        m_wizard->deploySummary = r.summary;
+        finishWizard(true);
+    });
 }
 
 void LodFlow::finishWizard(bool ok)
@@ -1118,6 +1135,22 @@ void LodFlow::finishWizard(bool ok)
                 w->notes << line;
         }
         if (!w->deploySummary.isEmpty()) lines << QString() << w->deploySummary;
+        // The health check, run here rather than left for the user to go and
+        // find: a generation is exactly when a list is about to be played,
+        // and the four things the doctor looks at are four ways of wasting a
+        // mod. Headlines only - the full report is a menu entry away.
+        const modlist_doctor::Findings doc = m_deploy.doctorFindings();
+        lines << QString();
+        if (doc.empty()) {
+            lines << T(Tk::lod_report_doctor_clean);
+        } else {
+            lines << T(Tk::lod_report_doctor).arg(doc.items.size());
+            constexpr int kShow = 6;
+            for (const modlist_doctor::Finding &f : doc.items.mid(0, kShow))
+                lines << QStringLiteral("  • ") + launch_warnings::doctorRow(f);
+            if (doc.items.size() > kShow)
+                lines << T(Tk::lod_report_doctor_more).arg(doc.items.size() - kShow);
+        }
         if (!w->notes.isEmpty()) lines << QString() << w->notes;
         lines << QString()
               << T(Tk::lod_report_summary_path)

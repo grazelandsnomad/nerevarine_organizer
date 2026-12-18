@@ -85,6 +85,13 @@ public:
     virtual void saveLoadOrder() = 0;
     virtual void reconcileLoadOrder() = 0;
     virtual void syncGameConfig() = 0;
+    // Sort the plugins with LOOT and persist the result - the toolbar's "Sort
+    // with LOOT" without its button. The LOD wizard ends with it, so freshly
+    // generated DynDOLOD plugins land where LOOT's masterlist puts them
+    // instead of merely at the end. Nothing happens without a LOOT binary or
+    // on a game LOOT does not know; a shell with no sorter does nothing,
+    // which is what a test wants.
+    virtual void sortLoadOrderWithLoot() {}
     virtual void scanMissingMasters() = 0;
     virtual void scanMissingDependencies() = 0;
     virtual void scheduleSizeScan() = 0;

@@ -585,12 +585,15 @@ void MainWindow::setupToolbar()
     tintText(tb->widgetForAction(actSep), QColor(QStringLiteral("#c0392b")));
 
     // Generate LODs, for the games DynDOLOD knows (gated in updateGameButton).
-    // Enabled only while the LODs are missing or stale for this list; the
-    // tooltip says which (LodFlow::lodStateChanged). An hour of generation is
-    // what a grey button saves.
+    // Its words and colour say where the list stands - red "Update LODs"
+    // while they are missing or stale, blue "LODs updated" when they are this
+    // list's (LodFlow::lodStateChanged). It stays clickable either way: an
+    // hour of generation is a reason to think twice, not a reason to leave no
+    // way to regenerate, and the pre-flight report stands in between.
     m_actGenerateLodsTb =
         tb->addAction(T(Tk::toolbar_generate_lods), m_lodFlow, &LodFlow::onGenerateLods);
-    tintText(tb->widgetForAction(m_actGenerateLodsTb), QColor(QStringLiteral("#1a8a1a")));
+    m_lodsBtn = qobject_cast<QToolButton *>(tb->widgetForAction(m_actGenerateLodsTb));
+    tintText(m_lodsBtn, QColor(QStringLiteral("#c0392b")));
 
     auto *actSortSeps = tb->addAction(T("toolbar_sort_separators"),
                                        this, &MainWindow::onSortSeparators);
@@ -950,6 +953,18 @@ static QString readableTextColour(const QColor &hue, const QColor &surface)
 void MainWindow::tintText(QWidget *w, const QColor &hue, const QString &qss)
 {
     if (!w) return;
+    // A widget whose colour changes with its state (the LODs button) comes
+    // back here; one entry per widget, or a theme swap would re-apply every
+    // colour it ever had and the list would grow for as long as the window
+    // is open.
+    for (TintedText &t : m_tintedText)
+        if (t.widget == w) {
+            t.hue = hue;
+            t.qss = qss;
+            w->setStyleSheet(qss.arg(readableTextColour(
+                hue, theme::windowBackground(Settings::uiDarkMode()))));
+            return;
+        }
     m_tintedText.append({w, hue, qss});
     w->setStyleSheet(qss.arg(
         readableTextColour(hue, theme::windowBackground(Settings::uiDarkMode()))));

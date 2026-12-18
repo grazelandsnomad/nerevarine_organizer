@@ -80,6 +80,9 @@ public:
     void saveLoadOrder() override { ++loadOrderSaves; }
     int  reconciles = 0;
     void reconcileLoadOrder() override { ++reconciles; }
+    // The LOOT sort the LOD wizard ends with: counted, not done.
+    int  lootSorts = 0;
+    void sortLoadOrderWithLoot() override { ++lootSorts; }
     void syncGameConfig() override { ++configSyncs; }
     void scanMissingMasters() override { ++masterScans; }
     std::function<void()> onDepScan;

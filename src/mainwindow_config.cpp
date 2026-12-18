@@ -597,6 +597,16 @@ static QString detectLootBinary()
     return QString();
 }
 
+void MainWindow::sortLoadOrderWithLoot()
+{
+    // What the toolbar's "Sort with LOOT" does, in one call:
+    // autoSortLoadOrder says nothing on a machine without LOOT
+    // beyond a line in the status bar, so a caller needs no guard.
+    autoSortLoadOrder();
+    saveLoadOrder();
+    syncGameConfig();
+}
+
 void MainWindow::autoSortLoadOrder()
 {
     if (loadOrderRef().size() <= 1) return;

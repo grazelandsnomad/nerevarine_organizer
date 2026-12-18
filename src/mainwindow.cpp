@@ -554,11 +554,21 @@ MainWindow::MainWindow(QWidget *parent)
             &LodFlow::refreshLodState);
     connect(m_lodFlow, &LodFlow::lodStateChanged, this,
             [this](LodFlow::LodState state, const QString &tip) {
+                const bool current = state == LodFlow::LodState::Current;
                 for (QAction *a : {m_actGenerateLodsTb, m_actGenerateLods}) {
                     if (!a) continue;
-                    a->setEnabled(state != LodFlow::LodState::Current);
                     a->setToolTip(tip);
                 }
+                // The toolbar button carries the state in its words and its
+                // colour rather than by going grey: red asks to be pressed,
+                // blue says there is nothing to do. Both can be pressed - the
+                // pre-flight report is the step that asks whether you meant it.
+                if (m_actGenerateLodsTb)
+                    m_actGenerateLodsTb->setText(current ? T(Tk::toolbar_lods_current)
+                                                         : T(Tk::toolbar_update_lods));
+                if (m_lodsBtn)
+                    tintText(m_lodsBtn, QColor(current ? QStringLiteral("#1a6fa8")
+                                                       : QStringLiteral("#c0392b")));
             });
     setupMenuBar();
     setupToolbar();

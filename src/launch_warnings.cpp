@@ -413,8 +413,6 @@ void addStrayConfigs(Result &into, const kid_check::Findings &f)
                                 : mods.join(QStringLiteral(", ")));
 }
 
-namespace {
-
 QString doctorRow(const modlist_doctor::Finding &x)
 {
     using modlist_doctor::Kind;
@@ -433,8 +431,6 @@ QString doctorRow(const modlist_doctor::Finding &x)
     }
     return {};
 }
-
-} // namespace
 
 void addDoctor(Result &into, const modlist_doctor::Findings &f)
 {
@@ -456,6 +452,7 @@ void addDoctor(Result &into, const modlist_doctor::Findings &f)
         }
     }
 }
+
 
 QString doctorReport(const modlist_doctor::Findings &f)
 {
