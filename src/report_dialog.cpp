@@ -1,5 +1,7 @@
 #include "report_dialog.h"
 
+#include "theme.h"
+
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFont>
@@ -38,9 +40,7 @@ QVBoxLayout *buildReportBody(QDialog &dlg, const QString &title,
     auto *te = new QPlainTextEdit(&dlg);
     te->setReadOnly(true);
     te->setLineWrapMode(QPlainTextEdit::NoWrap);
-    QFont mono(QStringLiteral("monospace"));
-    mono.setStyleHint(QFont::Monospace);
-    te->setFont(mono);
+    te->setFont(theme::monospaceFont());
     te->setPlainText(text);
     v->addWidget(te, 1);
 

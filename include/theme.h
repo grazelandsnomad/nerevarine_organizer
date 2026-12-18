@@ -22,8 +22,19 @@
 // the active theme instead of fighting it.
 
 #include <QColor>
+#include <QFont>
 
 namespace theme {
+
+// The font for a log or report view: fixed-pitch, at the size the rest of the
+// application is drawn in.
+//
+// QFont("monospace") alone takes a system default point size - generally 12 -
+// and ignores the application font, so on a 4K desktop whose UI font is
+// larger the one text that is all content came out visibly smaller than the
+// prose around it (2026-12-18, the DynDOLOD run window). Ctrl+wheel still
+// zooms a QPlainTextEdit from there.
+QFont monospaceFont();
 
 // Remember the platform's default style name + palette as the "light" baseline.
 // Call once after QApplication construction, before applyTheme().

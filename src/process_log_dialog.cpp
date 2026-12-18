@@ -1,6 +1,7 @@
 #include "process_log_dialog.h"
 
 #include "subprocess.h"
+#include "theme.h"
 
 #include <QDialogButtonBox>
 #include <QFile>
@@ -61,7 +62,7 @@ ProcessLogDialog::ProcessLogDialog(QWidget *parent, const Labels &labels,
     m_log = new QPlainTextEdit(this);
     m_log->setReadOnly(true);
     m_log->setLineWrapMode(QPlainTextEdit::NoWrap);
-    m_log->setFont(QFont(QStringLiteral("monospace")));
+    m_log->setFont(theme::monospaceFont());
     v->addWidget(m_log, 1);
 
     m_status = new QLabel(labels.running, this);

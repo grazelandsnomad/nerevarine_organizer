@@ -106,4 +106,17 @@ bool backgroundIsDark(bool darkMode)
     return windowBackground(darkMode).lightness() < 128;
 }
 
+QFont monospaceFont()
+{
+    QFont f(QStringLiteral("monospace"));
+    f.setStyleHint(QFont::Monospace);
+    // The application's own size, not the 12-point default a family-only
+    // QFont falls back to. pointSizeF is -1 for a font set in pixels, which
+    // is when the pixel size is the one to carry over.
+    const QFont app = QApplication::font();
+    if (app.pointSizeF() > 0) f.setPointSizeF(app.pointSizeF());
+    else if (app.pixelSize() > 0) f.setPixelSize(app.pixelSize());
+    return f;
+}
+
 } // namespace theme
