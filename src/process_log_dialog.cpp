@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QStandardPaths>
 #include <QStringDecoder>
 #include <QTextCursor>
 #include <QTimer>
@@ -188,6 +189,54 @@ void ProcessLogDialog::onButton()
         accept();
 }
 
+void ProcessLogDialog::startInhibitor(const QString &why)
+{
+    // Both, because they hold different things off and neither does the
+    // other's job: logind's inhibitor stops the machine suspending, and KDE's
+    // PowerDevil does not watch logind for its own screen-off timer, so on
+    // Plasma kde-inhibit is what keeps the screen awake. Each runs the next,
+    // down to a sleep that is killed when the tool is done. Missing on this
+    // desktop: that half is skipped, and the run is what it always was.
+    const QString systemd =
+        QStandardPaths::findExecutable(QStringLiteral("systemd-inhibit"));
+    const QString kde = QStandardPaths::findExecutable(QStringLiteral("kde-inhibit"));
+    if (systemd.isEmpty() && kde.isEmpty()) return;
+
+    QStringList argv;
+    if (!systemd.isEmpty())
+        argv << systemd << QStringLiteral("--what=idle:sleep")
+             << QStringLiteral("--mode=block")
+             << QStringLiteral("--who=Nerevarine Organizer")
+             << QStringLiteral("--why=") + why;
+    if (!kde.isEmpty())
+        argv << kde << QStringLiteral("--power") << QStringLiteral("--screenSaver");
+    argv << QStringLiteral("sleep") << QStringLiteral("infinity");
+
+    m_inhibit = new QProcess(this);
+    m_inhibit->setProgram(argv.takeFirst());
+    m_inhibit->setArguments(argv);
+    m_inhibit->setStandardOutputFile(QProcess::nullDevice());
+    m_inhibit->setStandardErrorFile(QProcess::nullDevice());
+#ifdef Q_OS_UNIX
+    // Its own session, so the whole chain goes with one signal rather than
+    // leaving a sleep behind holding nothing.
+    m_inhibit->setChildProcessModifier([] { ::setsid(); });
+#endif
+    m_inhibit->start();
+}
+
+void ProcessLogDialog::stopInhibitor()
+{
+    if (!m_inhibit) return;
+#ifdef Q_OS_UNIX
+    const qint64 pid = m_inhibit->processId();
+    if (pid > 0) ::kill(-static_cast<pid_t>(pid), SIGTERM);
+#endif
+    if (!m_inhibit->waitForFinished(2000)) m_inhibit->kill();
+    delete m_inhibit;
+    m_inhibit = nullptr;
+}
+
 ProcessLogDialog::Outcome ProcessLogDialog::run()
 {
     m_proc->start();
@@ -197,7 +246,11 @@ ProcessLogDialog::Outcome ProcessLogDialog::run()
         return m_outcome;
     }
     m_outcome.started = true;
+    // The tools run unattended for up to an hour: the screen must not go out
+    // under them, and the machine must not suspend.
+    startInhibitor(m_labels.title);
     if (m_tailTimer) m_tailTimer->start();
     exec();
+    stopInhibitor();
     return m_outcome;
 }

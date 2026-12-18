@@ -89,7 +89,15 @@ Command build(const Prefix &prefix, const QString &exePath, const QStringList &e
     c.env        = {{QStringLiteral("STEAM_COMPAT_DATA_PATH"), prefix.compatdata},
                     {QStringLiteral("STEAM_COMPAT_CLIENT_INSTALL_PATH"), prefix.steamClient},
                     {QStringLiteral("SteamAppId"), prefix.appId},
-                    {QStringLiteral("SteamGameId"), prefix.appId}};
+                    {QStringLiteral("SteamGameId"), prefix.appId},
+                    // Xalia is Proton's accessibility and gamepad layer for
+                    // Steam Deck, on by default (proton: PROTON_USE_XALIA).
+                    // Nothing here is played with a gamepad, and on
+                    // 2026-12-18 it spent a TexGen run throwing
+                    // TaskCanceledException at a window whose process had
+                    // gone, ending in "double free or corruption" and exit 1
+                    // with no log written at all.
+                    {QStringLiteral("PROTON_USE_XALIA"), QStringLiteral("0")}};
     c.workingDir = QFileInfo(exePath).path();
     return c;
 }

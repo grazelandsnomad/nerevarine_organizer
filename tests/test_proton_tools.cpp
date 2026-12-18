@@ -214,8 +214,11 @@ void testCommands()
         {QStringLiteral("STEAM_COMPAT_DATA_PATH"), p.compatdata},
         {QStringLiteral("STEAM_COMPAT_CLIENT_INSTALL_PATH"), p.steamClient},
         {QStringLiteral("SteamAppId"), p.appId},
-        {QStringLiteral("SteamGameId"), p.appId}};
-    check("the four environment variables, in that order", c.env == wantEnv);
+        {QStringLiteral("SteamGameId"), p.appId},
+        {QStringLiteral("PROTON_USE_XALIA"), QStringLiteral("0")}};
+    check("the environment variables, in that order - Xalia off, it has no "
+          "business in a tool run",
+          c.env == wantEnv);
 
     Prefix bad       = p;
     bad.runnerExists = false;
@@ -382,6 +385,23 @@ void testVerdicts()
           j.reason);
     j = judge(texgen, texOk, {QStringLiteral("textures")}, 0, false, true);
     check("cancelled outranks everything", j.verdict == Verdict::Cancelled);
+
+    // 2026-12-18: TexGen made its output folder, wrote not one line of log
+    // and exited 1 - the prefix failed, not the tool - and the report read
+    // "exited with 1 without completing", which sounds like a tool that ran
+    // and gave up.
+    j = judge(texgen, QString(), {QStringLiteral("textures")}, 1, false, false);
+    check("a bad exit with no log of its own -> Failed, and the reason says where "
+          "to look",
+          j.verdict == Verdict::Failed &&
+              j.reason.contains(QStringLiteral("no log of its own")),
+          j.reason);
+    j = judge(texgen, QString(), {QStringLiteral("textures")}, 0, false, false);
+    check("exit 0 with output and no log is still the question, not a failure",
+          j.verdict == Verdict::Uncertain, j.reason);
+    j = judge(texgen, QString(), {}, 0, true, false);
+    check("a crash is still a crash, not a missing log",
+          j.reason == QStringLiteral("the tool crashed"), j.reason);
 
     const QString twoSessions =
         texOk + QStringLiteral("TexGen 3.0 Alpha-222 x64 - Skyrim Special Edition (SSE) "

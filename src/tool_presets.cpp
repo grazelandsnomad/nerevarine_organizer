@@ -335,6 +335,20 @@ Judgement judge(const Preset &preset, const QString &logText,
         return j;
     }
 
+    // A bad exit without one line of the tool's own log: whatever went wrong
+    // is in what the prefix printed, not in anything the tool had to say.
+    // Worth its own words - on 2026-12-18 TexGen made its output folder,
+    // logged nothing and exited 1 (Wine's Xalia layer aborting), and the
+    // report read "exited with 1 without completing", which sounds like a
+    // tool that ran and gave up.
+    if (!preset.successMarkers.isEmpty() && logText.isEmpty() && exitCode != 0) {
+        j.verdict = Verdict::Failed;
+        j.reason  = QStringLiteral("exited with %1 and wrote no log of its own, so it "
+                                   "failed in the Proton prefix rather than at its work")
+                       .arg(exitCode);
+        return j;
+    }
+
     // A custom exe: nothing to read, the exit code is the verdict.
     if (preset.successMarkers.isEmpty() && preset.expectedOutputs.isEmpty()) {
         j.verdict = exitCode == 0 ? Verdict::Success : Verdict::Failed;

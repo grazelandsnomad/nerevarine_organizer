@@ -15,6 +15,10 @@
 //     wine around the exe; QProcess::kill() on the wrapper alone leaves the
 //     Windows program running with no window to stop it from. The child is
 //     started in its own session (setsid) so one signal reaches all of them.
+//   - Idle and sleep inhibited while it runs (systemd-inhibit, when it is on
+//     PATH). A DynDOLOD run is an hour with nobody touching the keyboard, and
+//     on 2026-12-18 one ended at 01:54 with the session reporting no outputs
+//     - the screen had gone - and the Wine side dying 24 seconds later.
 //
 // Modal on purpose: the callers run tools that read the game's Data/ for up
 // to an hour, and a deploy under them would have them generate from a mixture
@@ -77,11 +81,17 @@ private:
     void onFinished(int code, QProcess::ExitStatus status);
     void onButton();
     void killProcessGroup();
+    // systemd-inhibit holding idle and sleep off for as long as it lives, so
+    // an hour of DynDOLOD is not cut short by the screen going out. Nothing
+    // depends on it: no systemd-inhibit, no inhibitor, same run.
+    void startInhibitor(const QString &why);
+    void stopInhibitor();
 
     Labels          m_labels;
     QString         m_tailFile;
     qint64          m_tailOffset = 0;
     QProcess       *m_proc       = nullptr;
+    QProcess       *m_inhibit    = nullptr;
     QTimer         *m_tailTimer  = nullptr;
     QLabel         *m_status     = nullptr;
     QPlainTextEdit *m_log        = nullptr;
