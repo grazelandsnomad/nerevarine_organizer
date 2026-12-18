@@ -982,13 +982,29 @@ bool genericPatchWord(const QString &w)
 
 } // namespace
 
+// The reading itself, shared by the two entry points above it. With
+// `requireModShape` the remainder has to look like a mod name on its own,
+// which is what a caller that will say "needs X" out loud must have.
+static QStringList patchTargets(const QString &optionName, bool requireModShape);
+
 QStringList patchTargetsOf(const QString &optionName, const QString &groupName)
 {
-    // The group has to declare that these are patches. Without it "Dark Mode
-    // Patch" in a group of appearance options would be read as a missing mod.
+    // The group has to declare that these are patches before a MISS may be
+    // said. Without it "Dark Mode Patch" in a group of appearance options
+    // would be read as a missing mod. patchTargetsInName is the same reading
+    // for callers that only act on a hit.
     if (!groupName.contains(QLatin1String("patch"), Qt::CaseInsensitive))
         return {};
+    return patchTargets(optionName, /*requireModShape=*/true);
+}
 
+QStringList patchTargetsInName(const QString &optionName)
+{
+    return patchTargets(optionName, /*requireModShape=*/false);
+}
+
+static QStringList patchTargets(const QString &optionName, bool requireModShape)
+{
     QString name = optionName.trimmed();
 
     // Trailing notes come AFTER the suffix, so they go first: "... Patch
@@ -1025,7 +1041,17 @@ QStringList patchTargetsOf(const QString &optionName, const QString &groupName)
                 + name.mid(m.capturedEnd())).simplified();
     }
 
-    if (name.isEmpty() || !mod_match::looksLikeModName(name)) return {};
+    if (name.isEmpty()) return {};
+    if (requireModShape) {
+        // A miss is going to be said out loud, so the remainder has to read
+        // as a mod name on its own: several title-cased words, or an acronym.
+        if (!mod_match::looksLikeModName(name)) return {};
+    } else if (mod_match::titleRun(name) != name) {
+        // A hit-only caller may take a single word - "Wintersun" is a mod,
+        // and whether it is installed is a question the modlist answers, not
+        // a guess. It still has to be a name and not prose.
+        return {};
+    }
 
     // Entirely generic reads as an option of this mod rather than another one.
     bool anyReal = false;

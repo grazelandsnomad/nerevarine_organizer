@@ -1672,6 +1672,25 @@ static void run_fomod_patch_targets()
           !fomod::patchTargetsOf(QStringLiteral("Boston Airport Redux Patch"),
                                  QStringLiteral("Patches")).isEmpty());
 
+    // patchTargetsInName: the same reading for a caller that will only act on
+    // a HIT, so it needs neither the group's word nor a multi-word remainder.
+    // Tactical Valtheim calls its group "Optional Files" and offers a
+    // "Wintersun Patch" - unmarked on a list with Wintersun in it until this.
+    check("a hit-only reader takes the name without the group's word",
+          fomod::patchTargetsInName(QStringLiteral("Wintersun Patch"))
+              == QStringList{QStringLiteral("Wintersun")});
+    check("and the group's word still governs what may be called missing",
+          fomod::patchTargetsOf(QStringLiteral("Wintersun Patch"),
+                                QStringLiteral("Optional Files")).isEmpty());
+    check("a generic remainder is no one's name, either way",
+          fomod::patchTargetsInName(QStringLiteral("Optional Patch")).isEmpty() &&
+              fomod::patchTargetsInName(QStringLiteral("Bug Fix Patch")).isEmpty());
+    check("prose is not a name",
+          fomod::patchTargetsInName(QStringLiteral("install the patch")).isEmpty());
+    check("an option that is not a patch still says nothing",
+          fomod::patchTargetsInName(QStringLiteral("High Resolution Textures"))
+              .isEmpty());
+
     // The whole point, end to end against a modlist: the mods this Fallout 4
     // list actually holds keep their patch, and the ones it does not lose it.
     const QStringList installed{

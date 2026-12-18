@@ -186,6 +186,22 @@ bool isGenericInstallerWord(const QString &optionName);
 // the whole phrase leads.
 QStringList patchTargetsOf(const QString &optionName, const QString &groupName);
 
+// The same reading of the option's own name, without the group having to
+// declare that these are patches - for a POSITIVE answer only.
+//
+// The group's word is what makes a MISS safe to say: "Dark Mode Patch" among
+// appearance options is not a mod called Dark Mode, and badging it "needs
+// Dark Mode" would be an invention. A HIT needs no such licence (fomod_fomm.h
+// says why): if the modlist really holds a mod of that name, the patch named
+// after it is for it. Tactical Valtheim's group is called "Optional Files"
+// and its "Wintersun Patch" sat there unmarked on a list with Wintersun in it
+// (2026-12-18), while its two neighbours, whose DESCRIPTIONS name their mods,
+// were both read.
+//
+// So: callers may act on what this returns when the mod is installed, and
+// must stay silent when it is not.
+QStringList patchTargetsInName(const QString &optionName);
+
 // -- Exclusive groups offering alternative frameworks -----------------
 //
 // Producers of Skyrim asks how to inject its orc-stronghold blacksmith goods:

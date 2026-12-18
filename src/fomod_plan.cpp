@@ -680,6 +680,21 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                                 }
                             }
                         }
+                        // And "<mod> Patch" where the GROUP never said these
+                        // were patches - Tactical Valtheim calls its group
+                        // "Optional Files" and offers a "Wintersun Patch" to
+                        // a list that has Wintersun. A hit is a fact, so the
+                        // name may be read for one; a miss off it stays
+                        // silent, which is what the group's word is for.
+                        if (!pluginInstalled)
+                            for (const QString &t : fomod::patchTargetsInName(pluginName)) {
+                                matchedMod = mod_match::installedUnderAnyName(
+                                    t, ctx.installedModNames);
+                                if (!matchedMod.isEmpty()) {
+                                    pluginInstalled = true;
+                                    break;
+                                }
+                            }
                         }
 
                         if (pluginInstalled) {
