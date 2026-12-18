@@ -202,6 +202,25 @@ QStringList patchTargetsOf(const QString &optionName, const QString &groupName);
 // must stay silent when it is not.
 QStringList patchTargetsInName(const QString &optionName);
 
+// -- Options that replace what you already have ----------------------------
+
+// "None", "Do not install", "Skip": the option that installs nothing, as
+// authors write it when the group is not a SelectAtMostOne.
+bool isNoneOption(const QString &optionName);
+
+// Does this option say, in its own words, that it is a BUILD of a mod for a
+// particular game runtime, or that it REPLACES a mod's files? The wording
+// that makes a group a choice of rebuilds rather than a choice of variants:
+// "Valhalla Combat (original) - 1.7 build", "the DLL of Reborn, made to run
+// on Skyrim 1.7.104", "Replaces Valhalla Combat's plugin and DLL".
+bool isRuntimeRebuild(const QString &optionName, const QString &description);
+
+// The installed mod this option's name is about, or "": the longest of
+// `installed` that appears in it on word boundaries. Long names first, so
+// "Valhalla Combat Reborn - 1.7 build" answers with "Valhalla Combat Reborn"
+// when that is installed and "Valhalla Combat" when it is not.
+QString modNamedIn(const QString &optionName, const QStringList &installed);
+
 // -- Exclusive groups offering alternative frameworks -----------------
 //
 // Producers of Skyrim asks how to inject its orc-stronghold blacksmith goods:

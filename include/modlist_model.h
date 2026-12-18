@@ -122,6 +122,12 @@ public:
     // duplicate-name hints (FOMOD wizard) and "is companion Y present?" checks.
     QStringList modDisplayNames() const;
     QStringList installedModDisplayNames() const;
+    // The installed mods whose script-extender DLL cannot load against
+    // this game (ModRole::ScriptExtenderStale, stamped by
+    // DeployFlow::refreshScriptExtenderFlags). The FOMOD wizard asks, so
+    // a group of rebuilt DLLs for a mod that still works is answered
+    // with None - see fomod_plan.h.
+    QStringList modsWithStaleScriptExtenderDll() const;
 
     // Nexus mod-page URLs of every INSTALLED mod, for "does the user have mod
     // X?" checks that can match by id instead of by name. Rows with no stored

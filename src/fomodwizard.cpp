@@ -193,7 +193,8 @@ FomodWizard::run(const QString &archiveRoot,
                  const QStringList &installedNexusUrls,
                  const game_runtime::Probe &runtime,
                  const fomod::FileStateFn &fileState,
-                 enb_detect::State enb)
+                 enb_detect::State enb,
+                 const QStringList &modsWithOutdatedDll)
 {
     FomodWizard dlg(archiveRoot, parent);
     dlg.m_runtime           = runtime;
@@ -201,6 +202,7 @@ FomodWizard::run(const QString &archiveRoot,
     dlg.m_enb               = enb;
     dlg.m_priorChoices      = priorChoices;
     dlg.m_installedModNames = installedModNames;
+    dlg.m_modsWithOutdatedDll = modsWithOutdatedDll;
     dlg.m_gameId            = gameId;
     dlg.m_installedNexusKeys = nexusKeys(installedNexusUrls);
 
@@ -242,13 +244,15 @@ void FomodWizard::showAsync(
     const QStringList &installedNexusUrls,
     const game_runtime::Probe &runtime,
     const fomod::FileStateFn &fileState,
-    enb_detect::State enb)
+    enb_detect::State enb,
+    const QStringList &modsWithOutdatedDll)
 {
     auto *dlg = new FomodWizard(archiveRoot, parent);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->m_enb               = enb;
     dlg->m_priorChoices      = priorChoices;
     dlg->m_installedModNames = installedModNames;
+    dlg->m_modsWithOutdatedDll = modsWithOutdatedDll;
     dlg->m_gameId            = gameId;
     dlg->m_runtime           = runtime;
     dlg->m_fileState         = fileState;
@@ -924,6 +928,7 @@ void FomodWizard::buildUi()
     // dialog; applied here.
     fomod::PlanContext ctx;
     ctx.installedModNames  = m_installedModNames;
+    for (const QString &m : m_modsWithOutdatedDll) ctx.modsWithOutdatedDll.insert(m.toLower());
     ctx.installedNexusKeys = m_installedNexusKeys;
     ctx.gameId             = m_gameId;
     ctx.runtime            = m_runtime;

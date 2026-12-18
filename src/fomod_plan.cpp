@@ -1464,6 +1464,69 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
         }
     }
 
+    // Pass K: a group of rebuilt DLLs for a mod you already run.
+    //
+    // Valhalla A Combat Survival Accord asks "Valhalla Combat - pick the one
+    // you run" and offers 1.7 builds of the original and of Reborn beside
+    // "None - install none of these". The modlist has Valhalla Combat, so the
+    // passes above tick a build of it - and swap a DLL that works for another
+    // author's. When the mod's own script-extender DLL already runs on this
+    // game, the answer is None (2026-12-18, asked for by the user it happened
+    // to).
+    //
+    // Narrow on purpose, and it only ever moves a pick to None: the group
+    // must offer a none, the ticked option must say in its own words that it
+    // is a BUILD for a runtime or REPLACES the mod's files, and the mod it
+    // names must be installed and not among the ones whose DLL is behind.
+    // "Which body do you use - CBBE, UNP, None" has to keep picking the body
+    // that is installed, and does: nothing there is a rebuild of anything.
+    for (int si = 0; si < steps.size() && si < buttons.size(); ++si) {
+        for (int gi = 0; gi < steps[si].groups.size() && gi < buttons[si].size(); ++gi) {
+            const FomodGroup &group = steps[si].groups[gi];
+            GroupPlan        &gp    = plan[si][gi];
+            if (!gp.exclusive) continue;
+            // Only the installer's own conditions are left alone here. The
+            // pick this overrides is the one a name match made - "you have
+            // Valhalla Combat, so have this build of it" - and knowing the
+            // installed copy still loads is the better half of that same
+            // judgement.
+            if (decidedGroups.contains((quint64(si) << 16) | quint64(gi))) continue;
+
+            int noneIdx = -1, picked = -1;
+            for (int pi = 0; pi < group.plugins.size() && pi < gp.options.size(); ++pi) {
+                if (noneIdx < 0 && fomod::isNoneOption(group.plugins[pi].name))
+                    noneIdx = pi;
+                if (picked < 0 && gp.options[pi].checked) picked = pi;
+            }
+            if (noneIdx < 0 || picked < 0 || picked == noneIdx) continue;
+
+            const FomodPlugin &po = group.plugins[picked];
+            if (!fomod::isRuntimeRebuild(po.name, po.description)) continue;
+            const QString mod = fomod::modNamedIn(po.name, ctx.installedModNames);
+            if (mod.isEmpty()) continue;
+            if (ctx.modsWithOutdatedDll.contains(mod.toLower())) continue;
+
+            Option *none = buttons[si][gi].value(noneIdx);
+            if (!none || !none->isEnabled()) continue;
+            none->setChecked(true);
+            gp.options[picked].notes
+                << QStringLiteral("%1 is installed and its script-extender plugin "
+                                  "already runs on this game, so this build would "
+                                  "replace a working one.").arg(mod);
+            // The none here is an option the author wrote, not the radio the
+            // wizard adds for a SelectAtMostOne group, so it wears the badge
+            // itself.
+            OptionPlan &on = gp.options[noneIdx];
+            if (!on.text.contains(QStringLiteral("\u2705")))
+                on.text += QStringLiteral(" \u2705 Recommended");
+            on.notes << QStringLiteral(
+                            "You already run %1, and its script-extender plugin "
+                            "loads on this game. Pick one of the builds above "
+                            "only if that stops being true.")
+                            .arg(mod);
+        }
+    }
+
     // Apply prior choices over the defaults above: the picks fomod_choices
     // found in this installer. Radio: check the stored plugin, QButtonGroup
     // clears the rest. Checkbox with any prior entry: uncheck all enabled, check

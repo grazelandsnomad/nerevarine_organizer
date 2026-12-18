@@ -560,15 +560,25 @@ MainWindow::MainWindow(QWidget *parent)
                     a->setToolTip(tip);
                 }
                 // The toolbar button carries the state in its words and its
-                // colour rather than by going grey: red asks to be pressed,
-                // blue says there is nothing to do. Both can be pressed - the
-                // pre-flight report is the step that asks whether you meant it.
+                // colour rather than by going grey. Work to do is a filled
+                // red button in Check Updates' own shape - white text, so the
+                // ▲ is white too - and nothing to do is quiet blue lettering.
+                // Both can be pressed: the pre-flight report is the step that
+                // asks whether you meant it.
                 if (m_actGenerateLodsTb)
                     m_actGenerateLodsTb->setText(current ? T(Tk::toolbar_lods_current)
                                                          : T(Tk::toolbar_update_lods));
-                if (m_lodsBtn)
-                    tintText(m_lodsBtn, QColor(current ? QStringLiteral("#1a6fa8")
-                                                       : QStringLiteral("#c0392b")));
+                if (m_lodsBtn) {
+                    static const QString filled = QStringLiteral(
+                        "QToolButton { background-color: %1; color: white;"
+                        "  font-weight: bold; border-radius: 4px; padding: 3px 10px; }"
+                        "QToolButton:hover   { background-color: #d9473a; }"
+                        "QToolButton:pressed { background-color: #962d22; }");
+                    if (current)
+                        tintText(m_lodsBtn, QColor(QStringLiteral("#1a6fa8")));
+                    else
+                        tintText(m_lodsBtn, QColor(QStringLiteral("#c0392b")), filled);
+                }
             });
     setupMenuBar();
     setupToolbar();

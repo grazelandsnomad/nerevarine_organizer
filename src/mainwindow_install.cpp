@@ -442,7 +442,11 @@ void MainWindow::onExtractionSucceeded(const QString &archivePath,
         fomodFileFacts(),
         // And whether ENB is installed beside the exe, which no Data-relative
         // lookup can see - enb_detect.h.
-        enb_detect::inGameRoot(m_deployFlow->gameRoot()));
+        enb_detect::inGameRoot(m_deployFlow->gameRoot()),
+        // And which mods' script-extender DLLs cannot load against this
+        // game, so an installer offering rebuilt DLLs for one that still
+        // works is answered with None rather than swapping it.
+        m_model.modsWithStaleScriptExtenderDll());
         return; // wizard is now shown; callback drives the rest
     }
 

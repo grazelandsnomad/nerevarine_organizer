@@ -48,7 +48,12 @@ public:
         const QStringList &installedNexusUrls = {},
         const game_runtime::Probe &runtime = {},
         const fomod::FileStateFn &fileState = {},
-        enb_detect::State enb = enb_detect::State::Unknown);
+        enb_detect::State enb = enb_detect::State::Unknown,
+        // Display names of the mods whose script-extender DLL cannot load
+        // against the installed game (ModRole::ScriptExtenderStale). A group
+        // offering rebuilt DLLs for a mod already in the list is answered
+        // with "None" unless the mod is one of these - see fomod_plan.h.
+        const QStringList &modsWithOutdatedDll = {});
 
     // What the user decided. Nothing is copied yet: copying a big installer's
     // picks takes minutes, so the caller carries the plan out on a worker
@@ -83,7 +88,9 @@ public:
         // conditions ("Recommended when 3DNPC_FO4.esp is active"); empty
         // answers nothing. See fomod_facts.h.
         const fomod::FileStateFn &fileState = {},
-        enb_detect::State enb = enb_detect::State::Unknown);
+        enb_detect::State enb = enb_detect::State::Unknown,
+        // See run() above.
+        const QStringList &modsWithOutdatedDll = {});
 
     // True when archiveRoot has fomod/ModuleConfig.xml (case-insensitive).
     static bool hasFomod(const QString &archiveRoot);
@@ -195,6 +202,7 @@ private:
     QString              m_modName;
     QString              m_priorChoices;      // serialized prior choices, set before buildUi()
     QStringList          m_installedModNames; // display names of all mods in the modlist
+    QStringList          m_modsWithOutdatedDll; // ...whose SKSE dll is behind the game
     // "game/modId" for every installed mod that has a Nexus URL. Lets the
     // compatibility-option warning match cited mod pages by id rather than by
     // name; see fomod::citedMods.

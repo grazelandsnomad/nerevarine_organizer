@@ -365,6 +365,16 @@ QStringList ModlistModel::installedModDisplayNames() const
     return out;
 }
 
+QStringList ModlistModel::modsWithStaleScriptExtenderDll() const
+{
+    QStringList out;
+    for (const ModEntry &e : m_entries) {
+        if (!e.isMod() || !e.scriptExtenderStale || e.displayName.isEmpty()) continue;
+        out.append(e.displayName);
+    }
+    return out;
+}
+
 QStringList ModlistModel::installedNexusUrls() const
 {
     QStringList out;

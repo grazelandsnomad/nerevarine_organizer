@@ -4771,6 +4771,85 @@ static void plan_testGenericInstallerWords()
           !generic(QStringLiteral("Immersive Equipment Displays")));
     check("a qualified name is a name",
           !generic(QStringLiteral("Standalone Spears")));
+    // The variant vocabulary. A bare "Simple" in an INI-version group found
+    // "Simple Dual Sheath" in the modlist and moved the radio off the
+    // option the author had called Recommended (2026-12-18).
+    check("Simple", generic(QStringLiteral("Simple")));
+    check("Complex", generic(QStringLiteral("Complex")));
+    check("None", generic(QStringLiteral("None")));
+    check("Performance version", generic(QStringLiteral("Performance version")));
+    check("but Simple Dual Sheath is a mod",
+          !generic(QStringLiteral("Simple Dual Sheath")));
+    check("and Classic Classes and Birthsigns is one too",
+          !generic(QStringLiteral("Classic Classes and Birthsigns")));
+}
+
+// Valhalla A Combat Survival Accord, step 4: three 1.7 builds of a combat
+// mod and a "None". The modlist has Valhalla Combat, whose own DLL already
+// runs on this game - so the wizard used to tick a build and swap a working
+// file, and picked Reborn's at that (2026-12-18).
+static void plan_testRebuildGroupLeavesAWorkingModAlone()
+{
+    std::cout << "\n[planSelections: builds of a mod you already run]\n";
+    auto mk = [](const char *name, const char *desc) {
+        FomodPlugin p;
+        p.name        = QString::fromLatin1(name);
+        p.type        = QStringLiteral("Optional");
+        p.description = QString::fromLatin1(desc);
+        return p;
+    };
+    FomodGroup g;
+    g.name    = QStringLiteral("Valhalla Combat - pick the one you run");
+    g.type    = QStringLiteral("SelectExactlyOne");
+    g.plugins = {
+        mk("Valhalla Combat (original) - 1.7 build with Stop On Slash built in",
+           "Replaces Valhalla Combat's plugin and DLL with a build that runs on "
+           "Skyrim 1.7.104."),
+        mk("Valhalla Combat Reborn - 1.7 build",
+           "The DLL of Reborn, made to run on Skyrim 1.7.104."),
+        mk("None - install none of these", "Installs nothing from this group."),
+    };
+    FomodStep st;
+    st.name   = QStringLiteral("Combat");
+    st.groups = { g };
+
+    {   // The mod is installed and its DLL loads: nothing here is wanted.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = { QStringLiteral("Valhalla Combat"),
+                                  QStringLiteral("Precision - Accurate Melee Collisions") };
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        check("None is the pick", p[0][0].options[2].checked,
+              QStringLiteral("%1/%2/%3")
+                  .arg(p[0][0].options[0].checked)
+                  .arg(p[0][0].options[1].checked)
+                  .arg(p[0][0].options[2].checked));
+        check("and it says why", p[0][0].options[2].text.contains(QStringLiteral("✅")) &&
+                                     !p[0][0].options[2].notes.isEmpty(),
+              p[0][0].options[2].notes.join('|'));
+    }
+    {   // The same group when that mod's DLL is the one that cannot load.
+        fomod::PlanContext ctx;
+        ctx.installedModNames    = { QStringLiteral("Valhalla Combat") };
+        ctx.modsWithOutdatedDll  = { QStringLiteral("valhalla combat") };
+        const fomod::Plan p      = fomod::planSelections({st}, ctx);
+        check("a rebuild is the point then, so None is not forced",
+              !p[0][0].options[2].checked);
+    }
+    {   // A choice of variants, not of builds: the installed one still wins.
+        FomodGroup body;
+        body.name    = QStringLiteral("Body");
+        body.type    = QStringLiteral("SelectExactlyOne");
+        body.plugins = { mk("CBBE", "The CBBE meshes."), mk("UNP", "The UNP meshes."),
+                         mk("None - install none of these", "Nothing.") };
+        FomodStep bs;
+        bs.name   = QStringLiteral("Body");
+        bs.groups = { body };
+        fomod::PlanContext ctx;
+        ctx.installedModNames = { QStringLiteral("CBBE") };
+        const fomod::Plan p   = fomod::planSelections({bs}, ctx);
+        check("nothing there is a rebuild, so None is left alone",
+              !p[0][0].options[2].checked);
+    }
 }
 
 static void plan_testLegionaryPlacementGroup()
@@ -5213,6 +5292,7 @@ static void run_fomod_wizard_ui()
     plan_testRequiredNamesTheOptionItself();
     plan_testAcronymInBracketsIsTheName();
     plan_testGenericInstallerWords();
+    plan_testRebuildGroupLeavesAWorkingModAlone();
     plan_testLegionaryPlacementGroup();
     plan_testInstallerOwnPartIsNotAMod();
     plan_testAcronymOptionFindsTheSpelledOutMod();

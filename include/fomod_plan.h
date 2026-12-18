@@ -60,6 +60,15 @@ struct PlanContext {
     // installer's own conditions; empty answers nothing.
     FileStateFn         fileState;
     QString             priorChoices;        // fomod_choices::encode, from a previous install
+    // Mods whose script-extender DLL cannot load against the installed game
+    // (ModRole::ScriptExtenderStale, lower-cased display names). A group
+    // offering rebuilt DLLs for a mod already in the list is answered with
+    // "None" - the one you run works - unless the mod is named here, and
+    // then the rebuild is the point. Empty is "none of them are behind",
+    // which is what the window passes when every DLL loads; a caller with no
+    // answer to give leaves the rule to its one other guard, that the option
+    // says in its own words it is a rebuild.
+    QSet<QString>       modsWithOutdatedDll;
     // Whether ENB is installed beside the game's exe. Not a Data path, so
     // fileState above cannot answer it - see enb_detect.h. Unknown by
     // default, which keeps the ENB pass silent rather than guessing.

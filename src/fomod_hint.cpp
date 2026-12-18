@@ -422,7 +422,15 @@ bool isGenericInstallerWord(const QString &optionName)
     static const QRegularExpression re(
         QStringLiteral("^\\s*(?:core|main|base|basic|data|files?|meshes|textures|"
                        "optional|options|extras?|misc|default|required|standalone|"
-                       "full|lite|minimal|patch|patches|addon|add-on)"
+                       "full|lite|minimal|patch|patches|addon|add-on|"
+                       // The variant vocabulary: what an installer calls the
+                       // two halves of a choice. "Simple" is not the mod
+                       // "Simple Dual Sheath", which is what matching a bare
+                       // one of these against the modlist made of it
+                       // (2026-12-18, Archery Locational Damage's INI step).
+                       "simple|complex|advanced|standard|normal|classic|"
+                       "performance|quality|compatibility|clean|custom|"
+                       "none|all|both|high|medium|low)"
                        "(?:\\s+(?:files?|module|modules|pack|install|version|edition))?"
                        "\\s*$"),
         QRegularExpression::CaseInsensitiveOption);
@@ -986,6 +994,50 @@ bool genericPatchWord(const QString &w)
 // `requireModShape` the remainder has to look like a mod name on its own,
 // which is what a caller that will say "needs X" out loud must have.
 static QStringList patchTargets(const QString &optionName, bool requireModShape);
+
+bool isNoneOption(const QString &optionName)
+{
+    static const QRegularExpression re(
+        QStringLiteral("^\\s*(?:none|no(?:ne)?\\s+of\\s+these|do\\s+not\\s+install|"
+                       "don'?t\\s+install|skip|nothing)\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    return re.match(optionName).hasMatch();
+}
+
+bool isRuntimeRebuild(const QString &optionName, const QString &description)
+{
+    // A game build number - "1.7", "1.7.104", "1.6.1170" - next to the word
+    // that says what it is: a build, or a DLL. Either half alone is ordinary
+    // installer prose ("version 2.1", "the DLL version").
+    static const QRegularExpression version(
+        QStringLiteral("\\b\\d+\\.\\d+(?:\\.\\d+)*\\b"));
+    static const QRegularExpression says(
+        QStringLiteral("\\b(?:build|dll)\\b"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression replaces(
+        QStringLiteral("\\breplaces?\\b[^.]{0,80}\\b(?:dll|plugin|files?)\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    for (const QString &text : {optionName, description}) {
+        if (text.isEmpty()) continue;
+        if (version.match(text).hasMatch() && says.match(text).hasMatch()) return true;
+        if (replaces.match(text).hasMatch()) return true;
+    }
+    return false;
+}
+
+QString modNamedIn(const QString &optionName, const QStringList &installed)
+{
+    QString best;
+    for (const QString &mod : installed) {
+        const QString m = mod.trimmed();
+        if (m.size() < 6 || m.size() <= best.size()) continue;
+        const QRegularExpression re(
+            QStringLiteral("(?<![\\w])") + QRegularExpression::escape(m) +
+                QStringLiteral("(?![\\w])"),
+            QRegularExpression::CaseInsensitiveOption);
+        if (re.match(optionName).hasMatch()) best = m;
+    }
+    return best;
+}
 
 QStringList patchTargetsOf(const QString &optionName, const QString &groupName)
 {
