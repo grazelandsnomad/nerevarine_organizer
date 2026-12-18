@@ -1,5 +1,7 @@
 #include "lod_flow.h"
 
+#include "lod_relevance.h"
+
 #include "deploy_flow.h"
 #include "scan_overlay.h"
 #include "save_check.h"
@@ -84,6 +86,15 @@ QString readSmall(const QString &path)
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return {};
     return QString::fromUtf8(f.read(256)).trimmed();
+}
+
+// The LOD record, which is a list of the enabled mods and the load order
+// (lod_relevance.h) and no longer fits in readSmall's 256 bytes.
+QString readWhole(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    return QString::fromUtf8(f.readAll());
 }
 
 void writeSmall(const QString &path, const QString &text)
@@ -1163,8 +1174,10 @@ void LodFlow::finishWizard(bool ok)
         m_shell.reportResult(T(Tk::lod_report_title), lines.join(QLatin1Char('\n')),
                              !w->notes.isEmpty());
         // What the LODs were made from, so the button can tell when the list
-        // has moved on. The output rows are already registered and are left out.
-        writeSmall(lodStatePath(m_shell.modlistPath()), lodFingerprint());
+        // has moved on - and, since it is a list and not a digest, tell a
+        // change that matters from one that cannot. The output rows are
+        // already registered and are left out.
+        writeSmall(lodStatePath(m_shell.modlistPath()), lodSnapshot().serialize());
     }
     qCInfo(logging::lcTools) << "lod: wizard" << (ok ? "finished" : "stopped");
     emit wizardFinished(ok);
@@ -1348,6 +1361,35 @@ void LodFlow::onRunQuickAutoClean()
 
 // -- The LODs button: are the LODs the list's? -----------------------------------
 
+lod_relevance::Snapshot LodFlow::lodSnapshot() const
+{
+    // The same rows the fingerprint hashes, kept as a list instead: what
+    // changed since the generation is a question a digest cannot answer, and
+    // the answer is what keeps the button from asking for an hour of DynDOLOD
+    // over an SKSE DLL (lod_relevance.h).
+    tool_presets::Paths paths;
+    paths.modsDir = m_shell.modsDir();
+    QSet<QString> own;
+    for (tool_presets::Kind kind :
+         {tool_presets::Kind::TexGen, tool_presets::Kind::DynDOLOD})
+        if (const tool_presets::Preset *p = tool_presets::find(kind))
+            own.insert(QDir::cleanPath(tool_presets::outputDir(*p, paths)));
+    own.insert(
+        QDir::cleanPath(paths.modsDir + QStringLiteral("/_Original_Master_Backups")));
+
+    lod_relevance::Snapshot s;
+    const ModlistModel     &model = const_cast<WindowShell &>(m_shell).model();
+    for (int i : m_shell.rowOrderForPersist()) {
+        const ModEntry &it = model.at(i);
+        if (!it.isMod() || !it.checked || !it.isInstalled() || it.modPath.isEmpty())
+            continue;
+        if (own.contains(QDir::cleanPath(it.modPath))) continue;
+        s.mods.append({it.modPath, it.dateAdded.toString(Qt::ISODate)});
+    }
+    s.order = m_shell.loadOrder();
+    return s;
+}
+
 QString LodFlow::lodFingerprint() const
 {
     // The deploy's digest (DeployFlow::deployFingerprint) over the same rows,
@@ -1398,9 +1440,18 @@ LodFlow::LodState LodFlow::lodState() const
             outputPresent = true;
             break;
         }
-    const QString recorded = readSmall(lodStatePath(m_shell.modlistPath()));
-    if (recorded.isEmpty() || !outputPresent) return LodState::Never;
-    return recorded == lodFingerprint() ? LodState::Current : LodState::Stale;
+    const QString recorded = readWhole(lodStatePath(m_shell.modlistPath()));
+    if (recorded.trimmed().isEmpty() || !outputPresent) return LodState::Never;
+    // A record from before this format is a bare digest: all it can answer is
+    // "the same or not", which is what it always answered.
+    const std::optional<lod_relevance::Snapshot> was =
+        lod_relevance::Snapshot::parse(recorded);
+    if (!was)
+        return recorded.trimmed() == lodFingerprint() ? LodState::Current
+                                                      : LodState::Stale;
+    return lod_relevance::lodChanged(*was, lodSnapshot(), m_shell.modsDir())
+               ? LodState::Stale
+               : LodState::Current;
 }
 
 void LodFlow::refreshLodState()

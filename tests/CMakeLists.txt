@@ -70,6 +70,7 @@ endfunction()
 #   test_lod_flow               a tool's output folder as a row, a tool run through
 #                               a stand-in proton, what follows each verdict
 #   test_lod_preflight          what has to be true before TexGen and DynDOLOD run
+#   test_lod_relevance          whether a change to the list could change the LODs
 #   test_tool_fetch             the pinned xEdit download and its unpack
 #   test_tool_locate            where DynDOLOD and xEdit already are: roots, logs, the registry
 #   test_modlist_doctor         four things a list has wrong that no file conflict shows
@@ -122,6 +123,7 @@ set(UNIT_TESTS
     test_plugin_deleted
     test_lod_flow
     test_lod_preflight
+    test_lod_relevance
     test_tool_fetch
     test_tool_locate
     test_modlist_doctor

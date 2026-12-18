@@ -36,6 +36,7 @@
 // over a FakeShell with a shell script standing in for proton.
 
 #include "lod_preflight.h"
+#include "lod_relevance.h"
 #include "process_log_dialog.h"
 #include "proton_tools.h"
 #include "tool_locate.h"
@@ -113,15 +114,22 @@ public:
     // Missing when the folder does not exist. Never makes a second row.
     enum class Registered { Missing, Added, Reused };
 
-    // Whether the LODs in the list are the LODs for the list. Recorded when the
-    // wizard finishes: the digest of the enabled mods and the load order, the
-    // wizard's own output rows left out (registering them must not make the
-    // result stale). Never when nothing was recorded or the DynDOLOD_Output
-    // row is gone, disabled or uninstalled - whatever was generated once, it
-    // is not in the game. The toolbar's LODs button is enabled unless Current.
+    // Whether the LODs in the list are the LODs for the list. Recorded when
+    // the wizard finishes: the enabled mods with their install dates and the
+    // load order, the wizard's own output rows left out (registering them
+    // must not make the result stale). Stale is not "anything changed" but
+    // "something that LOD is made of changed" - a mod that ships no mesh, no
+    // texture and no worldspace edit comes and goes without asking for
+    // another hour of DynDOLOD (lod_relevance.h). Never when nothing was
+    // recorded or the DynDOLOD_Output row is gone, disabled or uninstalled -
+    // whatever was generated once, it is not in the game.
     enum class LodState { Unsupported, Never, Stale, Current };
     Q_ENUM(LodState)
     QString  lodFingerprint() const;
+    // The list the record is written from and compared against
+    // (lod_relevance.h): the enabled mods with their install dates, and the
+    // load order.
+    lod_relevance::Snapshot lodSnapshot() const;
     LodState lodState() const;
     // Recomputes and emits lodStateChanged. Nothing while the install probe
     // has not settled: the rows are still assumptions then, and the probe's

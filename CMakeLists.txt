@@ -130,6 +130,7 @@ set(CORE_SOURCES
     src/plugin_deleted.cpp
     src/caseless_fs.cpp
     src/lod_preflight.cpp
+    src/lod_relevance.cpp
     src/tool_fetch.cpp
     src/tool_locate.cpp
     src/modlist_doctor.cpp
