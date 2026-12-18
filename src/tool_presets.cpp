@@ -80,7 +80,11 @@ const QList<Preset> &all()
          // option and is optional below.
          {QStringLiteral("Saving *\\DynDOLOD.esm"),
           QStringLiteral("Saving *\\DynDOLOD.esp")},
-         {QStringLiteral("Error:"), QStringLiteral("Exception")},
+         // "Error saving X: Operation aborted" is the window being closed
+         // while the plugins are written (2026-12-18); it carries no colon
+         // after "Error", so the generic marker does not see it.
+         {QStringLiteral("Error:"), QStringLiteral("Exception"),
+          QStringLiteral("Error saving"), QStringLiteral("Errors have occured")},
          {QStringLiteral("DynDOLOD.esm"), QStringLiteral("DynDOLOD.esp"),
           QStringLiteral("meshes")},
          {QStringLiteral("Occlusion.esp"), QStringLiteral("textures"),

@@ -999,6 +999,9 @@ bool LodFlow::wizardStep(const tool_presets::Preset &preset, const QString &labe
                 body += QStringLiteral("\n\n") + T(Tk::lod_tool_old_output_hint);
                 break;
             }
+        // Where the words came from, when they did not come from the log the
+        // tool writes on a clean exit.
+        if (r.fromDebugLog) body += QStringLiteral("\n\n") + T(Tk::lod_tool_debug_log);
         // Nothing in the log means the reason is in what the prefix printed,
         // which otherwise only exists in the terminal the organizer was
         // started from. The last lines are where the failure is.

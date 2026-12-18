@@ -66,6 +66,29 @@ QString readLog(const QString &path)
     return decode(f.readAll());
 }
 
+QString readLogTail(const QString &path, qint64 maxBytes)
+{
+    if (path.isEmpty() || maxBytes <= 0) return {};
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const qint64 size = f.size();
+    if (size <= maxBytes) return decode(f.readAll());
+    if (!f.seek(size - maxBytes)) return {};
+    QByteArray bytes = f.read(maxBytes);
+    // Forward to the next line, so the first line is whole and the decoder
+    // does not start in the middle of a multi-byte character.
+    const int nl = bytes.indexOf('\n');
+    if (nl >= 0) bytes = bytes.mid(nl + 1);
+    return decode(bytes);
+}
+
+QString debugLogPathFor(const QString &logPath)
+{
+    static const QString kSuffix = QStringLiteral("_log.txt");
+    if (!logPath.endsWith(kSuffix, Qt::CaseInsensitive)) return {};
+    return logPath.chopped(kSuffix.size()) + QStringLiteral("_Debug_log.txt");
+}
+
 Result run(QWidget *parent, const ProcessLogDialog::Labels &labels,
            const proton_tools::Command &cmd, const tool_presets::Preset &preset,
            const QString &logPath, const QString &outputDir)
@@ -103,7 +126,21 @@ Result run(QWidget *parent, const ProcessLogDialog::Labels &labels,
     if (!logPath.isEmpty() && r.process.started) {
         for (int i = 0; i < 20 && !QFileInfo::exists(logPath); ++i) QThread::msleep(100);
     }
-    r.logText        = readLog(logPath);
+    r.logText = readLog(logPath);
+    if (r.logText.isEmpty()) {
+        // No log of its own: the tool did not exit the way it writes one. Its
+        // debug log was written as it went, so the end of that is the account
+        // of what happened - the tail only, since it reaches hundreds of
+        // megabytes on a large list.
+        constexpr qint64 kTail = 256 * 1024;
+        r.logText = readLogTail(debugLogPathFor(logPath), kTail);
+        if (!r.logText.isEmpty()) {
+            r.fromDebugLog = true;
+            qCInfo(logging::lcTools).noquote()
+                << "tools: no" << QFileInfo(logPath).fileName()
+                << "- judging by the tail of the debug log instead";
+        }
+    }
     r.outputsPresent = outputsPresent(preset, outputDir);
     r.judgement =
         tool_presets::judge(preset, r.logText, r.outputsPresent, r.process.exitCode,

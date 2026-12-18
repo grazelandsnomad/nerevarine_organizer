@@ -34,6 +34,9 @@ struct Result {
     QString                   logText; // the log after the run, whole file
     QStringList outputsPresent;        // the preset's expected + optional outputs found
     QString     previousLog;           // where the earlier log was moved, or empty
+    // logText came from the debug log's tail: the tool left no log of
+    // its own, which is itself worth saying in a report.
+    bool        fromDebugLog = false;
 };
 
 Result run(QWidget *parent, const ProcessLogDialog::Labels &labels,
@@ -45,5 +48,22 @@ Result run(QWidget *parent, const ProcessLogDialog::Labels &labels,
 QStringList outputsPresent(const tool_presets::Preset &preset, const QString &outputDir);
 // The file's text, UTF-8 with a Latin-1 fallback; empty when absent.
 QString readLog(const QString &path);
+
+// The last `maxBytes` of a file, cut forward to the next line start so no
+// half line is read, decoded like the log it is. For the debug log, which
+// these tools write as they go and which runs to hundreds of megabytes.
+QString readLogTail(const QString &path, qint64 maxBytes);
+
+// The tool's debug log beside its ordinary one: "<x>_log.txt" has
+// "<x>_Debug_log.txt" next to it.
+//
+// The ordinary log is written when the tool exits cleanly, so a run that was
+// closed mid-save leaves none - and then the only account of what happened is
+// the debug log, which was being written all along. On 2026-12-18 DynDOLOD
+// generated everything, failed all three plugin saves with "Error saving
+// DynDOLOD.esm: Operation aborted", and the organizer could only report "no
+// completion in the log and the output is missing", because the log it reads
+// did not exist.
+QString debugLogPathFor(const QString &logPath);
 
 } // namespace tool_runner

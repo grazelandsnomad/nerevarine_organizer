@@ -403,6 +403,24 @@ void testVerdicts()
     check("a crash is still a crash, not a missing log",
           j.reason == QStringLiteral("the tool crashed"), j.reason);
 
+    // DynDOLOD generated everything and then failed every plugin save, which
+    // is what closing its window during the save looks like (2026-12-18). The
+    // wording carries no colon after "Error", so it needs its own marker.
+    const QString aborted =
+        QStringLiteral("DynDOLOD starting session\n"
+                       "[24:11] LODGenx64Win10.exe generated object LOD for Tamriel "
+                       "successfully\n"
+                       "[2:04:10] Saving: DynDOLOD.esm\n"
+                       "[2:04:11] Error saving DynDOLOD.esm: Operation aborted\n"
+                       "[2:04:12] Errors have occured. At least one file was not "
+                       "saved.\n");
+    j = judge(dyn, aborted, {QStringLiteral("meshes")}, 0, false, false);
+    check("an aborted save is a failure that quotes itself",
+          j.verdict == Verdict::Failed &&
+              j.evidence.join(QLatin1Char('|'))
+                  .contains(QStringLiteral("Error saving DynDOLOD.esm")),
+          j.reason + QStringLiteral(" / ") + j.evidence.join(QLatin1Char('|')));
+
     const QString twoSessions =
         texOk + QStringLiteral("TexGen 3.0 Alpha-222 x64 - Skyrim Special Edition (SSE) "
                                "(56EC702A) starting session 2026-12-16 11:40:00\n"
