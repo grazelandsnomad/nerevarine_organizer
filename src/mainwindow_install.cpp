@@ -450,7 +450,12 @@ void MainWindow::onExtractionSucceeded(const QString &archivePath,
         // And the language this list's mods are meant to be in, so an
         // installer offering eight of them recommends that one instead of
         // saying nothing (fomod_plan.h, Pass A2).
-        translationLanguage());
+        translationLanguage(),
+        // And the name of the mod being installed, so its own options are not
+        // read as mods the list is missing. The Nexus title when there is one;
+        // the archive's folder name otherwise, which is what the row will be
+        // called anyway.
+        title.isEmpty() ? sanitizedTitle : title);
         return; // wizard is now shown; callback drives the rest
     }
 

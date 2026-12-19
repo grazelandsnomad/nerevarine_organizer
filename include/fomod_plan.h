@@ -69,6 +69,13 @@ struct PlanContext {
     // answer to give leaves the rule to its one other guard, that the option
     // says in its own words it is a rebuild.
     QSet<QString>       modsWithOutdatedDll;
+    // The display name of the mod this installer belongs to. An option that
+    // names it is this installer's own content, not a dependency the list is
+    // missing: Stamina Combat NG offers "Stamina Combat NG", "Tougher Bosses"
+    // and both together, and Pass G warned that Stamina Combat NG was not
+    // installed while the user was installing exactly that. Empty keeps the
+    // old behaviour, which is to treat every named mod as someone else's.
+    QString             installingModName;
     // The language this modlist's mods are meant to be in (a
     // target_language.h token, "spanish"). A language group then offers that
     // language rather than English: a list built out of Spanish translations

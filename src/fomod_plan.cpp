@@ -990,6 +990,15 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                                  && pi < buttons[si][gi].size(); ++pi) {
                     Option *btn = buttons[si][gi][pi];
                     if (!btn) continue;
+                    // This installer's own content is not a missing
+                    // dependency. Without this the mod being installed is
+                    // reported absent from the list it is being installed
+                    // into, which reads as a warning against every option
+                    // that offers it (fomod_plan.h, installingModName).
+                    if (!ctx.installingModName.isEmpty()
+                        && !fomod::modNamedIn(names[pi],
+                                              {ctx.installingModName}).isEmpty())
+                        continue;
                     const QString tip = btn->toolTip();
                     auto note = [&](const QString &label, const QString &detail) {
                         btn->setText(btn->text() + label);

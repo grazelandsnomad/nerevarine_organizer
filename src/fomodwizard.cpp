@@ -195,7 +195,8 @@ FomodWizard::run(const QString &archiveRoot,
                  const fomod::FileStateFn &fileState,
                  enb_detect::State enb,
                  const QStringList &modsWithOutdatedDll,
-                 const QString &targetLanguage)
+                 const QString &targetLanguage,
+                 const QString &installingModName)
 {
     FomodWizard dlg(archiveRoot, parent);
     dlg.m_runtime           = runtime;
@@ -205,6 +206,7 @@ FomodWizard::run(const QString &archiveRoot,
     dlg.m_installedModNames = installedModNames;
     dlg.m_modsWithOutdatedDll = modsWithOutdatedDll;
     dlg.m_targetLanguage    = targetLanguage;
+    dlg.m_installingModName = installingModName;
     dlg.m_gameId            = gameId;
     dlg.m_installedNexusKeys = nexusKeys(installedNexusUrls);
 
@@ -248,7 +250,8 @@ void FomodWizard::showAsync(
     const fomod::FileStateFn &fileState,
     enb_detect::State enb,
     const QStringList &modsWithOutdatedDll,
-    const QString &targetLanguage)
+    const QString &targetLanguage,
+    const QString &installingModName)
 {
     auto *dlg = new FomodWizard(archiveRoot, parent);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
@@ -257,6 +260,7 @@ void FomodWizard::showAsync(
     dlg->m_installedModNames = installedModNames;
     dlg->m_modsWithOutdatedDll = modsWithOutdatedDll;
     dlg->m_targetLanguage    = targetLanguage;
+    dlg->m_installingModName = installingModName;
     dlg->m_gameId            = gameId;
     dlg->m_runtime           = runtime;
     dlg->m_fileState         = fileState;
@@ -940,6 +944,7 @@ void FomodWizard::buildUi()
     ctx.priorChoices       = m_priorChoices;
     ctx.enb                = m_enb;
     ctx.targetLanguage     = m_targetLanguage;
+    ctx.installingModName  = m_installingModName;
     const fomod::Plan plan = fomod::planSelections(m_steps, ctx);
     for (int si = 0; si < plan.size() && si < m_buttons.size(); ++si) {
         for (int gi = 0; gi < plan[si].size() && gi < m_buttons[si].size(); ++gi) {

@@ -4616,6 +4616,61 @@ static void plan_testLanguageNames()
           tok("Core Files"));
 }
 
+// An installer's own name, read back as a mod the list is missing.
+// Stamina Combat NG reported this: three options, every one warned about.
+static void plan_testInstallersOwnNameIsNotAMissingMod()
+{
+    std::cout << "\n[planSelections: the mod being installed is not a dependency]\n";
+    auto mk = [](const QString &name) {
+        FomodPlugin p; p.name = name; p.type = QStringLiteral("Optional"); return p;
+    };
+    FomodGroup g;
+    g.name = "What do you want to install?"; g.type = "SelectExactlyOne";
+    g.plugins = {mk("Stamina Combat NG + Tougher Bosses"),
+                 mk("Stamina Combat NG"),
+                 mk("Tougher Bosses")};
+    FomodStep st; st.name = "Features and game version"; st.groups = {g};
+
+    {   // What the user saw: nothing told the planner what it was installing.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("SkyUI")};
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        const bool warnedBefore =
+            p[0][0].options[0].text.contains(QStringLiteral("not installed"));
+        check("without the name, its own option is warned about", warnedBefore,
+              p[0][0].options[0].text);
+    }
+    {   // With it, the installer's own content stops being a missing mod.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("SkyUI")};
+        ctx.installingModName = QStringLiteral("Stamina Combat NG");
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        check("the combined option is no longer warned about",
+              !p[0][0].options[0].text.contains(QStringLiteral("not installed")),
+              p[0][0].options[0].text);
+        check("nor the plain one",
+              !p[0][0].options[1].text.contains(QStringLiteral("not installed")),
+              p[0][0].options[1].text);
+    }
+    {   // The guard is scoped to the installing mod and nothing else: a
+        // group naming only OTHER mods is read exactly as before.
+        FomodGroup g2;
+        g2.name = "Patches"; g2.type = "SelectExactlyOne";
+        g2.plugins = {mk("Ordinator"), mk("SkyUI")};
+        FomodStep s2; s2.name = "Patches"; s2.groups = {g2};
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("SkyUI")};
+        const fomod::Plan before = fomod::planSelections({s2}, ctx);
+        ctx.installingModName = QStringLiteral("Stamina Combat NG");
+        const fomod::Plan after = fomod::planSelections({s2}, ctx);
+        bool same = before[0][0].options.size() == after[0][0].options.size();
+        for (int i = 0; same && i < before[0][0].options.size(); ++i)
+            same = before[0][0].options[i].text == after[0][0].options[i].text
+                && before[0][0].options[i].checked == after[0][0].options[i].checked;
+        check("a group about other mods is unaffected by the guard", same);
+    }
+}
+
 // Pass L, over the two XPMSSE pages that reported it.
 static void plan_testGroupWhereEveryOptionNeedsAMissingMod()
 {
@@ -5525,6 +5580,7 @@ static void run_fomod_wizard_ui()
     plan_testRequirementWithoutWidgets();
     plan_testFallout4BuildWithoutWidgets();
     plan_testLanguageNames();
+    plan_testInstallersOwnNameIsNotAMissingMod();
     plan_testGroupWhereEveryOptionNeedsAMissingMod();
     plan_testRuntimeVersionsStatedInNames();
     plan_testLanguageGroupPrefersEnglish();
