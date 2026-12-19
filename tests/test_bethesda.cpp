@@ -2360,16 +2360,86 @@ static void testNexusDomainDefaultsToId()
     // is filed under `newvegas` while its id was spelled out in full and stays
     // so (settings, modlist file names and MO2 imports are keyed by it); the
     // nv-rs profile is the same game under another engine and inherits it.
+    // The first Gothic is filed under `gothic`, and Forsaken Gods has no
+    // section of its own - its mods are in Gothic 3's.
     check("only the known exceptions override their Nexus domain",
           overridden == QStringList{QStringLiteral("falloutnewvegas"),
                                     QStringLiteral("falloutnewvegasnvrs"),
                                     QStringLiteral("skyrimanniversaryedition"),
                                     QStringLiteral("skywind"),
-                                    QStringLiteral("skyblivion")},
+                                    QStringLiteral("skyblivion"),
+                                    QStringLiteral("gothic1"),
+                                    QStringLiteral("gothic3fg")},
           overridden.join(", "));
     const GameAdapter *fnv = GameAdapterRegistry::find(QStringLiteral("falloutnewvegas"));
     check("Fallout: New Vegas answers to newvegas, the section every link names",
           fnv && fnv->nexusDomain() == QStringLiteral("newvegas"));
+}
+
+// Every Steam app id in the Gothic family, pinned against what Steam's own
+// appdetails API answers for it. Three of the five named other games
+// entirely until 2026-12-19: 39600 is Agatha Christie: And Then There Were
+// None, 39640 is AquaNox 2: Revelation, and 1291550 is no app at all. The
+// cost was not only a wrong store page - locateInSteam() and steamExe() read
+// the app manifest FIRST and only then guess the folder name, and the Proton
+// prefix is resolved from the id, so a wrong one quietly demotes detection to
+// a folder-name guess and leaves the prefix lookup with nothing.
+static void testGothicFamilyAppIdsAndDomains()
+{
+    std::cout << "\n[adapters: the Gothic family's Steam app ids and Nexus sections]\n";
+    struct Row { const char *id; const char *appId; const char *domain; const char *steamName; };
+    static const Row kRows[] = {
+        {"gothic1",       "65540",   "gothic",        "Gothic 1 Classic"},
+        {"gothic2",       "39510",   "gothic2",       "Gothic II: Gold Classic"},
+        {"gothic3",       "39500",   "gothic3",       "Gothic 3 Classic"},
+        {"gothic3fg",     "65600",   "gothic3",       "Gothic 3 Forsaken Gods Enhanced Edition"},
+        {"gothic1remake", "1297900", "gothic1remake", "Gothic 1 Remake"},
+    };
+    for (const Row &r : kRows) {
+        const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(r.id));
+        check(QStringLiteral("%1 is registered").arg(QString::fromLatin1(r.id))
+                  .toUtf8().constData(), a != nullptr);
+        if (!a) continue;
+        check(QStringLiteral("  %1 -> Steam app %2 (%3)")
+                  .arg(QString::fromLatin1(r.id), QString::fromLatin1(r.appId),
+                       QString::fromLatin1(r.steamName)).toUtf8().constData(),
+              a->steamAppId() == QString::fromLatin1(r.appId), a->steamAppId());
+        check(QStringLiteral("  %1 -> Nexus section %2")
+                  .arg(QString::fromLatin1(r.id), QString::fromLatin1(r.domain)).toUtf8().constData(),
+              a->nexusDomain() == QString::fromLatin1(r.domain), a->nexusDomain());
+    }
+}
+
+// Gothic 3 and its add-on run the Genome engine: no plugin list, no script
+// extender, and an exe at the TOP of the install beside Data/, Ini/ and some
+// thirty DLLs. A mod overlays that whole folder, so dataSubdir is "." - which
+// is also what turns the Deploy actions on - and the load-order machinery must
+// stay out of it.
+static void testGothic3DeploysAsAnOverlay()
+{
+    std::cout << "\n[adapters: Gothic 3 deploys by overlaying the install folder]\n";
+    for (const char *id : {"gothic3", "gothic3fg"}) {
+        const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(id));
+        check(QStringLiteral("%1 is registered").arg(QString::fromLatin1(id))
+                  .toUtf8().constData(), a != nullptr);
+        if (!a) continue;
+        check(QStringLiteral("  %1 deploys into the exe's own folder")
+                  .arg(QString::fromLatin1(id)).toUtf8().constData(),
+              a->dataSubdir() == QStringLiteral("."), a->dataSubdir());
+        check(QStringLiteral("  %1 overlays rather than hunting for a data root")
+                  .arg(QString::fromLatin1(id)).toUtf8().constData(),
+              a->overlayDeploy());
+        check(QStringLiteral("  %1 roots its routes at that same folder")
+                  .arg(QString::fromLatin1(id)).toUtf8().constData(),
+              a->gameRootFromData() == QStringLiteral("."), a->gameRootFromData());
+        // The engine has no Plugins.txt and no openmw.cfg: what loads is the
+        // numbered Data/<Name>.pNN volumes the mods themselves ship.
+        check(QStringLiteral("  %1 is not treated as a managed load order")
+                  .arg(QString::fromLatin1(id)).toUtf8().constData(),
+              a->loadOrderStyle() == LoadOrderStyle::Unknown);
+        check(QStringLiteral("  %1 has no script extender").arg(QString::fromLatin1(id)).toUtf8().constData(),
+              a->scriptExtenderLoaders().isEmpty());
+    }
 }
 
 // Dark Souls II: an engine with no plugins at all. It deploys by overlaying
@@ -3033,6 +3103,8 @@ static void run_game_adapters()
     adapters_section::testSkyrimEditionRuntimeSplit();
     adapters_section::testGameDetectDefaults();
     adapters_section::testNexusDomainDefaultsToId();
+    adapters_section::testGothicFamilyAppIdsAndDomains();
+    adapters_section::testGothic3DeploysAsAnOverlay();
     adapters_section::testEnderalClassification();
     adapters_section::testDarkSouls2Classification();
     adapters_section::testCyberpunkClassification();

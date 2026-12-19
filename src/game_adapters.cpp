@@ -1217,6 +1217,9 @@ public:
         {"Gothic",                  "Gothic.exe", ""},
         {"Gothic Universe Edition", "Gothic.exe", ""},
     }; }
+    // Nexus files the first game under "gothic", not "gothic1": the default
+    // here is id(), which built 404s for every link and nxm:// match.
+    QString nexusDomain() const override { return QStringLiteral("gothic"); }
 };
 
 // Gothic II is managed through OpenGothic, the open re-implementation of its
@@ -1264,35 +1267,72 @@ public:
     bool    pinned()       const override { return true; }
 };
 
+// Gothic 3 runs its own Genome engine - no OpenGothic, no script extender,
+// no plugin list. Its exe sits at the TOP of the install, beside Data/, Ini/,
+// scripts/ and some thirty DLLs, and that whole folder is what a mod overlays:
+// a texture pack is Data/<Name>.pNN, an "Ultra ini" is Ini/ge3.INI, Union Plus
+// is DLLs at the root plus its own volumes. So the deploy root is the exe's
+// own folder, which is the one thing that differs from Gothic II - that one
+// needs ".." because its exe lives down in system/.
+//
+// The engine layers Data/<Name>.pak with numbered <Name>.p00, .p01 ... volumes
+// on top, highest number winning, and Ini/mountlist.INI names the mount
+// points. Nothing here writes either: what loads is decided by the file names
+// the mods themselves ship, and two mods shipping the same volume show up in
+// the overwrite view like any other file conflict.
 class Gothic3Adapter : public GameAdapter {
 public:
     QString id()          const override { return QStringLiteral("gothic3"); }
     QString displayName() const override { return QStringLiteral("Gothic 3"); }
-    QString steamAppId()  const override { return QStringLiteral("39600"); }
+    // Steam renamed this one "Gothic 3 Classic". 39600, which stood here
+    // until 2026-12-19, is Agatha Christie: And Then There Were None - so the
+    // app manifest never matched and the install was found only by the
+    // folder-name fallback, leaving the Proton prefix lookup without an id.
+    QString steamAppId()  const override { return QStringLiteral("39500"); }
     SteamLayout steamLayout() const override { return {"Gothic 3", "Gothic3.exe", ""}; }
     QList<GogLayout> gogLayouts() const override { return {
         {"Gothic 3", "Gothic3.exe", ""},
     }; }
+    QStringList lutrisTokens() const override { return {"gothic", "3"}; }
+    // The exe's own folder, both of them: overlayDeploy() is true by default
+    // exactly when dataSubdir() is ".".
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    // Nexus has a Gothic 3 section (94 mods) with no mod-manager integration,
+    // so no nxm:// link is ever generated for it and every file is a manual
+    // download - the same as Gothic 2.
+    bool    manualDownloadsOnly() const override { return true; }
 };
 
+// The standalone add-on, on the same engine and the same layout as Gothic 3,
+// so it deploys the same way. Untested here - nobody has it installed on this
+// machine - but the fields are inert until someone does.
 class Gothic3FGAdapter : public GameAdapter {
 public:
     QString id()          const override { return QStringLiteral("gothic3fg"); }
     QString displayName() const override { return QStringLiteral("Gothic 3: Forsaken Gods"); }
-    QString steamAppId()  const override { return QStringLiteral("39640"); }
+    // 39640, which stood here until 2026-12-19, is AquaNox 2: Revelation.
+    QString steamAppId()  const override { return QStringLiteral("65600"); }
     SteamLayout steamLayout() const override {
         return {"Gothic 3 Forsaken Gods Enhanced Edition", "Gothic3FG.exe", ""};
     }
     QList<GogLayout> gogLayouts() const override { return {
         {"Gothic 3 - Forsaken Gods Enhanced Edition", "Gothic3FG.exe", ""},
     }; }
+    // Nexus has no Forsaken Gods section: its mods are filed under gothic3,
+    // and the default here would be the id, which names nothing.
+    QString nexusDomain() const override { return QStringLiteral("gothic3"); }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    bool    manualDownloadsOnly() const override { return true; }
 };
 
 class Gothic1RemakeAdapter : public GameAdapter {
 public:
     QString id()          const override { return QStringLiteral("gothic1remake"); }
     QString displayName() const override { return QStringLiteral("Gothic 1 Remake"); }
-    QString steamAppId()  const override { return QStringLiteral("1291550"); }
+    // 1291550, which stood here until 2026-12-19, is no Steam app at all.
+    QString steamAppId()  const override { return QStringLiteral("1297900"); }
     SteamLayout steamLayout() const override {
         return {"Gothic 1 Remake", "Gothic_Remake.exe", ""};
     }
