@@ -5,6 +5,7 @@
 #include "mod_aliases.h"
 #include "mod_match.h"
 #include "nxmurl.h"
+#include "target_language.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -366,26 +367,65 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                         }
                     }
 
-                    // Pass A2: language groups - prefer English.
+                    // Pass A2: language groups - the modlist's own language,
+                    // else English.
                     //
                     // "Another language" used to mean a list of Russian
                     // spellings, so 日本語 against English was not a language
                     // question as far as this pass could tell and the
                     // installer's own default - Japanese - was installed.
                     // fomod_hint reads the name's script instead.
+                    //
+                    // English was then the only answer this could give, and
+                    // for a list whose mods are all Spanish translations it is
+                    // the wrong one - and often not even on offer: Oblivion
+                    // Interaction Icons lists CN, DE, ES, FR, JP, PL, RU and
+                    // BR with no English at all, so the rule below could not
+                    // fire and the page said nothing about any of them. The
+                    // profile knows what language it translates into, so ask
+                    // it first and keep English as the fallback.
                     {
-                        int engIdx = -1, otherIdx = -1;
+                        int engIdx = -1, otherIdx = -1, mineIdx = -1;
+                        int languages = 0;
                         for (int pi = 0; pi < group.plugins.size(); ++pi) {
-                            switch (fomod::classifyLanguageOption(group.plugins[pi].name)) {
+                            const QString &optName = group.plugins[pi].name;
+                            switch (fomod::classifyLanguageOption(optName)) {
                             case fomod::LanguageTag::English:
                                 if (engIdx == -1) engIdx = pi;
+                                ++languages;
                                 break;
                             case fomod::LanguageTag::Other:
                                 if (otherIdx == -1) otherIdx = pi;
+                                ++languages;
                                 break;
                             case fomod::LanguageTag::None:
                                 break;
                             }
+                            if (mineIdx == -1 && !ctx.targetLanguage.isEmpty()
+                                && fomod::languageOptionToken(optName)
+                                       == ctx.targetLanguage)
+                                mineIdx = pi;
+                        }
+                        // Two language options at least, for the same reason
+                        // the English rule wants both halves: one option named
+                        // for a language is not a language question, and
+                        // whatever else the group holds should decide it.
+                        if (mineIdx != -1 && languages >= 2) {
+                            Option *btn = buttons[si][gi].value(mineIdx);
+                            if (btn && btn->isEnabled()) {
+                                const QString lang =
+                                    target_language::displayName(ctx.targetLanguage);
+                                btn->setChecked(true);
+                                btn->setText(btn->text()
+                                    + QStringLiteral(" ✅ Recommended - ") + lang);
+                                btn->addNote(
+                                    QStringLiteral("Recommended because this modlist's "
+                                                   "mods are in ") + lang
+                                    + QStringLiteral(" (Settings → Translation "
+                                                     "language)."));
+                            }
+                            settledGroups.insert(groupKey);
+                            continue;  // skip Pass B for this group
                         }
                         // Both halves: an option named for a language decides
                         // nothing on its own, and English is only a

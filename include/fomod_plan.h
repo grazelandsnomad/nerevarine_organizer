@@ -17,7 +17,7 @@
 //       profile's files, the game's version and the earlier pages' picks
 //       (fomod_conditions.h) - "Recommended when 3DNPC_FO4.esp is active"
 //   A   an engine question - OpenMW over MGE XE, radio or checkbox
-//   A2  a language question - English
+//   A2  a language question - the modlist's own language, else English
 //   A3  a game-runtime pair - the build matching the game, or none without
 //       its script extender
 //   B   a Yes/No about another mod - its presence in the modlist
@@ -69,6 +69,14 @@ struct PlanContext {
     // answer to give leaves the rule to its one other guard, that the option
     // says in its own words it is a rebuild.
     QSet<QString>       modsWithOutdatedDll;
+    // The language this modlist's mods are meant to be in (a
+    // target_language.h token, "spanish"). A language group then offers that
+    // language rather than English: a list built out of Spanish translations
+    // was shown "ES - Spanish" beside seven other languages and told nothing,
+    // because the group holds no English option for the English rule to
+    // prefer. Empty is "the profile has never been asked", and English stays
+    // the answer - it must not be read as a vote for English.
+    QString             targetLanguage;
     // Whether ENB is installed beside the game's exe. Not a Data path, so
     // fileState above cannot answer it - see enb_detect.h. Unknown by
     // default, which keeps the ENB pass silent rather than guessing.

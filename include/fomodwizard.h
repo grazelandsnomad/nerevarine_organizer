@@ -53,7 +53,12 @@ public:
         // against the installed game (ModRole::ScriptExtenderStale). A group
         // offering rebuilt DLLs for a mod already in the list is answered
         // with "None" unless the mod is one of these - see fomod_plan.h.
-        const QStringList &modsWithOutdatedDll = {});
+        const QStringList &modsWithOutdatedDll = {},
+        // The language this modlist's mods are meant to be in (a
+        // target_language.h token, "spanish"). A group offering the mod in
+        // several languages picks that one; empty leaves the old rule, which
+        // prefers English. See fomod_plan.h.
+        const QString &targetLanguage = {});
 
     // What the user decided. Nothing is copied yet: copying a big installer's
     // picks takes minutes, so the caller carries the plan out on a worker
@@ -90,7 +95,8 @@ public:
         const fomod::FileStateFn &fileState = {},
         enb_detect::State enb = enb_detect::State::Unknown,
         // See run() above.
-        const QStringList &modsWithOutdatedDll = {});
+        const QStringList &modsWithOutdatedDll = {},
+        const QString &targetLanguage = {});
 
     // True when archiveRoot has fomod/ModuleConfig.xml (case-insensitive).
     static bool hasFomod(const QString &archiveRoot);
@@ -203,6 +209,7 @@ private:
     QString              m_priorChoices;      // serialized prior choices, set before buildUi()
     QStringList          m_installedModNames; // display names of all mods in the modlist
     QStringList          m_modsWithOutdatedDll; // ...whose SKSE dll is behind the game
+    QString              m_targetLanguage;      // the language its mods should be in
     // "game/modId" for every installed mod that has a Nexus URL. Lets the
     // compatibility-option warning match cited mod pages by id rather than by
     // name; see fomod::citedMods.

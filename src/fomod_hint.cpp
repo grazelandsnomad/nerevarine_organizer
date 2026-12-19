@@ -2,6 +2,7 @@
 
 #include "mod_aliases.h"
 #include "mod_match.h"
+#include "target_language.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -517,6 +518,31 @@ LanguageTag classifyLanguageOption(const QString &optionName)
         "vietnamese", "indonesian", "thai", "arabic", "hebrew",
     };
     return namedBy(name.toLower(), kOther) ? LanguageTag::Other : LanguageTag::None;
+}
+
+QString languageOptionToken(const QString &optionName)
+{
+    // Folded once, and every candidate below comes back folded too, so
+    // "Español" and "espanol" are one comparison rather than two spellings.
+    const QString folded = target_language::foldForMatch(optionName.trimmed());
+    if (folded.isEmpty()) return {};
+
+    const QStringList tokens = target_language::tokens();
+    for (const QString &token : tokens) {
+        // nameWords is empty for English by design (target_language.h), so
+        // the exonym has to come from displayName to cover it.
+        QStringList words = target_language::nameWords(token);
+        const QString display = target_language::displayName(token);
+        if (!display.isEmpty()) words << target_language::foldForMatch(display);
+        if (namedBy(folded, words)) return token;
+
+        const QString code = target_language::foldForMatch(
+            target_language::isoCode(token));
+        if (!code.isEmpty()
+            && (folded == code || folded.startsWith(code + QLatin1Char(' '))))
+            return token;
+    }
+    return {};
 }
 
 namespace {

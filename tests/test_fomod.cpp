@@ -4593,6 +4593,98 @@ static void plan_testLanguageNames()
     check("nor is a texture size", tag("2K Textures") == LanguageTag::None);
     check("nor a yes/no answer", tag("Yes") == LanguageTag::None);
     check("nor an empty name", tag("   ") == LanguageTag::None);
+
+    std::cout << "\n[languageOptionToken: which language a name announces]\n";
+    const auto tok = &fomod::languageOptionToken;
+    check("the English exonym", tok("Spanish") == QStringLiteral("spanish"),
+          tok("Spanish"));
+    check("the endonym", tok("Español") == QStringLiteral("spanish"),
+          tok("Español"));
+    check("the other endonym", tok("Castellano") == QStringLiteral("spanish"),
+          tok("Castellano"));
+    check("the ISO code in front, as installers write it",
+          tok("ES - Spanish") == QStringLiteral("spanish"), tok("ES - Spanish"));
+    check("a different one", tok("BR - Portuguese") == QStringLiteral("portuguese"),
+          tok("BR - Portuguese"));
+    check("English, whose nameWords are empty by design",
+          tok("English") == QStringLiteral("english"), tok("English"));
+    // A trailing code would read these as languages; only a leading one counts.
+    check("a trailing 'it' is not Italian", tok("Install it").isEmpty(),
+          tok("Install it"));
+    check("a trailing 'en' is not English", tok("Keep en").isEmpty(), tok("Keep en"));
+    check("and a content option names nothing", tok("Core Files").isEmpty(),
+          tok("Core Files"));
+}
+
+// Pass A2 when the profile knows what language its mods are in. Oblivion
+// Interaction Icons reported this: eight languages, none of them English, so
+// the English rule could not fire and the page recommended nothing.
+static void plan_testLanguageGroupPrefersTheModlistLanguage()
+{
+    std::cout << "\n[planSelections: the modlist's own language over English]\n";
+    auto mk = [](const QString &name) {
+        FomodPlugin p; p.name = name; p.type = QStringLiteral("Optional"); return p;
+    };
+    FomodGroup lang;
+    lang.name = "Translations"; lang.type = "SelectAtMostOne";
+    lang.plugins = {mk("CN - Chinese"), mk("DE - German"), mk("ES - Spanish"),
+                    mk("FR - French"),  mk("JP - Japanese"), mk("PL - Polish"),
+                    mk("RU - Russian"), mk("BR - Portuguese")};
+    FomodStep st; st.name = "Main Files"; st.groups = {lang};
+
+    {
+        fomod::PlanContext ctx;
+        ctx.targetLanguage = QStringLiteral("spanish");
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        const fomod::OptionPlan &es = p[0][0].options[2];
+        check("Spanish is the one selected", es.checked);
+        check("and it says so", es.text.contains(QStringLiteral("✅ Recommended - Spanish")),
+              es.text);
+        check("with the reason under it",
+              !es.notes.isEmpty() && es.notes.first().contains(QStringLiteral("Spanish")),
+              es.notes.value(0));
+        int others = 0;
+        for (int i = 0; i < p[0][0].options.size(); ++i)
+            if (i != 2 && p[0][0].options[i].checked) ++others;
+        check("and nothing else is", others == 0);
+    }
+    {   // Same installer, a profile that translates into German.
+        fomod::PlanContext ctx;
+        ctx.targetLanguage = QStringLiteral("german");
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        check("a German profile gets German",
+              p[0][0].options[1].checked && !p[0][0].options[2].checked);
+    }
+    {   // Never been asked: the old behaviour, which here is to say nothing.
+        const fomod::Plan p = fomod::planSelections({st}, fomod::PlanContext{});
+        for (const fomod::OptionPlan &o : p[0][0].options)
+            check("an unset language leaves every option alone",
+                  !o.text.contains(QStringLiteral("Recommended -")), o.text);
+    }
+    {   // The modlist's language wins over English when both are offered.
+        FomodGroup g;
+        g.name = "Language"; g.type = "SelectExactlyOne";
+        g.plugins = {mk("English"), mk("ES - Spanish")};
+        FomodStep s2; s2.name = "Language"; s2.groups = {g};
+        fomod::PlanContext ctx;
+        ctx.targetLanguage = QStringLiteral("spanish");
+        const fomod::Plan p = fomod::planSelections({s2}, ctx);
+        check("Spanish beats the English fallback",
+              p[0][0].options[1].checked && !p[0][0].options[0].checked);
+    }
+    {   // One language option is not a language question - a mod whose only
+        // "language" word is its own name must not be auto-ticked.
+        FomodGroup g;
+        g.name = "Optional"; g.type = "SelectAny";
+        g.plugins = {mk("Spanish Fly Potion"), mk("Core Files")};
+        FomodStep s3; s3.name = "Extras"; s3.groups = {g};
+        fomod::PlanContext ctx;
+        ctx.targetLanguage = QStringLiteral("spanish");
+        const fomod::Plan p = fomod::planSelections({s3}, ctx);
+        check("a lone language-named option is left alone",
+              !p[0][0].options[0].text.contains(QStringLiteral("Recommended - Spanish")),
+              p[0][0].options[0].text);
+    }
 }
 
 // Pass A2 over the installer that reported this: Animated Carriage's step 2.
@@ -5289,6 +5381,7 @@ static void run_fomod_wizard_ui()
     plan_testFallout4BuildWithoutWidgets();
     plan_testLanguageNames();
     plan_testLanguageGroupPrefersEnglish();
+    plan_testLanguageGroupPrefersTheModlistLanguage();
     plan_testRequiredNamesTheOptionItself();
     plan_testAcronymInBracketsIsTheName();
     plan_testGenericInstallerWords();

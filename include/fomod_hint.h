@@ -378,6 +378,19 @@ FrameworkChoice chooseFrameworkOption(const QStringList &optionNames,
 enum class LanguageTag { None, English, Other };
 LanguageTag classifyLanguageOption(const QString &optionName);
 
+// WHICH language an option names, as a target_language.h token ("spanish"),
+// empty when it names none. classifyLanguageOption answers "is this about a
+// language"; a modlist that knows what language its mods are in needs the
+// other half of the question, so the wizard can offer that language instead
+// of always offering English.
+//
+// Reads the three spellings an installer uses, in the order they appear in
+// the wild: the English exonym ("Spanish"), the endonym ("Español",
+// "Castellano") and the ISO code an installer writes in front of it
+// ("ES - Spanish"). The code counts only leading or alone - accepted at the
+// end as well, "Install it" would read as Italian and "Keep en" as English.
+QString languageOptionToken(const QString &optionName);
+
 // -- Variants of one mod, with and without a framework ----------------
 //
 // Vehicle Overhaul Continued opens on an exclusive pair:

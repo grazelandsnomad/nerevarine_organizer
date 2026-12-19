@@ -446,7 +446,11 @@ void MainWindow::onExtractionSucceeded(const QString &archivePath,
         // And which mods' script-extender DLLs cannot load against this
         // game, so an installer offering rebuilt DLLs for one that still
         // works is answered with None rather than swapping it.
-        m_model.modsWithStaleScriptExtenderDll());
+        m_model.modsWithStaleScriptExtenderDll(),
+        // And the language this list's mods are meant to be in, so an
+        // installer offering eight of them recommends that one instead of
+        // saying nothing (fomod_plan.h, Pass A2).
+        translationLanguage());
         return; // wizard is now shown; callback drives the rest
     }
 
