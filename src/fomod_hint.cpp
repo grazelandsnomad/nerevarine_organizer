@@ -1174,6 +1174,66 @@ QString modNamedIn(const QString &optionName, const QStringList &installed)
     return best;
 }
 
+bool stepSubjectStopWord(const QString &word)
+{
+    // The words installers name a page after when the page is about a
+    // property of the mod rather than about another mod. Each of these can
+    // also be somebody's mod name, and that is the trade this makes: stay
+    // silent on a page named "Textures" rather than tell a user that their
+    // mod called Textures is missing.
+    static const QSet<QString> kGeneric = {
+        QStringLiteral("texture"),    QStringLiteral("textures"),
+        QStringLiteral("mesh"),       QStringLiteral("meshes"),
+        QStringLiteral("resolution"), QStringLiteral("size"),
+        QStringLiteral("quality"),    QStringLiteral("option"),
+        QStringLiteral("options"),    QStringLiteral("main"),
+        QStringLiteral("base"),       QStringLiteral("core"),
+        QStringLiteral("extra"),      QStringLiteral("extras"),
+        QStringLiteral("addon"),      QStringLiteral("add-on"),
+        QStringLiteral("addons"),     QStringLiteral("patch"),
+        QStringLiteral("patches"),    QStringLiteral("colour"),
+        QStringLiteral("color"),      QStringLiteral("colours"),
+        QStringLiteral("colors"),     QStringLiteral("variant"),
+        QStringLiteral("variants"),   QStringLiteral("version"),
+        QStringLiteral("versions"),   QStringLiteral("style"),
+        QStringLiteral("type"),       QStringLiteral("install"),
+        QStringLiteral("module"),     QStringLiteral("plugin"),
+        QStringLiteral("plugins"),    QStringLiteral("optional"),
+        QStringLiteral("required"),   QStringLiteral("compatibility"),
+    };
+    return kGeneric.contains(word.trimmed().toLower());
+}
+
+QString stepSubjectMod(const QString &stepName, const QStringList &optionNames)
+{
+    const QString subject = stepName.trimmed();
+    if (subject.size() < 4) return {};
+    // Every word of the page's name has to carry weight. "Main Options" is
+    // as generic as "Options", and a single generic word is the common case.
+    const QStringList words = subject.split(QRegularExpression(QStringLiteral("\\s+")),
+                                            Qt::SkipEmptyParts);
+    if (words.isEmpty()) return {};
+    bool anySubstantial = false;
+    for (const QString &w : words)
+        if (!stepSubjectStopWord(w)) anySubstantial = true;
+    if (!anySubstantial) return {};
+
+    int variants = 0;
+    for (const QString &raw : optionNames) {
+        const QString name = raw.trimmed();
+        if (name.isEmpty()) continue;
+        if (isNoneOption(name)) continue;          // the way out, not a variant
+        if (!name.startsWith(subject, Qt::CaseInsensitive)) return {};
+        // Leading WORDS, and something of its own after them: "Wyrmstooth
+        // Clean" qualifies, "Wyrmstoothed" and a bare "Wyrmstooth" do not.
+        const QString rest = name.mid(subject.size());
+        if (rest.isEmpty() || !rest.at(0).isSpace()) return {};
+        if (rest.trimmed().isEmpty()) return {};
+        ++variants;
+    }
+    return variants >= 2 ? subject : QString();
+}
+
 QStringList patchTargetsOf(const QString &optionName, const QString &groupName)
 {
     // The group has to declare that these are patches before a MISS may be

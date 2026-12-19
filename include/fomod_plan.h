@@ -25,6 +25,9 @@
 //   D   patch hubs - every option on
 //   E   options citing a Nexus mod page the modlist has, or lacks
 //   G   alternative frameworks - the installed one, or none
+//   M   a step given over to one other mod - "Wyrmstooth" offering
+//       "Wyrmstooth Clean" and "Wyrmstooth Weathered": its variants when
+//       that mod is in the list, "None" when it is not
 //   H   one mod with and without a framework - the half that works
 //   F   options whose description names a mod they require
 //   I   the installer's own conditions, said out loud: a tick on what they

@@ -4672,6 +4672,247 @@ static void plan_testInstallersOwnNameIsNotAMissingMod()
 }
 
 // Pass L, over the two XPMSSE pages that reported it.
+static void plan_testPatchPageNamesItsOwnMods()
+{
+    std::cout << "\n[planSelections: the page says patch, the option is a mod name]\n";
+    auto plain = [](const QString &name, const QString &type) {
+        FomodPlugin p; p.name = name; p.type = type; return p;
+    };
+    auto whenFile = [](const QString &name, const QString &file,
+                       const QString &state) {
+        FomodPlugin p; p.name = name; p.type = QStringLiteral("Optional");
+        FomodCondition c;
+        c.kind = FomodCondition::Kind::File;
+        c.subject = file; c.value = state;
+        FomodTypePattern pat; pat.when = c; pat.type = QStringLiteral("Recommended");
+        p.typePatterns << pat;
+        return p;
+    };
+    // Civil War Questline Fixed AF, step 3. The author left the page with no
+    // visibility gate and gave the first option a bare Recommended with no
+    // condition, while its siblings test for their own mods. On a list with
+    // no Open Civil War the page used to open with that patch ticked and
+    // nothing said - one screen after the wizard had answered the
+    // installer's own "which civil war overhaul do you use" with "none".
+    FomodGroup g;
+    g.name = QStringLiteral("Open Civil War");
+    g.type = QStringLiteral("SelectAny");
+    g.plugins = {plain(QStringLiteral("Open Civil War"), QStringLiteral("Recommended")),
+                 whenFile(QStringLiteral("Open Civil War Tweaks"),
+                          QStringLiteral("Open Civil War Tweaks.esp"),
+                          QStringLiteral("Active"))};
+    FomodStep st; st.name = QStringLiteral("Open Civil War patch"); st.groups = {g};
+
+    {   // The mod is not in the list: untick the unconditional Recommended.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("Civil War Battlefields")};
+        ctx.fileState = [](const QString &) -> std::optional<fomod::FileState> {
+            return fomod::FileState::Missing;
+        };
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        const fomod::GroupPlan &gp = p[0][0];
+        check("the installer's bare Recommended is unticked", !gp.options[0].checked);
+        check("and says which mod is missing",
+              gp.options[0].text.contains(QStringLiteral("Open Civil War is not installed")),
+              gp.options[0].text);
+    }
+    {   // With the mod installed it is ticked and said so, as before.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("Open Civil War")};
+        ctx.fileState = [](const QString &) -> std::optional<fomod::FileState> {
+            return fomod::FileState::Missing;
+        };
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        check("an installed mod keeps its patch ticked", p[0][0].options[0].checked);
+        check("and is announced",
+              p[0][0].options[0].text.contains(QStringLiteral("present in the modlist")),
+              p[0][0].options[0].text);
+    }
+    {   // The guard: a patch page whose options are not mod names is left
+        // alone, or every "Core" and "2K Textures" becomes a missing mod.
+        FomodGroup tg;
+        tg.name = QStringLiteral("Files");
+        tg.type = QStringLiteral("SelectAny");
+        tg.plugins = {plain(QStringLiteral("Core"), QStringLiteral("Recommended")),
+                      plain(QStringLiteral("2K Textures"), QStringLiteral("Recommended"))};
+        FomodStep ts; ts.name = QStringLiteral("Optional patches"); ts.groups = {tg};
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("Civil War Battlefields")};
+        const fomod::Plan p = fomod::planSelections({ts}, ctx);
+        for (const fomod::OptionPlan &o : p[0][0].options)
+            check("  a plain file option is untouched",
+                  o.checked && !o.text.contains(QStringLiteral("not installed")), o.text);
+    }
+    {   // And a page that never says "patch" keeps the old silence.
+        FomodStep qs = st;
+        qs.name = QStringLiteral("Open Civil War");
+        qs.groups[0].name = QStringLiteral("Open Civil War");
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("Civil War Battlefields")};
+        ctx.fileState = [](const QString &) -> std::optional<fomod::FileState> {
+            return fomod::FileState::Missing;
+        };
+        const fomod::Plan p = fomod::planSelections({qs}, ctx);
+        check("no heading saying patch, no verdict",
+              p[0][0].options[0].checked
+                  && !p[0][0].options[0].text.contains(QStringLiteral("not installed")),
+              p[0][0].options[0].text);
+    }
+}
+
+static void plan_testStepGivenOverToAnotherMod()
+{
+    std::cout << "\n[planSelections: a whole step about one other mod]\n";
+    auto mk = [](const QString &name) {
+        FomodPlugin p; p.name = name;
+        p.type = QStringLiteral("Optional"); return p;
+    };
+    // Retextured Road Signs: a page per worldspace mod it covers, each
+    // offering that mod's signs in two weathering styles, or nothing.
+    auto page = [&](const QString &subject) {
+        FomodGroup g;
+        g.name = QStringLiteral("Addon"); g.type = QStringLiteral("SelectExactlyOne");
+        g.plugins = {mk(subject + QStringLiteral(" Clean")),
+                     mk(subject + QStringLiteral(" Weathered")),
+                     mk(QStringLiteral("None"))};
+        FomodStep st; st.name = subject; st.groups = {g};
+        return st;
+    };
+
+    {   // The mod is in the list, so the page applies and None is not it.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("Wyrmstooth"),
+                                 QStringLiteral("Folkvangr")};
+        const fomod::Plan p =
+            fomod::planSelections({page(QStringLiteral("Wyrmstooth"))}, ctx);
+        const fomod::GroupPlan &gp = p[0][0];
+        check("the variants are marked installed",
+              gp.options[0].text.contains(QStringLiteral("✅"))
+                  && gp.options[1].text.contains(QStringLiteral("✅")),
+              gp.options[0].text + QStringLiteral(" | ") + gp.options[1].text);
+        check("and say which mod they are for",
+              gp.options[0].notes.join(QStringLiteral(" "))
+                  .contains(QStringLiteral("Wyrmstooth")),
+              gp.options[0].notes.join(QStringLiteral(" ")));
+        check("a variant is ticked, not None",
+              gp.options[0].checked && !gp.options[2].checked);
+        check("and None carries no recommendation",
+              !gp.options[2].text.contains(QStringLiteral("Recommended")),
+              gp.options[2].text);
+    }
+    {   // The modlist's own spelling answers for it: the Spanish release of
+        // Wyrmstooth is still Wyrmstooth.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("Wyrmstooth ESPANOL")};
+        const fomod::Plan p =
+            fomod::planSelections({page(QStringLiteral("Wyrmstooth"))}, ctx);
+        check("the longer modlist name is found",
+              p[0][0].options[0].notes.join(QStringLiteral(" "))
+                  .contains(QStringLiteral("Wyrmstooth ESPANOL")),
+              p[0][0].options[0].notes.join(QStringLiteral(" ")));
+    }
+    {   // Not in the list: nothing on the page has anything to retexture.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("Folkvangr")};
+        const fomod::Plan p =
+            fomod::planSelections({page(QStringLiteral("Falskaar"))}, ctx);
+        const fomod::GroupPlan &gp = p[0][0];
+        check("the author's None is the pick", gp.options[2].checked);
+        check("and wears the tick",
+              gp.options[2].text.contains(QStringLiteral("✅ Recommended")),
+              gp.options[2].text);
+        check("the variants are warned about",
+              gp.options[0].text.contains(QStringLiteral("not installed")),
+              gp.options[0].text);
+        int on = 0;
+        for (const fomod::OptionPlan &o : gp.options) if (o.checked) ++on;
+        check("exactly one option is ticked", on == 1, QString::number(on));
+    }
+    {   // The guard that keeps this off ordinary pages: a step named after a
+        // property, whose options repeat it, is not a step about a mod.
+        FomodGroup g;
+        g.name = QStringLiteral("Size"); g.type = QStringLiteral("SelectExactlyOne");
+        g.plugins = {mk(QStringLiteral("Textures 2K")),
+                     mk(QStringLiteral("Textures 4K")),
+                     mk(QStringLiteral("None"))};
+        FomodStep st; st.name = QStringLiteral("Textures"); st.groups = {g};
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("Folkvangr")};
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        for (const fomod::OptionPlan &o : p[0][0].options)
+            check("  a texture-size page is left alone",
+                  !o.text.contains(QStringLiteral("not installed"))
+                      && !o.text.contains(QStringLiteral("Recommended")),
+                  o.text);
+    }
+    {   // And the installer's own name is not a mod it is missing.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("Folkvangr")};
+        ctx.installingModName = QStringLiteral("Wyrmstooth");
+        const fomod::Plan p =
+            fomod::planSelections({page(QStringLiteral("Wyrmstooth"))}, ctx);
+        for (const fomod::OptionPlan &o : p[0][0].options)
+            check("  no warning against the mod being installed",
+                  !o.text.contains(QStringLiteral("not installed")), o.text);
+    }
+}
+
+static void hint_testStepSubjectMod()
+{
+    std::cout << "\n[stepSubjectMod]\n";
+    const QStringList signs = {QStringLiteral("Wyrmstooth Clean"),
+                               QStringLiteral("Wyrmstooth Weathered"),
+                               QStringLiteral("None")};
+    check("a page whose options all repeat its name",
+          fomod::stepSubjectMod(QStringLiteral("Wyrmstooth"), signs)
+              == QStringLiteral("Wyrmstooth"));
+    check("two words work the same",
+          fomod::stepSubjectMod(QStringLiteral("Granite Hill"),
+                                {QStringLiteral("Granite Hill Clean"),
+                                 QStringLiteral("Granite Hill Weathered"),
+                                 QStringLiteral("None")})
+              == QStringLiteral("Granite Hill"));
+    check("case does not matter",
+          fomod::stepSubjectMod(QStringLiteral("wyrmstooth"), signs)
+              == QStringLiteral("wyrmstooth"));
+    check("an option that does not repeat it disqualifies the page",
+          fomod::stepSubjectMod(QStringLiteral("Wyrmstooth"),
+                                {QStringLiteral("Wyrmstooth Clean"),
+                                 QStringLiteral("Weathered"),
+                                 QStringLiteral("None")}).isEmpty());
+    check("one variant is not a pattern",
+          fomod::stepSubjectMod(QStringLiteral("Wyrmstooth"),
+                                {QStringLiteral("Wyrmstooth Clean"),
+                                 QStringLiteral("None")}).isEmpty());
+    check("the name has to lead WORDS, not letters",
+          fomod::stepSubjectMod(QStringLiteral("Wyrms"),
+                                {QStringLiteral("Wyrmstooth Clean"),
+                                 QStringLiteral("Wyrmstooth Weathered")}).isEmpty());
+    check("an option that is only the page name adds nothing",
+          fomod::stepSubjectMod(QStringLiteral("Wyrmstooth"),
+                                {QStringLiteral("Wyrmstooth"),
+                                 QStringLiteral("Wyrmstooth Weathered")}).isEmpty());
+    check("a generic page name is refused",
+          fomod::stepSubjectMod(QStringLiteral("Textures"),
+                                {QStringLiteral("Textures 2K"),
+                                 QStringLiteral("Textures 4K")}).isEmpty());
+    check("so is one made of generic words",
+          fomod::stepSubjectMod(QStringLiteral("Main Options"),
+                                {QStringLiteral("Main Options A"),
+                                 QStringLiteral("Main Options B")}).isEmpty());
+    check("but a real name beside a generic word is not",
+          fomod::stepSubjectMod(QStringLiteral("Wyrmstooth Patches"),
+                                {QStringLiteral("Wyrmstooth Patches Clean"),
+                                 QStringLiteral("Wyrmstooth Patches Weathered")})
+              == QStringLiteral("Wyrmstooth Patches"));
+    check("a nameless page is nothing",
+          fomod::stepSubjectMod(QString(), signs).isEmpty());
+    check("and a very short one is not a mod",
+          fomod::stepSubjectMod(QStringLiteral("AI"),
+                                {QStringLiteral("AI Clean"),
+                                 QStringLiteral("AI Weathered")}).isEmpty());
+}
+
 static void plan_testGroupWhereEveryOptionNeedsAMissingMod()
 {
     std::cout << "\n[planSelections: no option is installable, so None is]\n";
@@ -5582,6 +5823,9 @@ static void run_fomod_wizard_ui()
     plan_testLanguageNames();
     plan_testInstallersOwnNameIsNotAMissingMod();
     plan_testGroupWhereEveryOptionNeedsAMissingMod();
+    plan_testStepGivenOverToAnotherMod();
+    plan_testPatchPageNamesItsOwnMods();
+    hint_testStepSubjectMod();
     plan_testRuntimeVersionsStatedInNames();
     plan_testLanguageGroupPrefersEnglish();
     plan_testLanguageGroupPrefersTheModlistLanguage();

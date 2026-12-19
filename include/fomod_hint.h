@@ -221,6 +221,42 @@ bool isRuntimeRebuild(const QString &optionName, const QString &description);
 // when that is installed and "Valhalla Combat" when it is not.
 QString modNamedIn(const QString &optionName, const QStringList &installed);
 
+// -- A whole step about one other mod --------------------------------------
+
+// The mod an install STEP is about, when every option on it is a variant of
+// that one mod, or "" when the step is not one of those.
+//
+// Retextured Road Signs opens on "Base Mod" (Clean / Weathered / None) and
+// then gives one page to each other mod it covers: a step named "Wyrmstooth"
+// offering "Wyrmstooth Clean", "Wyrmstooth Weathered" and "None", and a step
+// named "Granite Hill" offering the same three. Every name pass was blind to
+// those. "Wyrmstooth Clean" is one Title-Case phrase, so
+// mod_match::needlesFor keeps it whole and the lookup never tries
+// "Wyrmstooth" on its own, and the group went unjudged on a list that has
+// Wyrmstooth in it.
+//
+// The evidence here is not a name read out of prose, it is the author's own
+// layout: a page named X whose every option is "X something". That is the
+// installer saying this page is about X - no texture-size group says it,
+// because "2K" does not repeat the step's name.
+//
+// Guarded three ways, because the pay-off for a wrong answer is a wrong
+// "not installed" on a page the user then skips:
+//   * at least two options repeat the step name, and every non-None one does;
+//   * each repeats it as leading WORDS, with something of its own after it,
+//     so a step named "Clean" over an option "Clean" is not a subject;
+//   * the step name is not one of the words installers name pages after -
+//     textures, resolution, options, main, extras (stepSubjectStopWord).
+//     Those can be mods too, and that is the cost: this stays silent on a
+//     mod really called Textures rather than claim every such page.
+//
+// Case-insensitive. Returns the step's own spelling, trimmed.
+QString stepSubjectMod(const QString &stepName, const QStringList &optionNames);
+
+// The generic page names stepSubjectMod refuses to treat as a mod. Exposed
+// for the test, which pins the list rather than re-deriving it.
+bool stepSubjectStopWord(const QString &word);
+
 // -- Exclusive groups offering alternative frameworks -----------------
 //
 // Producers of Skyrim asks how to inject its orc-stronghold blacksmith goods:

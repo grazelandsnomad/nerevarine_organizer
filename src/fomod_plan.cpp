@@ -656,6 +656,36 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     // Only SelectAny may be emptied. SelectAtLeastOne has to
                     // keep one, and deciding WHICH is not this pass's business.
                     const bool mayUntick = (group.type == QLatin1String("SelectAny"));
+                    // The page can say these are patches where the option
+                    // names do not. Civil War Questline Fixed AF has a step
+                    // called "Open Civil War patch" holding a group called
+                    // "Open Civil War", whose first option is just "Open
+                    // Civil War" and carries a bare <type name="Recommended"/>
+                    // with no condition at all, while its two siblings test
+                    // for their mods properly. On a list without Open Civil
+                    // War the page therefore opened with its patch ticked and
+                    // nothing said, one screen after the wizard had answered
+                    // the installer's own "I use no civil war overhaul".
+                    //
+                    // So when the heading says patch, an option named after a
+                    // mod is a patch for that mod, and a missing mod may be
+                    // said out loud exactly as a "<mod> Patch" option would.
+                    //
+                    // Narrow on purpose: the heading has to name THIS option's
+                    // mod, not merely mention patches. "Optional patches" over
+                    // a "2K Textures" row says nothing about a mod, and a
+                    // wrong "not installed" costs more than a missing one.
+                    static const QRegularExpression kPatchWord(
+                        QStringLiteral("\\s*\\bpatch(es)?\\b\\s*"),
+                        QRegularExpression::CaseInsensitiveOption);
+                    const bool pageSaysPatch =
+                        group.name.contains(QLatin1String("patch"), Qt::CaseInsensitive)
+                        || steps[si].name.contains(QLatin1String("patch"),
+                                                   Qt::CaseInsensitive);
+                    const QString stepSubject =
+                        QString(steps[si].name).remove(kPatchWord).trimmed();
+                    const QString groupSubject =
+                        QString(group.name).remove(kPatchWord).trimmed();
                     for (int pi = 0; pi < group.plugins.size(); ++pi) {
                         Option *btn = buttons[si][gi].value(pi);
                         if (!btn || !btn->isEnabled()) continue;
@@ -737,20 +767,36 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                             }
                         }
 
+                        // On a page that calls itself patches, the option's
+                        // own name is the mod it patches. Only a name that
+                        // reads as a mod: "Core" and "2K Textures" are not
+                        // missing mods, and looksLikeModName is what tells
+                        // them apart.
+                        QStringList named = patchTargets;
+                        const bool pageIsForThisMod =
+                            pageSaysPatch
+                            // A negated name is Pass H's, never a missing mod.
+                            && facts[si][gi][pi].negatedMod.isEmpty()
+                            && (stepSubject.compare(pluginName, Qt::CaseInsensitive) == 0
+                                || groupSubject.compare(pluginName, Qt::CaseInsensitive) == 0);
+                        if (named.isEmpty() && pageIsForThisMod
+                            && mod_match::looksLikeModName(pluginName))
+                            named = {pluginName};
+
                         if (pluginInstalled) {
                             if (!hasPrior) btn->setChecked(true);
                             btn->setText(btn->text() +
                                 QStringLiteral(" \u2705 Recommended. The mod is currently present in the modlist."));
                             recommendedInstalledPlugins.insert(
                                 (quint64(si) << 32) | (quint64(gi) << 16) | quint64(pi));
-                        } else if (!patchTargets.isEmpty()) {
+                        } else if (!named.isEmpty()) {
                             // Say so whether or not it was ticked - "which of
                             // these do I have?" is the question the list is
                             // silently asking - but only change a tick the
                             // FOMOD made, never one the user already chose.
                             btn->setText(btn->text() +
                                 QStringLiteral(" \u26a0\ufe0f %1 is not installed in this modlist.")
-                                    .arg(patchTargets.first()));
+                                    .arg(named.first()));
                             const QString tip = btn->toolTip();
                             btn->setToolTip((tip.isEmpty() ? QString()
                                                            : tip + QStringLiteral("\n\n"))
@@ -758,7 +804,7 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                                                  "modlist, so its files would be installed for "
                                                  "nothing. Tick it back if you have that mod "
                                                  "outside the manager, or are about to add it.")
-                                      .arg(patchTargets.first()));
+                                      .arg(named.first()));
                             if (mayUntick && !hasPrior && btn->isChecked())
                                 btn->setChecked(false);
                         }
@@ -1134,6 +1180,134 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                             "are about to install its mod.").arg(names[cur]);
                         settledGroups.insert((quint64(si) << 16) | quint64(gi));
                     }
+                }
+            }
+        }
+
+
+        // Pass M: a whole step about one other mod.
+        //
+        // Retextured Road Signs gives a page to each mod it also covers: a
+        // step named "Wyrmstooth" offering "Wyrmstooth Clean", "Wyrmstooth
+        // Weathered" and "None", then the same three for Granite Hill. Every
+        // earlier pass was blind to it - "Wyrmstooth Clean" is a single
+        // Title-Case phrase, so the needle for it is the whole phrase and the
+        // lookup never tries "Wyrmstooth" by itself (mod_match::needlesFor).
+        // The page sat unjudged on a list that has Wyrmstooth in it, and
+        // would sit just as unjudged on one that does not, where picking a
+        // variant installs road signs for a worldspace the user cannot reach.
+        //
+        // The subject comes from the author's layout, not from prose - see
+        // fomod_hint::stepSubjectMod for what has to hold before a step name
+        // counts as a mod.
+        //
+        // Runs after Pass G so a framework reading of the same group wins,
+        // and before Pass F so a requirement stated in a description still
+        // has the last word.
+        for (int si = 0; si < steps.size(); ++si) {
+            const FomodStep &step = steps[si];
+            for (int gi = 0; gi < step.groups.size(); ++gi) {
+                const FomodGroup &group = step.groups[gi];
+                if (group.type != QLatin1String("SelectExactlyOne")
+                    && group.type != QLatin1String("SelectAtMostOne")) continue;
+                const quint64 groupKey = (quint64(si) << 16) | quint64(gi);
+                // The installer's own conditions (Pass I), or a verdict an
+                // earlier pass reached on better evidence.
+                if (touchedGroups.contains(groupKey)) continue;
+                if (settledGroups.contains(groupKey)) continue;
+
+                QStringList names;
+                names.reserve(group.plugins.size());
+                for (const FomodPlugin &p : group.plugins) names << p.name;
+
+                const QString subject = fomod::stepSubjectMod(step.name, names);
+                if (subject.isEmpty()) continue;
+                // This installer's own content is not another mod. Installing
+                // "Foo" through a step named "Foo" must not report Foo absent
+                // from the list it is going into (fomod_plan.h).
+                if (!ctx.installingModName.isEmpty()
+                    && !fomod::modNamedIn(subject, {ctx.installingModName}).isEmpty())
+                    continue;
+
+                const QString have =
+                    mod_match::installedUnderAnyName(subject, ctx.installedModNames);
+
+                GroupPlan &gp = plan[si][gi];
+                int noneIdx = -1, firstVariant = -1;
+                for (int pi = 0; pi < names.size() && pi < gp.options.size(); ++pi) {
+                    if (fomod::isNoneOption(names[pi].trimmed())) {
+                        if (noneIdx < 0) noneIdx = pi;
+                    } else if (firstVariant < 0) {
+                        firstVariant = pi;
+                    }
+                }
+
+                for (int pi = 0; pi < names.size()
+                                 && pi < buttons[si][gi].size(); ++pi) {
+                    Option *btn = buttons[si][gi][pi];
+                    if (!btn || pi == noneIdx) continue;
+                    const QString tip = btn->toolTip();
+                    const QString detail =
+                        have.isEmpty()
+                            ? QStringLiteral("%1 is not in your mod list. This "
+                                             "page only retextures that mod's "
+                                             "own content, so picking it here "
+                                             "installs files nothing will "
+                                             "show.").arg(subject)
+                            : QStringLiteral("%1 is installed, so this applies.")
+                                  .arg(have);
+                    btn->setText(btn->text()
+                                 + (have.isEmpty()
+                                        ? QStringLiteral(" ⚠️ not installed")
+                                        : QStringLiteral(" ✅")));
+                    btn->setToolTip((tip.isEmpty() ? QString()
+                                                   : tip + QStringLiteral("\n\n"))
+                                    + detail);
+                    addNoteUnder(btn, have.isEmpty()
+                        ? QStringLiteral("%1 is not in your mod list — pick "
+                                         "this only if you plan to install it.")
+                              .arg(subject)
+                        : QStringLiteral("For %1, which is in your mod list.")
+                              .arg(have));
+                }
+
+                if (have.isEmpty()) {
+                    // Nothing to retexture: the way out is the answer.
+                    if (noneIdx >= 0 && buttons[si][gi].value(noneIdx)
+                        && buttons[si][gi][noneIdx]->isEnabled()) {
+                        Option *none = buttons[si][gi][noneIdx];
+                        none->setChecked(true);
+                        none->setText(none->text()
+                                      + QStringLiteral(" ✅ Recommended"));
+                        addNoteUnder(none,
+                            QStringLiteral("%1 is not in your mod list, so there "
+                                           "is nothing on this page to install "
+                                           "for.").arg(subject));
+                        settledGroups.insert(groupKey);
+                    } else if (gp.hasNone && !gp.noneChecked) {
+                        for (OptionPlan &o : gp.options) o.checked = false;
+                        gp.noneChecked = true;
+                        gp.noneBadge   = QStringLiteral(" ✅ Recommended");
+                        gp.noneToolTip = QStringLiteral(
+                            "%1 is not in your mod list, so there is nothing on "
+                            "this page to install for.").arg(subject);
+                        settledGroups.insert(groupKey);
+                    }
+                } else {
+                    // The mod IS there, so "None" is the wrong answer even
+                    // when the installer left the page on it. Which variant
+                    // is a matter of taste, so the installer's own default
+                    // stands and only an empty or opted-out page is moved.
+                    bool variantOn = false;
+                    for (int pi = 0; pi < gp.options.size(); ++pi)
+                        if (pi != noneIdx && gp.options[pi].checked) variantOn = true;
+                    if (!variantOn && firstVariant >= 0
+                        && buttons[si][gi].value(firstVariant)
+                        && buttons[si][gi][firstVariant]->isEnabled()) {
+                        buttons[si][gi][firstVariant]->setChecked(true);
+                        gp.noneChecked = false;
+                    }
+                    settledGroups.insert(groupKey);
                 }
             }
         }
