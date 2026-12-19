@@ -1417,8 +1417,8 @@ void MainWindow::onContextMenu(const QPoint &pos)
                 // Only worth offering when there is a choice to make.
                 {
                     const QString modPath = item->data(ModRole::ModPath).toString();
-                    const auto picked = dataFoldersOf(modPath);
-                    if (picked.size() >= 2)
+                    const auto folders = dataFoldersOf(modPath);
+                    if (folders.size() >= 2)
                         menu.addAction(T("ctx_choose_data_folders"), this,
                                        [this, modPath]{ chooseDataFolders(modPath); });
 
@@ -1474,20 +1474,20 @@ void MainWindow::onContextMenu(const QPoint &pos)
                         menu.addAction(T("ctx_choose_variant"), this,
                                        [this, chooser]{
                             bool ok = false;
-                            const QString picked = QInputDialog::getItem(
+                            const QString chosen = QInputDialog::getItem(
                                 this, T("variant_dialog_title"),
                                 T("variant_dialog_label")
                                     .arg(QFileInfo(chooser.dir).fileName()),
                                 chooser.options, 0, /*editable=*/false, &ok);
-                            if (!ok || picked.isEmpty()) return;
-                            const auto res = variant_picker::apply(chooser, picked);
+                            if (!ok || chosen.isEmpty()) return;
+                            const auto res = variant_picker::apply(chooser, chosen);
                             if (!res.errors.isEmpty()) {
                                 ui::warn(this, T("variant_dialog_title"),
                                          res.errors.join('\n'));
                                 return;
                             }
                             statusBar()->showMessage(
-                                T("variant_applied").arg(picked).arg(res.copied), 5000);
+                                T("variant_applied").arg(chosen).arg(res.copied), 5000);
                             // The mod's content changed on disk while its row
                             // did not, so a previous deployment is stale and
                             // nothing in the list can show it.

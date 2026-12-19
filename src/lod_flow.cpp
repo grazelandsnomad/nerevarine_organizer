@@ -81,15 +81,9 @@ QString lodStatePath(const QString &modlistPath)
                                 QStringLiteral(".fingerprint"));
 }
 
-QString readSmall(const QString &path)
-{
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return {};
-    return QString::fromUtf8(f.read(256)).trimmed();
-}
-
 // The LOD record, which is a list of the enabled mods and the load order
-// (lod_relevance.h) and no longer fits in readSmall's 256 bytes.
+// (lod_relevance.h). It replaced a digest that fitted in 256 bytes, so this
+// reads the file whole.
 QString readWhole(const QString &path)
 {
     QFile f(path);
