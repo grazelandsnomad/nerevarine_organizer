@@ -539,10 +539,12 @@ MainWindow::MainWindow(QWidget *parent)
     // first would have made it an unticked row in the middle.
     m_lodFlow      = new LodFlow(*this, *m_deployFlow, this);
     connect(m_lodFlow, &LodFlow::toolStarted, this, [this](const QString &label) {
+        m_toolRunning = true;
         m_libraryFlow->setAdoptionPaused(true);
         statusBar()->showMessage(T(Tk::tools_started_status).arg(label), 0);
     });
     connect(m_lodFlow, &LodFlow::toolFinished, this, [this] {
+        m_toolRunning = false;
         m_libraryFlow->setAdoptionPaused(false);
         statusBar()->clearMessage();
         m_libraryFlow->adoptNewFolders();

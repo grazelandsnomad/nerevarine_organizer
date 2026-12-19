@@ -58,6 +58,13 @@ public:
     // deploy fingerprint is derived from exactly that, so judging a list in
     // this window produces a stale verdict for a list nobody touched.
     virtual bool installStatusSettled() const { return true; }
+    // A Windows tool (TexGen, DynDOLOD, xEdit) is running in the game's
+    // prefix right now. Its window is no longer modal, so the user can play
+    // while an hour of DynDOLOD goes by - which means every path that writes
+    // to the game folder has to ask first and stand down: the tool is reading
+    // Data/ for the whole run, and a deploy under it would have it generate
+    // from a mixture of two lists. False for a shell with no tools.
+    virtual bool toolRunning() const { return false; }
     virtual QStringList loadOrder() const = 0;
     virtual void        setLoadOrder(const QStringList &order) = 0;
     virtual QString     modlistPath() const = 0;

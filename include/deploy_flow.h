@@ -80,6 +80,10 @@ public:
     // into the same folder, a variant swapped in. The fingerprint cannot see
     // that, so the deploy recorded for `modlistFile` is marked stale by hand.
     void markDeployStale(const QString &modlistFile);
+    // Says no, out loud, while a Windows tool is reading Data/. The deploy
+    // paths call it first; the pre-launch re-sync skips itself instead, so
+    // Start still works during an hour of DynDOLOD.
+    bool refuseWhileToolRuns();
     // Re-sync Data/ before launching, if deployed before. When the list has
     // changed since the last deploy, asks the user whether to deploy first,
     // launch without deploying, or cancel (see StaleDeployAnswer). `then` runs

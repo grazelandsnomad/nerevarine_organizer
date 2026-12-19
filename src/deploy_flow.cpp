@@ -2093,6 +2093,7 @@ void DeployFlow::updateDeployHint()
 void DeployFlow::onDeployBethesda()
 {
     if (!m_shell.hasProfile()) return;
+    if (refuseWhileToolRuns()) return;
     const QString      id      = m_shell.currentGameId();
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
     if (!adapter || adapter->dataSubdir().isEmpty()) {
@@ -2535,6 +2536,7 @@ void DeployFlow::checkCreations()
 // this safe: only files we actually placed are touched.
 void DeployFlow::onUndeployBethesda()
 {
+    if (refuseWhileToolRuns()) return;
     if (!m_shell.hasProfile()) return;
     const QString      id      = m_shell.currentGameId();
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
@@ -2584,6 +2586,17 @@ void DeployFlow::onUndeployBethesda()
 // vanilla game starts with nothing said but a banner the user had already
 // read past. So it asks - once, because after a yes there is a manifest and
 // every later launch takes the silent path above - and a no still launches.
+// True when a Windows tool is reading the game folder right now, having said
+// so. Everything that writes to Data/ asks first: the tool runs for up to an
+// hour with the window usable behind it (process_log_dialog.h), and a deploy
+// under it would have it generate from a mixture of two lists.
+bool DeployFlow::refuseWhileToolRuns()
+{
+    if (!m_shell.toolRunning()) return false;
+    ui::info(m_shell.dialogParent(), T("deploy_title"), T("deploy_blocked_tool_running"));
+    return true;
+}
+
 void DeployFlow::maybeDeployBeforeLaunch(const QString &id, std::function<void()> then,
                                          std::function<void()> onCancel)
 {
@@ -2603,6 +2616,18 @@ void DeployFlow::maybeDeployBeforeLaunch(const QString &id, std::function<void()
         // Said, not just logged: the game is about to start on whatever was
         // deployed last, which is not what the list on screen says.
         m_shell.showStatus(T("deploy_relaunch_not_settled"), 8000);
+        go();
+        return;
+    }
+    // Nor while a Windows tool is reading Data/. Its window no longer blocks
+    // this one, so Start is reachable during an hour of DynDOLOD - which is
+    // the point - but the re-sync it normally does first would change the
+    // folder under the tool and have it generate from a mixture of two
+    // lists. The game starts on what is deployed, which is what the user
+    // asked for: play now, LODs later.
+    if (m_shell.toolRunning()) {
+        qCInfo(logging::lcLaunch) << "maybeDeployBeforeLaunch skipped: a tool is running";
+        m_shell.showStatus(T("deploy_skipped_tool_running"), 10000);
         go();
         return;
     }

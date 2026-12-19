@@ -4,6 +4,7 @@
 #include "theme.h"
 
 #include <QDialogButtonBox>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QFont>
@@ -251,7 +252,19 @@ ProcessLogDialog::Outcome ProcessLogDialog::run()
     // under them, and the machine must not suspend.
     startInhibitor(m_labels.title);
     if (m_tailTimer) m_tailTimer->start();
-    exec();
+    // Shown rather than exec()'d, with a loop of our own: an hour of DynDOLOD
+    // used to lock the whole window, and the one thing a user wants in that
+    // hour is to play the game they are generating LOD for. The window stays
+    // usable; what must not happen while a tool reads Data/ - a deploy, an
+    // undeploy, another tool - is refused there instead (WindowShell::
+    // toolRunning), which is the part the modality was really buying.
+    setModal(false);
+    setWindowModality(Qt::NonModal);
+    show();
+    raise();
+    QEventLoop loop;
+    connect(this, &QDialog::finished, &loop, &QEventLoop::quit);
+    loop.exec();
     stopInhibitor();
     return m_outcome;
 }

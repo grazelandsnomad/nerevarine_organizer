@@ -88,6 +88,9 @@ public:
     QString currentGameName() const override;
     QString modsDir() const override { return m_modsDir; }
     void    setModsDir(const QString &dir) override;
+    // A Windows tool is running in the game's prefix: its window no longer
+    // blocks this one, so the paths that write to Data/ ask this first.
+    bool toolRunning() const override { return m_toolRunning; }
     bool installStatusSettled() const override
         { return m_installProbeSettled == m_installProbeGen; }
     QStringList loadOrder() const override { return loadOrderRef(); }
@@ -1054,6 +1057,7 @@ private:
     // The LODs button, kept so its words and colour can follow the state:
     // red "Update LODs" while they are missing or stale for this list, blue
     // "LODs updated" when they are the list's (LodFlow::lodStateChanged).
+    bool         m_toolRunning        = false;
     QToolButton *m_lodsBtn            = nullptr;
     QToolButton *m_launcherBtn        = nullptr;  // "▶ Launcher" for non-Morrowind
     QToolButton *m_launchLauncherBtn  = nullptr;  // its openmw-launcher twin
