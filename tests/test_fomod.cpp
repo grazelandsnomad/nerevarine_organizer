@@ -4616,6 +4616,84 @@ static void plan_testLanguageNames()
           tok("Core Files"));
 }
 
+// Pass L, over the two XPMSSE pages that reported it.
+static void plan_testGroupWhereEveryOptionNeedsAMissingMod()
+{
+    std::cout << "\n[planSelections: no option is installable, so None is]\n";
+    auto mk = [](const QString &name, const QString &desc = {}) {
+        FomodPlugin p; p.name = name; p.description = desc;
+        p.type = QStringLiteral("Optional"); return p;
+    };
+    const QString needsFnis = QStringLiteral("Requires FNIS to be installed.");
+
+    {   // Step 2 "Rigs": three rig maps, all needing FNIS, and the None the
+        // wizard adds to a SelectAtMostOne group.
+        FomodGroup g;
+        g.name = "Animation Rig Map"; g.type = "SelectAtMostOne";
+        g.plugins = {mk("XPMS(S)E Latest", needsFnis),
+                     mk("XPMS(S)E 4.51",   needsFnis),
+                     mk("XPMS(S)E TBBP",   needsFnis)};
+        FomodStep st; st.name = "Rigs"; st.groups = {g};
+
+        fomod::PlanContext ctx;                 // a list with no FNIS
+        ctx.installedModNames = {QStringLiteral("Open Animation Replacer")};
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        const fomod::GroupPlan &gp = p[0][0];
+        check("the wizard's None is picked", gp.hasNone && gp.noneChecked);
+        check("and it carries the tick",
+              gp.noneBadge.contains(QStringLiteral("✅ Recommended")), gp.noneBadge);
+        check("with the reason on it", gp.noneToolTip.contains(QStringLiteral("nothing ever reads")),
+              gp.noneToolTip);
+        for (const fomod::OptionPlan &o : gp.options)
+            check("  no rig map is ticked", !o.checked, o.text);
+    }
+    {   // Step 3 "Ingame Customizing": the author's own way out, and a
+        // combination option that carries no badge of its own.
+        FomodGroup g;
+        g.name = "Character and Weapons"; g.type = "SelectExactlyOne";
+        g.plugins = {mk("RaceMenu"),
+                     mk("RaceMenu + XPMS(S)E MCM"),
+                     mk("XPMS(S)E MCM"),
+                     mk("None or other mods")};
+        FomodStep st; st.name = "Ingame Customizing"; st.groups = {g};
+
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("Open Animation Replacer")};
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        const fomod::GroupPlan &gp = p[0][0];
+        check("the author's None is the pick", gp.options[3].checked);
+        check("and wears the tick",
+              gp.options[3].text.contains(QStringLiteral("✅ Recommended")),
+              gp.options[3].text);
+        check("the combination option is not picked either", !gp.options[1].checked);
+        int on = 0;
+        for (const fomod::OptionPlan &o : gp.options) if (o.checked) ++on;
+        check("exactly one option is ticked", on == 1, QString::number(on));
+    }
+    {   // The guard: one option IS installable, so the group keeps its pick.
+        FomodGroup g;
+        g.name = "Body"; g.type = "SelectExactlyOne";
+        g.plugins = {mk("CBBE"), mk("UNP"), mk("None - install none of these")};
+        FomodStep st; st.name = "Body"; st.groups = {g};
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("CBBE")};
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        check("an installed option keeps the group off None",
+              !p[0][0].options[2].text.contains(QStringLiteral("✅ Recommended")),
+              p[0][0].options[2].text);
+    }
+    {   // And a group nothing warned about is left entirely alone.
+        FomodGroup g;
+        g.name = "Texture Size"; g.type = "SelectExactlyOne";
+        g.plugins = {mk("2K"), mk("1K"), mk("None - install none of these")};
+        FomodStep st; st.name = "Textures"; st.groups = {g};
+        const fomod::Plan p = fomod::planSelections({st}, fomod::PlanContext{});
+        check("a group with no warnings is untouched",
+              !p[0][0].options[2].text.contains(QStringLiteral("✅ Recommended")),
+              p[0][0].options[2].text);
+    }
+}
+
 // The builds an option name states, and the pick that follows from them.
 // Stamina Combat NG reported this: a 1.7.104 game was offered the
 // 1.6.317-1.6.1179 range and told it matched.
@@ -5447,6 +5525,7 @@ static void run_fomod_wizard_ui()
     plan_testRequirementWithoutWidgets();
     plan_testFallout4BuildWithoutWidgets();
     plan_testLanguageNames();
+    plan_testGroupWhereEveryOptionNeedsAMissingMod();
     plan_testRuntimeVersionsStatedInNames();
     plan_testLanguageGroupPrefersEnglish();
     plan_testLanguageGroupPrefersTheModlistLanguage();

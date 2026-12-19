@@ -1567,6 +1567,101 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
         }
     }
 
+    // Pass L: every option in the group needs a mod the list does not have.
+    //
+    // XPMSSE's "Rigs" page offers three FNIS rig maps, and its "Ingame
+    // Customizing" page five RaceMenu/SKEE variants. This list runs Open
+    // Animation Replacer and has none of those, so every option already said
+    // "needs FNIS" or "not installed" on its own label - and the installer's
+    // default stayed ticked anyway, recommending files nothing would ever
+    // read (2026-12-19, asked for by the user it happened to).
+    //
+    // The evidence is what the passes above already wrote. A warning badge
+    // means one of them found a mod the option names missing; a tick means
+    // one found a reason to want it. When every option that installs
+    // something wears a warning and not one wears a tick, the group holds no
+    // good answer and the way out is the answer - the author's own "None or
+    // other mods", or the None radio the wizard adds to a SelectAtMostOne.
+    //
+    // A combination option - "RaceMenu + XPMS(S)E MCM + Weapon Styles" -
+    // carries no badge, because the name passes read it as the sum of its
+    // siblings rather than as a mod. It counts as unavailable when any part
+    // of it names a sibling that is: a combination is no more installable
+    // than the least installable thing in it.
+    //
+    // Only ever moves a pick TO the way out, never away from one, and never
+    // in a group a fact pass or the installer's own conditions answered.
+    for (int si = 0; si < steps.size() && si < buttons.size(); ++si) {
+        for (int gi = 0; gi < steps[si].groups.size() && gi < buttons[si].size(); ++gi) {
+            const FomodGroup &group = steps[si].groups[gi];
+            GroupPlan        &gp    = plan[si][gi];
+            if (!gp.exclusive) continue;
+            const quint64 gkey = (quint64(si) << 16) | quint64(gi);
+            if (decidedGroups.contains(gkey) || settledGroups.contains(gkey)) continue;
+            if (gp.options.size() < 2) continue;   // one option is not a choice
+
+            int noneIdx = -1;
+            for (int pi = 0; pi < group.plugins.size() && pi < gp.options.size(); ++pi)
+                if (fomod::isNoneOption(group.plugins[pi].name)) { noneIdx = pi; break; }
+            if (noneIdx < 0 && !gp.hasNone) continue;
+
+            auto warned = [&](int pi) {
+                return gp.options[pi].text.contains(QChar(0x26A0));
+            };
+            auto ticked = [&](int pi) {
+                return gp.options[pi].text.contains(QChar(0x2705));
+            };
+            // An unbadged combination inherits the verdict on its parts.
+            auto unavailable = [&](int pi) {
+                if (warned(pi)) return true;
+                const QString name = group.plugins[pi].name;
+                if (!name.contains(QLatin1Char('+'))) return false;
+                const QStringList parts = name.split(QLatin1Char('+'), Qt::SkipEmptyParts);
+                for (const QString &part : parts)
+                    for (int qi = 0; qi < gp.options.size(); ++qi)
+                        if (qi != pi && qi != noneIdx && warned(qi)
+                            && group.plugins[qi].name.trimmed()
+                                   .compare(part.trimmed(), Qt::CaseInsensitive) == 0)
+                            return true;
+                return false;
+            };
+
+            bool allOut = true, anyTick = false, real = false;
+            for (int pi = 0; pi < gp.options.size(); ++pi) {
+                if (pi == noneIdx) continue;
+                real = true;
+                if (ticked(pi)) anyTick = true;
+                if (!unavailable(pi)) allOut = false;
+            }
+            if (!real || !allOut || anyTick) continue;
+
+            const QString why = QStringLiteral(
+                "Every option here needs a mod this list does not have, so each "
+                "would install files nothing ever reads. Pick one only if you "
+                "mean to add its mod too.");
+            if (noneIdx >= 0) {
+                Option *none = buttons[si][gi].value(noneIdx);
+                if (!none || !none->isEnabled()) continue;
+                // Exclusive group: the way out is the pick, so nothing else is.
+                for (int pi = 0; pi < gp.options.size(); ++pi)
+                    if (pi != noneIdx) gp.options[pi].checked = false;
+                none->setChecked(true);
+                OptionPlan &on = gp.options[noneIdx];
+                if (!on.text.contains(QChar(0x2705)))
+                    on.text += QStringLiteral(" ✅ Recommended");
+                on.notes << why;
+            } else {
+                for (int pi = 0; pi < gp.options.size(); ++pi)
+                    gp.options[pi].checked = false;
+                gp.noneChecked = true;
+                if (!gp.noneBadge.contains(QChar(0x2705)))
+                    gp.noneBadge += QStringLiteral(" ✅ Recommended");
+                gp.noneToolTip = why;
+            }
+            settledGroups.insert(gkey);
+        }
+    }
+
     // Apply prior choices over the defaults above: the picks fomod_choices
     // found in this installer. Radio: check the stored plugin, QButtonGroup
     // clears the rest. Checkbox with any prior entry: uncheck all enabled, check
