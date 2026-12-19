@@ -505,6 +505,64 @@ void testAVersionAfterTheClaim()
               == QStringLiteral("Trade Routes - Regional Economy SE"));
 }
 
+// The claim at the FRONT of the name, which only the tail was ever read for.
+void testTheClaimAtTheFront()
+{
+    std::cout << "\n[a name that opens with its language]\n";
+    const QList<Row> rows = mods({
+        QStringLiteral("Northbourne NPCs of the Rift"),
+        QStringLiteral("Spanish - Northbourne NPCs of the Rift"),
+        QStringLiteral("Bells of Skyrim"),
+        QStringLiteral("Castellano - Bells of Skyrim"),
+    });
+    check("Spanish - X finds X",
+          sourceOf(rows, QStringLiteral("Spanish - Northbourne NPCs of the Rift"))
+              == QStringLiteral("Northbourne NPCs of the Rift"));
+    check("and so does Castellano - X",
+          sourceOf(rows, QStringLiteral("Castellano - Bells of Skyrim"))
+              == QStringLiteral("Bells of Skyrim"));
+    check("the base is not itself called a translation",
+          sourceOf(rows, QStringLiteral("Northbourne NPCs of the Rift")).isEmpty());
+}
+
+// The front of a name is where the mod's own subject lives, so this rule is
+// deliberately narrower than the tail's.
+void testTheFrontRuleStaysNarrow()
+{
+    std::cout << "\n[what a leading word must NOT claim]\n";
+    auto head = [](const QString &n) {
+        return translation_names::stripLanguageHead(n, QStringLiteral("spanish"));
+    };
+    check("a space is not a delimiter: the mod is about a war",
+          head(QStringLiteral("Spanish Civil War Overhaul")).isEmpty(),
+          head(QStringLiteral("Spanish Civil War Overhaul")));
+    check("a bare ISO code at the front is an abbreviation",
+          head(QStringLiteral("ES - Some Mod")).isEmpty(),
+          head(QStringLiteral("ES - Some Mod")));
+    check("\"Translation\" names no language",
+          head(QStringLiteral("Translation - Some Mod")).isEmpty(),
+          head(QStringLiteral("Translation - Some Mod")));
+    check("nothing after the delimiter is nothing",
+          head(QStringLiteral("Spanish -")).isEmpty());
+    check("an ordinary name is untouched",
+          head(QStringLiteral("Bells of Skyrim")).isEmpty());
+    check("but a real claim with a dash is read",
+          head(QStringLiteral("Spanish - Bells of Skyrim"))
+              == QStringLiteral("Bells of Skyrim"));
+    check("a colon works too",
+          head(QStringLiteral("Castellano: Bells of Skyrim"))
+              == QStringLiteral("Bells of Skyrim"));
+    check("and a claim at both ends still reaches the base",
+          head(QStringLiteral("Spanish - Bells of Skyrim - Translation"))
+              == QStringLiteral("Bells of Skyrim"),
+          head(QStringLiteral("Spanish - Bells of Skyrim - Translation")));
+    // The language it names is carried out, as the tail rule does.
+    QString lang;
+    translation_names::stripLanguageHead(QStringLiteral("Spanish - Bells of Skyrim"),
+                                         QStringLiteral("spanish"), &lang);
+    check("and it says which language", lang == QStringLiteral("spanish"), lang);
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -521,6 +579,8 @@ int main(int argc, char **argv)
     testAccentsFold();
     testMatchKey();
     testStripLanguageTail();
+    testTheClaimAtTheFront();
+    testTheFrontRuleStaysNarrow();
 
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;

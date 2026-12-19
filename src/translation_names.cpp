@@ -341,6 +341,51 @@ QString stripLanguageTail(const QString &modName, const QString &targetLanguage,
     return s;
 }
 
+QString stripLanguageHead(const QString &modName, const QString &targetLanguage,
+                          QString *language)
+{
+    if (language) language->clear();
+    const QString s = modName.trimmed();
+    if (s.isEmpty()) return {};
+
+    // The first token, and where it ends.
+    int end = 0;
+    while (end < s.size() && !isSeparator(s.at(end))) ++end;
+    if (end == 0 || end >= s.size()) return {};
+
+    QString named;
+    if (!claimsLanguage(s.left(end), targetLanguage, /*allowIso=*/false, &named))
+        return {};
+    // A claim that names no language ("Translation - Foo") says nothing about
+    // which language, and at the front it is as likely to be the mod's own
+    // subject. The tail rule can afford it; this cannot.
+    if (named.isEmpty()) return {};
+
+    // An explicit delimiter has to follow, spaces aside. "Spanish Civil War
+    // Overhaul" is a mod about a war, not a translation of "Civil War
+    // Overhaul".
+    int at = end;
+    while (at < s.size() && s.at(at).isSpace()) ++at;
+    if (at >= s.size()) return {};
+    const QChar sep = s.at(at);
+    if (sep != QLatin1Char('-') && sep != QLatin1Char('|') && sep != QLatin1Char(':')
+        && sep != QChar(0x2013) && sep != QChar(0x2014))
+        return {};
+    ++at;
+
+    QString rest = s.mid(at).trimmed();
+    while (!rest.isEmpty() && isSeparator(rest.front())) rest.remove(0, 1);
+    if (rest.isEmpty()) return {};
+    // What is left may still carry a tail claim of its own ("Spanish -
+    // Foo - Translation"); let the tail rule have it, and keep its reading
+    // of the base when it finds one.
+    QString tailLang;
+    const QString inner = stripLanguageTail(rest, targetLanguage, &tailLang);
+    if (!inner.isEmpty()) rest = inner;
+    if (language) *language = named;
+    return rest;
+}
+
 QList<Pair> pairs(const QList<Row> &rows, const QString &targetLanguage)
 {
     // Matched twice, numbers kept and then dropped, taking the numbered
@@ -383,7 +428,12 @@ static QList<Pair> pairsOnce(const QList<Row> &rows, const QString &targetLangua
             e.key     = matchKey(r.name, keepNumbers);
             e.edition = editionTail(r.name);
             QString lang;
-            const QString base = stripLanguageTail(r.name, targetLanguage, &lang);
+            QString base = stripLanguageTail(r.name, targetLanguage, &lang);
+            // Authors put the claim at either end. "Spanish - Northbourne
+            // NPCs of the Rift" sat next to its base on this list and was
+            // never paired, because only the tail was ever read.
+            if (base.isEmpty())
+                base = stripLanguageHead(r.name, targetLanguage, &lang);
             if (!base.isEmpty()) {
                 e.stripped = matchKey(base, keepNumbers);
                 e.edition  = editionTail(base);

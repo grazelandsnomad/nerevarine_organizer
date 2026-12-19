@@ -87,6 +87,26 @@ QList<Pair> pairs(const QList<Row> &rows, const QString &targetLanguage);
 QString stripLanguageTail(const QString &modName, const QString &targetLanguage,
                           QString *language = nullptr);
 
+// The same for a name that OPENS with its language claim instead of ending in
+// one: "Spanish - Northbourne NPCs of the Rift" -> "Northbourne NPCs of the
+// Rift". Empty when it does not, which is the usual answer.
+//
+// Narrower than the tail rule on purpose, because the front of a name is
+// where a mod's own subject lives. Two things have to hold:
+//
+//   * a real language NAME, not a bare ISO code and not a plain
+//     "Translation" - "ES - Foo" and "Translation - Foo" are left alone,
+//     since two letters at the front are an abbreviation far more often than
+//     a language, and nothing names the language in the second;
+//   * an explicit dash, pipe or colon after it, so a mod whose subject simply
+//     starts with the word - "Spanish Civil War Overhaul" - is untouched.
+//     A space alone is not enough.
+//
+// As with the tail, this on its own marks nothing: pairs() still requires
+// another row to answer to what is left.
+QString stripLanguageHead(const QString &modName, const QString &targetLanguage,
+                          QString *language = nullptr);
+
 // The form two names are compared in: version chains, Nexus download tails,
 // punctuation and accents all removed, so "JK's Whiterun Outskirts  -" and
 // "JKs Whiterun Outskirts" land on the same key.
