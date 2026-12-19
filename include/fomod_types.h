@@ -82,6 +82,14 @@ struct FomodGroup {
 struct FomodStep {
     QString name;
     QList<FomodGroup> groups;
+    // <visible>: the step is shown only while this holds. Authors use it to
+    // ask one question and then show only the pages that answer follows -
+    // CBPC puts a version page per storefront behind the game you picked.
+    // Read as "always visible" when the installer states none, which is the
+    // common case; `hasVisible` is what tells an empty All (which holds) from
+    // no condition at all.
+    FomodCondition visible;
+    bool           hasVisible = false;
 };
 
 // Module-level <conditionalFileInstalls>/<patterns>/<pattern>.

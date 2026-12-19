@@ -4760,6 +4760,99 @@ static void plan_testPatchPageNamesItsOwnMods()
     }
 }
 
+static void cond_testStepVisibility()
+{
+    std::cout << "\n[visibleSteps: a page the installer gates on an earlier answer]\n";
+    // CBPC's shape: pick the game, then a version page per storefront, each
+    // gated on that answer. Shown all of them, every one was answered and the
+    // GOG build landed on top of the Skyrim one (2026-12-19).
+    auto gated = [](const QString &name, const QString &flag, const QString &value) {
+        FomodStep st; st.name = name;
+        FomodCondition c;
+        c.kind = FomodCondition::Kind::Flag;
+        c.subject = flag; c.value = value;
+        st.visible.kind = FomodCondition::Kind::All;
+        st.visible.children << c;
+        st.hasVisible = true;
+        return st;
+    };
+    auto raises = [](const QString &name, const QString &flag, const QString &value) {
+        FomodPlugin p; p.name = name; p.type = QStringLiteral("Optional");
+        FomodFlagValue fv; fv.name = flag; fv.value = value;
+        p.conditionFlags << fv;
+        return p;
+    };
+
+    FomodGroup pick;
+    pick.name = QStringLiteral("Select Game");
+    pick.type = QStringLiteral("SelectExactlyOne");
+    pick.plugins = {raises(QStringLiteral("Skyrim Special Edition"),
+                           QStringLiteral("game"), QStringLiteral("sse")),
+                    raises(QStringLiteral("Skyrim VR"),
+                           QStringLiteral("game"), QStringLiteral("vr"))};
+    FomodStep s0; s0.name = QStringLiteral("Select Game"); s0.groups = {pick};
+
+    FomodStep s1 = gated(QStringLiteral("Select SSE Version"),
+                         QStringLiteral("game"), QStringLiteral("sse"));
+    FomodStep s2 = gated(QStringLiteral("Select VR Version"),
+                         QStringLiteral("game"), QStringLiteral("vr"));
+    const QList<FomodStep> steps = {s0, s1, s2};
+
+    const fomod::Facts none{};
+    {   // SSE picked: its version page shows, the VR one does not.
+        auto checked = [](int si, int gi, int pi) {
+            return si == 0 && gi == 0 && pi == 0;
+        };
+        const QList<bool> vis = fomod::visibleSteps(steps, checked, none);
+        check("the ungated first page always shows", vis.value(0));
+        check("the page its answer names shows",     vis.value(1));
+        check("the other storefront's page does not", !vis.value(2), "VR shown");
+    }
+    {   // VR picked: the mirror image.
+        auto checked = [](int si, int gi, int pi) {
+            return si == 0 && gi == 0 && pi == 1;
+        };
+        const QList<bool> vis = fomod::visibleSteps(steps, checked, none);
+        check("picking the other one swaps which page shows",
+              !vis.value(1) && vis.value(2));
+    }
+    {   // Nothing picked: neither gated page is shown, since no flag is set.
+        auto checked = [](int, int, int) { return false; };
+        const QList<bool> vis = fomod::visibleSteps(steps, checked, none);
+        check("with no answer yet, a gated page stays hidden",
+              vis.value(0) && !vis.value(1) && !vis.value(2));
+    }
+    {   // A hidden page's own ticks must not raise flags for later pages.
+        FomodStep s3 = gated(QStringLiteral("Only after VR"),
+                             QStringLiteral("vrsub"), QStringLiteral("yes"));
+        FomodStep vrPage = s2;
+        FomodGroup g;
+        g.name = QStringLiteral("VR sub"); g.type = QStringLiteral("SelectExactlyOne");
+        g.plugins = {raises(QStringLiteral("yes"), QStringLiteral("vrsub"),
+                            QStringLiteral("yes"))};
+        vrPage.groups = {g};
+        const QList<FomodStep> chain = {s0, vrPage, s3};
+        auto checked = [](int si, int gi, int pi) {
+            // SSE chosen, yet the hidden VR page has a tick on it.
+            return (si == 0 && gi == 0 && pi == 0) || (si == 1 && gi == 0 && pi == 0);
+        };
+        const QList<bool> vis = fomod::visibleSteps(chain, checked, none);
+        check("a hidden page is hidden", !vis.value(1));
+        check("and raises no flag, so what it would unlock stays hidden too",
+              !vis.value(2), "the hidden page's tick leaked");
+        const auto flags = fomod::activeFlags(chain, vis, checked);
+        check("its flag is not in the active set", !flags.contains(QStringLiteral("vrsub")),
+              flags.value(QStringLiteral("vrsub")));
+    }
+    {   // No <visible> anywhere: every page shows, as before.
+        FomodStep a; a.name = QStringLiteral("A");
+        FomodStep b; b.name = QStringLiteral("B");
+        const QList<bool> vis = fomod::visibleSteps({a, b}, {}, none);
+        check("an installer that gates nothing shows everything",
+              vis.size() == 2 && vis[0] && vis[1]);
+    }
+}
+
 static void plan_testStepGivenOverToAnotherMod()
 {
     std::cout << "\n[planSelections: a whole step about one other mod]\n";
@@ -5823,6 +5916,7 @@ static void run_fomod_wizard_ui()
     plan_testLanguageNames();
     plan_testInstallersOwnNameIsNotAMissingMod();
     plan_testGroupWhereEveryOptionNeedsAMissingMod();
+    cond_testStepVisibility();
     plan_testStepGivenOverToAnotherMod();
     plan_testPatchPageNamesItsOwnMods();
     hint_testStepSubjectMod();

@@ -93,4 +93,32 @@ struct TypeVerdict {
 // and never fromFacts.
 TypeVerdict resolveType(const FomodPlugin &plugin, const Facts &facts);
 
+// -- Which steps the installer actually shows ------------------------------
+//
+// A step can carry <visible>, and until this existed the wizard showed every
+// one of them. CBPC asks which game you have and then puts a version page
+// behind each answer - "Select SSE Version", "Select VR Version", "Select GOG
+// Version" - all three gated on that first answer. Shown all three, each a
+// SelectExactlyOne with no way out, every one was answered and the GOG build
+// overwrote the Skyrim one. The script extender then refused the DLL, and the
+// only clue was its own dialog naming a file (2026-12-19).
+//
+// Walked in order, because a step's visibility is decided by flags the steps
+// BEFORE it raised, and a hidden step raises none: its picks are not picks.
+// `isChecked(step, group, option)` reports what the user has ticked.
+//
+// Unknown shows the step. A page wrongly shown costs a click; a page wrongly
+// hidden silently drops a choice the installer needed - the same asymmetry
+// resolveType() takes the other way round, and for the same reason: the
+// recoverable mistake wins.
+QList<bool> visibleSteps(const QList<FomodStep> &steps,
+                         const std::function<bool(int, int, int)> &isChecked,
+                         const Facts &facts);
+
+// The flags raised by the ticked options of the steps that are visible.
+// Shared by the wizard's install plan, which must not read a hidden page.
+QHash<QString, QString> activeFlags(
+    const QList<FomodStep> &steps, const QList<bool> &visible,
+    const std::function<bool(int, int, int)> &isChecked);
+
 } // namespace fomod

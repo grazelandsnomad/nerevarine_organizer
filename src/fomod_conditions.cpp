@@ -222,4 +222,56 @@ TypeVerdict resolveType(const FomodPlugin &plugin, const Facts &facts)
     return v;
 }
 
+QHash<QString, QString> activeFlags(
+    const QList<FomodStep> &steps, const QList<bool> &visible,
+    const std::function<bool(int, int, int)> &isChecked)
+{
+    QHash<QString, QString> flags;
+    for (int si = 0; si < steps.size(); ++si) {
+        if (si < visible.size() && !visible[si]) continue;
+        const FomodStep &step = steps[si];
+        for (int gi = 0; gi < step.groups.size(); ++gi) {
+            const FomodGroup &group = step.groups[gi];
+            for (int pi = 0; pi < group.plugins.size(); ++pi) {
+                if (isChecked && !isChecked(si, gi, pi)) continue;
+                if (!isChecked) continue;
+                for (const FomodFlagValue &fv : group.plugins[pi].conditionFlags)
+                    flags.insert(fv.name, fv.value);
+            }
+        }
+    }
+    return flags;
+}
+
+QList<bool> visibleSteps(const QList<FomodStep> &steps,
+                         const std::function<bool(int, int, int)> &isChecked,
+                         const Facts &facts)
+{
+    QList<bool> out;
+    out.reserve(steps.size());
+    // The flags so far, from visible steps only. A hidden page's ticks are
+    // not the user's answers, so they must not raise anything that decides
+    // the pages after it.
+    Facts running = facts;
+    running.flags = facts.flags;
+    for (int si = 0; si < steps.size(); ++si) {
+        bool show = true;
+        if (steps[si].hasVisible)
+            show = evaluate(steps[si].visible, running) != Truth::False;
+        out << show;
+        if (!show) continue;
+        const FomodStep &step = steps[si];
+        for (int gi = 0; gi < step.groups.size(); ++gi) {
+            const FomodGroup &group = step.groups[gi];
+            for (int pi = 0; pi < group.plugins.size(); ++pi) {
+                if (isChecked && !isChecked(si, gi, pi)) continue;
+                if (!isChecked) continue;
+                for (const FomodFlagValue &fv : group.plugins[pi].conditionFlags)
+                    running.flags.insert(fv.name, fv.value);
+            }
+        }
+    }
+    return out;
+}
+
 } // namespace fomod

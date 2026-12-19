@@ -664,6 +664,14 @@ bool FomodWizard::parse()
                 xml.readNext();
                 if (xml.tokenType() == QXmlStreamReader::EndElement && nameIs("installStep")) break;
                 if (xml.tokenType() != QXmlStreamReader::StartElement) continue;
+                // <visible> has the same content model as <dependencies>, so
+                // the same reader takes it. Until this was read, every gated
+                // page was shown and answered - see fomod::visibleSteps.
+                if (nameIs("visible")) {
+                    step.visible    = fomod::readDependencies(xml);
+                    step.hasVisible = true;
+                    continue;
+                }
                 if (!nameIs("group")) continue;
 
                 FomodGroup group;
@@ -991,16 +999,19 @@ void FomodWizard::buildUi()
     mainLayout->addLayout(navLay);
 
     connect(cancelBtn,   &QPushButton::clicked, this, &QDialog::reject);
-    connect(m_prevBtn,   &QPushButton::clicked, this, [this] {
-        m_stack->setCurrentIndex(--m_curPage);
+    // Hidden steps are stepped over, in both directions: the stack still
+    // holds a page for each one, because what is visible changes with every
+    // tick and rebuilding the stack on each would throw away the buttons.
+    const auto goTo = [this](int direction) {
+        const int to = nextVisible(m_curPage, direction);
+        if (to < 0) return;
+        m_curPage = to;
+        m_stack->setCurrentIndex(m_curPage);
         updateButtons();
         defaultPreviewForStep(m_curPage);
-    });
-    connect(m_nextBtn,   &QPushButton::clicked, this, [this] {
-        m_stack->setCurrentIndex(++m_curPage);
-        updateButtons();
-        defaultPreviewForStep(m_curPage);
-    });
+    };
+    connect(m_prevBtn, &QPushButton::clicked, this, [goTo] { goTo(-1); });
+    connect(m_nextBtn, &QPushButton::clicked, this, [goTo] { goTo(+1); });
     // Nothing re-evaluated the nav buttons when a box was ticked, because
     // nothing depended on the selection until SelectAtLeastOne did.
     for (const auto &step : std::as_const(m_buttons))
@@ -1013,8 +1024,36 @@ void FomodWizard::buildUi()
         if (confirmEmptyGroups()) accept();
     });
 
+    // The first page can itself be gated. Start on the first one shown.
+    {
+        const QList<bool> vis = stepVisibility();
+        for (int i = 0; i < vis.size(); ++i)
+            if (vis[i]) { m_curPage = i; break; }
+        m_stack->setCurrentIndex(m_curPage);
+    }
     updateButtons();
     defaultPreviewForStep(m_curPage);
+}
+
+// Which steps the installer shows for the picks made so far.
+QList<bool> FomodWizard::stepVisibility() const
+{
+    const auto checked = [this](int si, int gi, int pi) {
+        return si < m_buttons.size() && gi < m_buttons[si].size()
+            && pi < m_buttons[si][gi].size() && m_buttons[si][gi][pi]
+            && m_buttons[si][gi][pi]->isChecked();
+    };
+    return fomod::visibleSteps(m_steps, checked,
+                               fomod::Facts{m_fileState, m_runtime.game, {}});
+}
+
+// `direction` is +1 or -1. -1 return = nothing that way.
+int FomodWizard::nextVisible(int from, int direction) const
+{
+    const QList<bool> vis = stepVisibility();
+    for (int i = from + direction; i >= 0 && i < vis.size(); i += direction)
+        if (vis[i]) return i;
+    return -1;
 }
 
 // Groups on `page` that the installer says must keep a pick, and have none.
@@ -1081,10 +1120,20 @@ bool FomodWizard::confirmEmptyGroups()
 
 void FomodWizard::updateButtons()
 {
-    int last = m_stack->count() - 1;
-    m_prevBtn->setEnabled(m_curPage > 0);
-    m_nextBtn->setVisible(m_curPage < last);
-    m_installBtn->setVisible(m_curPage == last);
+    // Position among the steps actually shown, not among all of them: with a
+    // gated page hidden, "Step 3 of 20" and a Next button to a page nobody
+    // can see are both wrong.
+    const QList<bool> visible = stepVisibility();
+    int shown = 0, shownIndex = 0;
+    for (int i = 0; i < m_steps.size(); ++i) {
+        if (i < visible.size() && !visible[i]) continue;
+        if (i < m_curPage) ++shownIndex;
+        ++shown;
+    }
+    m_prevBtn->setEnabled(nextVisible(m_curPage, -1) >= 0);
+    const bool hasNext = nextVisible(m_curPage, +1) >= 0;
+    m_nextBtn->setVisible(hasNext);
+    m_installBtn->setVisible(!hasNext);
 
     // SelectAtLeastOne is the one type that says a step is not finished yet.
     // It had been rendered as plain checkboxes with nothing holding the
@@ -1101,8 +1150,8 @@ void FomodWizard::updateButtons()
     if (!m_steps.isEmpty() && m_curPage < m_steps.size()) {
         m_titleLbl->setText(
             T("fomod_step_label")
-                .arg(m_curPage + 1)
-                .arg(m_steps.size())
+                .arg(shownIndex + 1)
+                .arg(shown)
                 .arg(m_steps[m_curPage].name));
     } else {
         m_titleLbl->setText(T("fomod_wizard_title_generic"));
@@ -1128,8 +1177,13 @@ fomod_install::Plan FomodWizard::plannedInstall() const
     add(m_requiredFiles,   false);
     add(m_requiredFolders, true);
 
-    // 2. Selected plugin files + their conditionFlags
+    // 2. Selected plugin files + their conditionFlags, from the steps the
+    //    installer actually shows. A hidden page's ticks are not answers:
+    //    CBPC gates a version page per storefront behind the game you chose,
+    //    and installing all of them put its GOG DLL over its Skyrim one.
+    const QList<bool> visible = stepVisibility();
     for (int si = 0; si < m_steps.size() && si < m_buttons.size(); ++si) {
+        if (si < visible.size() && !visible[si]) continue;
         const FomodStep &step = m_steps[si];
         for (int gi = 0; gi < step.groups.size() && gi < m_buttons[si].size(); ++gi) {
             const FomodGroup &group = step.groups[gi];
@@ -1171,7 +1225,11 @@ QString FomodWizard::collectChoices() const
     // Named, not bare positions: see fomod_choices.h for what positions alone
     // did to OAAB_Data's picks when its installer was reordered.
     QSet<quint64> checked;
+    // Only the steps that were shown: a replay of these picks must not
+    // re-tick a page this run never asked about.
+    const QList<bool> visible = stepVisibility();
     for (int si = 0; si < m_steps.size() && si < m_buttons.size(); ++si) {
+        if (si < visible.size() && !visible[si]) continue;
         const FomodStep &step = m_steps[si];
         for (int gi = 0; gi < step.groups.size() && gi < m_buttons[si].size(); ++gi) {
             const FomodGroup &group = step.groups[gi];

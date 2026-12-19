@@ -153,6 +153,12 @@ private:
     // Groups on `page` declared SelectAtLeastOne with nothing ticked - the
     // one group type that leaves a step unfinished. Empty list = ready.
     QStringList unsatisfiedGroups(int page) const;
+    // Which steps the installer shows right now, from the picks made so far
+    // (fomod::visibleSteps). Recomputed rather than cached: a tick on one
+    // page can hide or reveal a later one.
+    QList<bool> stepVisibility() const;
+    // The next/previous visible step from `from`, or -1 when there is none.
+    int         nextVisible(int from, int direction) const;
     // Multi-option SelectAny groups left entirely empty. Legal - the author
     // allowed zero - but worth a word before installing, because an empty
     // selection makes the installer fall back to the raw archive.
