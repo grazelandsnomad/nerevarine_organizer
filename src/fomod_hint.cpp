@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <limits>
 #include <tuple>
 #include <utility>
 
@@ -942,10 +943,118 @@ Fo4Build fo4BuildOfVersion(const pe_info::Version &v)
 
 } // namespace
 
+bool VersionClaim::covers(const pe_info::Version &v) const
+{
+    if (!v.valid) return false;
+    for (const Span &s : spans)
+        if (!v.olderRuntime(s.lo) && !s.hi.olderRuntime(v)) return true;
+    return false;
+}
+
+VersionClaim versionsIn(const QString &optionName)
+{
+    VersionClaim out;
+    const QString n = optionName.toLower();
+
+    // "1.5.97", "1.6.1179", "1.6" - two parts or three, dot or underscore.
+    // The optional "v" has to be inside the match: installers write "v1.6.629"
+    // and \b finds no boundary between a letter and a digit, so a bare \b
+    // skipped the "1" and read the rest as version 6.629.
+    static const QRegularExpression kVer(
+        QStringLiteral("\\bv?(\\d+)[._](\\d+)(?:[._](\\d+))?\\b"));
+
+    struct Tok { pe_info::Version lo, hi; int start, end; };
+    QList<Tok> toks;
+    auto it = kVer.globalMatch(n);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        Tok t;
+        t.lo.valid = t.hi.valid = true;
+        t.lo.major = t.hi.major = m.captured(1).toInt();
+        t.lo.minor = t.hi.minor = m.captured(2).toInt();
+        if (m.lastCapturedIndex() >= 3 && !m.captured(3).isEmpty()) {
+            t.lo.build = t.hi.build = m.captured(3).toInt();
+        } else {
+            // "1.6" alone means the whole 1.6 line, not 1.6.0.
+            t.lo.build = 0;
+            t.hi.build = std::numeric_limits<int>::max();
+        }
+        t.start = m.capturedStart();
+        t.end   = m.capturedEnd();
+        toks.append(t);
+    }
+    if (toks.isEmpty()) return out;
+
+    // What sits between two numbers decides whether they are a range or two
+    // separate builds: "1.6.317 to 1.6.1179" is one span, "1.7.99 / 1.7.104"
+    // is two. A slash or comma is a list; a dash or "to" is a range.
+    static const QRegularExpression kRangeSep(
+        QStringLiteral("^[\\s]*(?:to|-|–|—|through|\\.\\.\\.?|until)[\\s]*$"));
+    QList<bool> joined;              // toks[i] joins toks[i+1] into one span
+    for (int i = 0; i + 1 < toks.size(); ++i) {
+        const QString between = n.mid(toks[i].end, toks[i + 1].start - toks[i].end);
+        joined.append(kRangeSep.match(between).hasMatch());
+    }
+
+    for (int i = 0; i < toks.size(); ++i) {
+        VersionClaim::Span s{toks[i].lo, toks[i].hi};
+        if (i < joined.size() && joined[i]) {
+            s.hi = toks[i + 1].hi;
+            ++i;                      // the pair is one span
+        } else {
+            // An open end applies to a lone number: "v1.6.629+",
+            // "1.6.629 and later", "1.5.97 and earlier".
+            const QString after = n.mid(toks[i].end, 16);
+            if (after.startsWith(QLatin1Char('+'))
+                || after.contains(QLatin1String("and later"))
+                || after.contains(QLatin1String("or later"))
+                || after.contains(QLatin1String("and above"))
+                || after.contains(QLatin1String("and newer"))
+                || after.contains(QLatin1String("or newer")))
+                s.hi = pe_info::Version{std::numeric_limits<int>::max(), 0, 0, 0, true};
+            else if (after.contains(QLatin1String("and earlier"))
+                     || after.contains(QLatin1String("or earlier"))
+                     || after.contains(QLatin1String("and older"))
+                     || after.contains(QLatin1String("or older")))
+                s.lo = pe_info::Version{0, 0, 0, 0, true};
+        }
+        out.spans.append(s);
+    }
+    return out;
+}
+
 RuntimeChoice chooseRuntimeOption(const QStringList &names, const QString &gameId,
                                   const pe_info::Version &gameVersion)
 {
     RuntimeChoice out;
+
+    // Stated builds first, for every game. Where an installer writes the
+    // version ranges out, it has already answered the question, and the
+    // two-sided AE/SE split below cannot express a third tier like Skyrim
+    // 1.7.x at all (fomod_hint.h, VersionClaim).
+    //
+    // Only a UNIQUE cover decides. Two options both covering the installed
+    // build - an open "1.6.629+" beside an exact "1.7.104" - is the
+    // installer being loose, not an answer, so that falls through to the
+    // words rather than picking the first of the two.
+    {
+        int covering = -1, stated = 0;
+        bool many = false;
+        for (int i = 0; i < names.size(); ++i) {
+            const VersionClaim c = versionsIn(names[i]);
+            if (!c.stated()) continue;
+            ++stated;
+            if (c.covers(gameVersion)) {
+                if (covering >= 0) many = true;
+                else covering = i;
+            }
+        }
+        if (stated >= 2 && covering >= 0 && !many) {
+            out.offersRuntimes = true;
+            out.pick = covering;
+            return out;
+        }
+    }
 
     // Builds first, where the game has them and the names say which.
     if (gameId.compare(QLatin1String("fallout4"), Qt::CaseInsensitive) == 0) {

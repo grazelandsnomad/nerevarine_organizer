@@ -568,6 +568,36 @@ struct RuntimeChoice {
 RuntimeChoice chooseRuntimeOption(const QStringList &names, const QString &gameId,
                                   const pe_info::Version &gameVersion);
 
+// -- The builds an option name states outright --------------------------
+//
+// classifyRuntimeVariant splits the world two ways, 1.5 = SE against
+// 1.6 = AE, which is all Skyrim had when it was written. Stamina Combat NG
+// offers three:
+//
+//   ( ) Skyrim SE 1.5.97
+//   (o) Skyrim AE 1.6.317 to 1.6.1179 (Steam or GOG)   <- the wizard's pick
+//   ( ) Skyrim 1.7.99 / 1.7.104                        <- the right one
+//
+// On a 1.7.104 game the third is invisible to that split - it names neither
+// 1.5 nor 1.6 nor AE nor SE - so the 1.6 range won as "the AE side" and was
+// annotated as matching a version it does not contain. 1.6.1179 is not later
+// than 1.7.104; only component-wise ordering sees that.
+//
+// So read the numbers instead, and believe them over the words. A name can
+// state a point ("1.5.97"), several ("1.7.99 / 1.7.104"), a closed range
+// ("1.6.317 to 1.6.1179") or an open one ("v1.6.629+", "1.5.97 and earlier").
+struct VersionClaim {
+    struct Span { pe_info::Version lo, hi; };   // inclusive
+    QList<Span> spans;
+    bool stated() const { return !spans.isEmpty(); }
+    bool covers(const pe_info::Version &v) const;
+};
+
+// Every build `optionName` names. Empty spans when it names none, which is
+// most option names - the caller must treat that as "says nothing", never as
+// "matches nothing".
+VersionClaim versionsIn(const QString &optionName);
+
 // Also used by the DOWNLOAD path, not just the wizard: a mod page routinely
 // carries one file per runtime, and the names say which is which -
 //

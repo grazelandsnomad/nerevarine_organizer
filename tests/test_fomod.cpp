@@ -4616,6 +4616,73 @@ static void plan_testLanguageNames()
           tok("Core Files"));
 }
 
+// The builds an option name states, and the pick that follows from them.
+// Stamina Combat NG reported this: a 1.7.104 game was offered the
+// 1.6.317-1.6.1179 range and told it matched.
+static void plan_testRuntimeVersionsStatedInNames()
+{
+    std::cout << "\n[versionsIn: the builds a name states outright]\n";
+    auto V = [](int ma, int mi, int b) {
+        return pe_info::Version{ma, mi, b, 0, true};
+    };
+    const auto claim = &fomod::versionsIn;
+
+    check("a lone build covers itself",
+          claim("Skyrim SE 1.5.97").covers(V(1, 5, 97)));
+    check("and nothing else",
+          !claim("Skyrim SE 1.5.97").covers(V(1, 7, 104)));
+
+    const auto range = claim("Skyrim AE 1.6.317 to 1.6.1179 (Steam or GOG)");
+    check("a range covers its ends", range.covers(V(1, 6, 317))
+                                     && range.covers(V(1, 6, 1179)));
+    check("and the middle", range.covers(V(1, 6, 640)));
+    // The whole bug in one assertion: 1.6.1179 is not later than 1.7.104.
+    check("but NOT a build past its top, even with a bigger third part",
+          !range.covers(V(1, 7, 104)));
+    check("nor one below its bottom", !range.covers(V(1, 6, 97)));
+
+    const auto list = claim("Skyrim 1.7.99 / 1.7.104");
+    check("a slash is a list of builds, not a range",
+          list.covers(V(1, 7, 99)) && list.covers(V(1, 7, 104)));
+    check("so the gap between them is not covered", !list.covers(V(1, 7, 101)));
+
+    check("an open top covers later builds",
+          claim("SSE v1.6.629+").covers(V(1, 7, 104)));
+    check("'and earlier' covers earlier ones",
+          claim("1.5.97 and earlier").covers(V(1, 4, 15)));
+    check("a bare line covers the whole line",
+          claim("Skyrim AE 1.6").covers(V(1, 6, 1179)));
+    check("a name with no version states nothing",
+          !claim("Core Files").stated());
+
+    std::cout << "\n[chooseRuntimeOption: three tiers, not two]\n";
+    const QStringList three = {
+        QStringLiteral("Skyrim SE 1.5.97"),
+        QStringLiteral("Skyrim AE 1.6.317 to 1.6.1179 (Steam or GOG)"),
+        QStringLiteral("Skyrim 1.7.99 / 1.7.104"),
+    };
+    auto pick = [&](const pe_info::Version &v) {
+        return fomod::chooseRuntimeOption(three, QStringLiteral("skyrimanniversaryedition"), v);
+    };
+    const auto on17 = pick(V(1, 7, 104));
+    check("1.7.104 picks the 1.7 option", on17.pick == 2, QString::number(on17.pick));
+    check("and the group still reads as a runtime question", on17.offersRuntimes);
+    check("1.6.640 still picks the AE range", pick(V(1, 6, 640)).pick == 1);
+    check("1.5.97 still picks the SE build", pick(V(1, 5, 97)).pick == 0);
+
+    // Two options covering the installed build is the installer being loose,
+    // not an answer: fall through to the words rather than taking the first.
+    const QStringList loose = {
+        QStringLiteral("Skyrim SE 1.5.97"),
+        QStringLiteral("Skyrim AE 1.6.629 and later"),
+        QStringLiteral("Skyrim 1.7.104"),
+    };
+    const auto amb = fomod::chooseRuntimeOption(
+        loose, QStringLiteral("skyrimanniversaryedition"), V(1, 7, 104));
+    check("an ambiguous cover falls through to the AE/SE words",
+          amb.pick == 1, QString::number(amb.pick));
+}
+
 // Pass A2 when the profile knows what language its mods are in. Oblivion
 // Interaction Icons reported this: eight languages, none of them English, so
 // the English rule could not fire and the page recommended nothing.
@@ -5380,6 +5447,7 @@ static void run_fomod_wizard_ui()
     plan_testRequirementWithoutWidgets();
     plan_testFallout4BuildWithoutWidgets();
     plan_testLanguageNames();
+    plan_testRuntimeVersionsStatedInNames();
     plan_testLanguageGroupPrefersEnglish();
     plan_testLanguageGroupPrefersTheModlistLanguage();
     plan_testRequiredNamesTheOptionItself();
