@@ -952,7 +952,15 @@ void FomodWizard::buildUi()
     ctx.priorChoices       = m_priorChoices;
     ctx.enb                = m_enb;
     ctx.targetLanguage     = m_targetLanguage;
-    ctx.installingModName  = m_installingModName;
+    // The caller's name is the Nexus title, and a manually-added archive has
+    // none: mainwindow_install passes sanitizeFolderName("") = "", which
+    // silently disables the "this is the mod being installed" guard and the
+    // installer's own main file gets reported missing from the list it is
+    // going into (Man Those Borders!, 2026-12-21). The installer's own
+    // <moduleName> is always there and is what the mod calls itself, so it is
+    // the fallback - and it is already what the window is titled with.
+    ctx.installingModName  = m_installingModName.isEmpty() ? m_modName
+                                                           : m_installingModName;
     const fomod::Plan plan = fomod::planSelections(m_steps, ctx);
     for (int si = 0; si < plan.size() && si < m_buttons.size(); ++si) {
         for (int gi = 0; gi < plan[si].size() && gi < m_buttons[si].size(); ++gi) {
