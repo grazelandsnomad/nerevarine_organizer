@@ -628,7 +628,7 @@ void testPreflight()
         const QString manifest = rig.markDeployed();
         Settings::setToolDir(rig.shell.gameId, QStringLiteral("dyndolod"), QString());
         QStringList picks;
-        rig.flow.setToolFolderPicker([&](const QString &current) {
+        rig.flow.setToolFolderPicker([&](const QString &current, const QString &) {
             picks << current;
             return rig.tools;
         });
@@ -660,7 +660,7 @@ void testPreflight()
         const QString manifest = rig.markDeployed();
         Settings::setToolDir(rig.shell.gameId, QStringLiteral("dyndolod"), QString());
         int picks = 0;
-        rig.flow.setToolFolderPicker([&](const QString &) {
+        rig.flow.setToolFolderPicker([&](const QString &, const QString &) {
             ++picks;
             return QString();
         });
@@ -708,7 +708,7 @@ void testPreflight()
         Settings::setToolDir(rig.shell.gameId, QStringLiteral("dyndolod"), QString());
         const QString other = rig.root + QStringLiteral("/old/DynDOLOD");
         QStringList   picks;
-        rig.flow.setToolFolderPicker([&](const QString &current) {
+        rig.flow.setToolFolderPicker([&](const QString &current, const QString &) {
             picks << current;
             return rig.tools;
         });
@@ -1344,6 +1344,63 @@ void testLodStateWithoutARecord()
     check("a game DynDOLOD does not know: unsupported",
           morrowind.flow.lodState() == LodState::Unsupported);
 }
+
+// PG Patcher is the one preset that takes none of the xEdit family's
+// switches and knows a narrower set of games than the LOD tools, so those
+// two things are what a regression would break.
+void testPGPatcherPreset()
+{
+    std::cout << "\n[PG Patcher: its own switches, its own games]\n";
+    using namespace tool_presets;
+    const Preset *pg = find(Kind::PGPatcher);
+    check("the preset exists", pg != nullptr);
+    if (!pg) return;
+
+    Paths paths;
+    paths.dataDir = QStringLiteral("/game/Data");
+    paths.modsDir = QStringLiteral("/mods");
+    paths.toolDir = QStringLiteral("/mods/PGPatcher/PGPatcher");
+
+    const QStringList args = arguments(*pg, QStringLiteral("skyrimspecialedition"), paths);
+    check("one argument, and it is --autostart",
+          args == QStringList{QStringLiteral("--autostart")}, args.join(QLatin1Char(' ')));
+    check("no -sse: its game comes from its own launcher, not the command line",
+          !args.contains(QStringLiteral("-sse")));
+    check("no -o: so does its output folder",
+          !args.join(QLatin1Char(' ')).contains(QStringLiteral("-o")));
+
+    // The Skyrim family only: it ships Mutagen.Bethesda.Skyrim.dll alone.
+    for (const char *id : {"skyrimspecialedition", "skyrimanniversaryedition", "skyrim",
+                           "skyrimvr", "enderal", "enderalspecialedition"})
+        check(QStringLiteral("supports %1").arg(QLatin1String(id)).toUtf8().constData(),
+              supports(*pg, QLatin1String(id)));
+    for (const char *id : {"fallout4", "starfield", "oblivion", "falloutnewvegas"})
+        check(QStringLiteral("not %1, whose records it cannot read")
+                  .arg(QLatin1String(id)).toUtf8().constData(),
+              !supports(*pg, QLatin1String(id)));
+
+    check("the output folder is where the preset says",
+          outputDir(*pg, paths) == QStringLiteral("/mods/PGPatcher_Output"),
+          outputDir(*pg, paths));
+    // One log name whatever the game, unlike TexGen's and DynDOLOD's.
+    check("the log is PGPatcher.log beside the exe",
+          logPath(*pg, paths, QStringLiteral("skyrimspecialedition")) ==
+                  paths.toolDir + QStringLiteral("/PGPatcher.log") &&
+              logPath(*pg, paths, QStringLiteral("skyrim")) ==
+                  logPath(*pg, paths, QStringLiteral("skyrimvr")),
+          logPath(*pg, paths, QStringLiteral("skyrimspecialedition")));
+    check("its folder is remembered apart from the LOD tools'",
+          LodFlow::toolDirKey(*pg) == QStringLiteral("pgpatcher"));
+
+    // With no success marker the verdict rests on the output, and a run with
+    // nothing to show for it must never read as a success.
+    const Judgement ok =
+        judge(*pg, QString(), {QStringLiteral("meshes")}, 0, false, false);
+    check("output present, exit 0: not claimed as success, asked about instead",
+          ok.verdict == Verdict::Uncertain, ok.reason);
+    const Judgement none = judge(*pg, QString(), {}, 0, false, false);
+    check("no output: a failure", none.verdict == Verdict::Failed, none.reason);
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -1370,6 +1427,7 @@ int main(int argc, char **argv)
     testQuickAutoCleanWithNothingToClean();
     testXEditFound();
     testLodStateWithoutARecord();
+    testPGPatcherPreset();
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;
 }

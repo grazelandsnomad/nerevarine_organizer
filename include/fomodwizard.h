@@ -246,6 +246,9 @@ private:
     QPushButton       *m_prevBtn   = nullptr;
     QPushButton       *m_nextBtn   = nullptr;
     QPushButton       *m_installBtn = nullptr;
+    // Why Next is grey, beside the buttons. A disabled QPushButton takes no
+    // mouse events, so the tooltip that used to carry this never appeared.
+    QLabel            *m_whyLbl    = nullptr;
     int                m_curPage   = 0;
 
     // m_buttons[stepIdx][groupIdx][pluginIdx]

@@ -13,26 +13,31 @@ struct Game {
     const char *sw;  // the xEdit-family switch
     const char *tag; // the log tag / xEdit mode prefix
     bool        lod; // TexGen and DynDOLOD know it
+    bool        pg;  // PG Patcher knows it (the Skyrim family, and only it)
 };
 
 // Adapter id -> the tool family's view of the game. Skyrim SE/AE is the path
 // that has run; the rest is documentation.
+//
+// The `pg` column is not a guess: PG Patcher ships Mutagen.Bethesda.Skyrim.dll
+// and no other game's assembly, and that library's releases are SkyrimLE,
+// SkyrimSE, SkyrimSEGog, SkyrimVR, EnderalLE and EnderalSE.
 const QHash<QString, Game> &games()
 {
     static const QHash<QString, Game> g = {
-        {QStringLiteral("skyrimspecialedition"), {"-sse", "SSE", true}},
-        {QStringLiteral("skyrimanniversaryedition"), {"-sse", "SSE", true}},
-        {QStringLiteral("skyrim"), {"-tes5", "TES5", true}},
-        {QStringLiteral("skyrimvr"), {"-tes5vr", "TES5VR", true}},
-        {QStringLiteral("enderal"), {"-enderal", "Enderal", true}},
-        {QStringLiteral("enderalspecialedition"), {"-enderalse", "EnderalSE", true}},
-        {QStringLiteral("fallout4"), {"-fo4", "FO4", true}},
-        {QStringLiteral("fallout4vr"), {"-fo4vr", "FO4VR", true}},
-        {QStringLiteral("starfield"), {"-sf1", "SF1", true}},
-        {QStringLiteral("oblivion"), {"-tes4", "TES4", false}},
-        {QStringLiteral("fallout3"), {"-fo3", "FO3", false}},
-        {QStringLiteral("falloutnewvegas"), {"-fnv", "FNV", false}},
-        {QStringLiteral("falloutnewvegasnvrs"), {"-fnv", "FNV", false}},
+        {QStringLiteral("skyrimspecialedition"), {"-sse", "SSE", true, true}},
+        {QStringLiteral("skyrimanniversaryedition"), {"-sse", "SSE", true, true}},
+        {QStringLiteral("skyrim"), {"-tes5", "TES5", true, true}},
+        {QStringLiteral("skyrimvr"), {"-tes5vr", "TES5VR", true, true}},
+        {QStringLiteral("enderal"), {"-enderal", "Enderal", true, true}},
+        {QStringLiteral("enderalspecialedition"), {"-enderalse", "EnderalSE", true, true}},
+        {QStringLiteral("fallout4"), {"-fo4", "FO4", true, false}},
+        {QStringLiteral("fallout4vr"), {"-fo4vr", "FO4VR", true, false}},
+        {QStringLiteral("starfield"), {"-sf1", "SF1", true, false}},
+        {QStringLiteral("oblivion"), {"-tes4", "TES4", false, false}},
+        {QStringLiteral("fallout3"), {"-fo3", "FO3", false, false}},
+        {QStringLiteral("falloutnewvegas"), {"-fnv", "FNV", false, false}},
+        {QStringLiteral("falloutnewvegasnvrs"), {"-fnv", "FNV", false, false}},
     };
     return g;
 }
@@ -109,6 +114,24 @@ const QList<Preset> &all()
          {},
          {},
          true},
+        {Kind::PGPatcher,
+         QStringLiteral("pgpatcher"),
+         // ParallaxGen.exe is the pre-rename name, kept so an older install
+         // in the library is still found.
+         {QStringLiteral("PGPatcher.exe"), QStringLiteral("ParallaxGen.exe")},
+         QStringLiteral("PGPatcher_Output"),
+         // No success marker: the tool's completion line has not been read off
+         // a real run yet, and inventing one would turn every run into a
+         // failure. The output folder carries the verdict instead (judge()
+         // then lands on Uncertain, which asks).
+         {},
+         {},
+         {QStringLiteral("meshes")},
+         // The plugin it writes when it changes records, and the textures a
+         // run with the dynamic cubemap enabled leaves behind. Neither is
+         // produced by every run, so both are optional.
+         {QStringLiteral("PGPatcher.esp"), QStringLiteral("textures")},
+         true},
     };
     return presets;
 }
@@ -153,6 +176,8 @@ bool supports(const Preset &preset, const QString &adapterId)
     case Kind::TexGen:
     case Kind::DynDOLOD:
         return g->lod;
+    case Kind::PGPatcher:
+        return g->pg;
     case Kind::XLodGen:
     case Kind::XEditQuickAutoClean:
     case Kind::Custom:
@@ -186,6 +211,10 @@ QString outputDir(const Preset &preset, const Paths &paths)
 QString logPath(const Preset &preset, const Paths &paths, const QString &adapterId)
 {
     if (paths.toolDir.isEmpty()) return {};
+    // One name whatever the game: PG Patcher keeps no per-game log, and this
+    // is read before the tag check because it does not need one.
+    if (preset.kind == Kind::PGPatcher)
+        return QDir::cleanPath(paths.toolDir + QStringLiteral("/PGPatcher.log"));
     const QString tag = gameTag(adapterId);
     if (tag.isEmpty()) return {};
     switch (preset.kind) {
@@ -198,6 +227,7 @@ QString logPath(const Preset &preset, const Paths &paths, const QString &adapter
     case Kind::XEditQuickAutoClean:
         return QDir::cleanPath(paths.toolDir + QLatin1Char('/') + xeditName(adapterId) +
                                QStringLiteral("_log.txt"));
+    case Kind::PGPatcher: // handled above, before the tag is needed
     case Kind::XLodGen:
     case Kind::Custom:
         return {};
@@ -210,6 +240,10 @@ QStringList arguments(const Preset &preset, const QString &adapterId, const Path
 {
     const QString sw = gameSwitch(adapterId);
     if (sw.isEmpty() || !supports(preset, adapterId)) return {};
+    // PG Patcher takes none of the xEdit family's switches. Its game folder,
+    // its output folder and its mod manager are launcher settings, so the one
+    // thing worth saying on the command line is "do not wait to be clicked".
+    if (preset.kind == Kind::PGPatcher) return {QStringLiteral("--autostart")};
     QStringList args{sw};
     switch (preset.kind) {
     case Kind::TexGen:
@@ -231,6 +265,7 @@ QStringList arguments(const Preset &preset, const QString &adapterId, const Path
                  << wine_path::dirSwitch(QStringLiteral("-C"),
                                          paths.scratchDir + QStringLiteral("/cache"));
         break;
+    case Kind::PGPatcher: // returned above: none of these switches apply
     case Kind::Custom:
         return {};
     }

@@ -329,12 +329,12 @@ LodFlow::LodFlow(WindowShell &shell, DeployFlow &deploy, QObject *parent)
         return !exeName.isEmpty() &&
                launch_watch::processRunning(launch_watch::runningCommandLines(), exeName);
     };
-    m_pickToolFolder = [this](const QString &current) {
+    m_pickToolFolder = [this](const QString &current, const QString &title) {
         QWidget *w = m_shell.dialogParent();
         if (!w) return QString();
-        return QFileDialog::getExistingDirectory(w, T(Tk::lod_pick_tool_folder_title),
-                                                 current.isEmpty() ? QDir::homePath()
-                                                                   : current);
+        return QFileDialog::getExistingDirectory(
+            w, title.isEmpty() ? T(Tk::lod_pick_tool_folder_title) : title,
+            current.isEmpty() ? QDir::homePath() : current);
     };
     m_locate = [](const tool_locate::Request &req) { return tool_locate::find(req); };
 }
@@ -349,6 +349,8 @@ QString LodFlow::toolDirKey(const tool_presets::Preset &preset)
         return QStringLiteral("xlodgen");
     case tool_presets::Kind::XEditQuickAutoClean:
         return QStringLiteral("xedit");
+    case tool_presets::Kind::PGPatcher:
+        return QStringLiteral("pgpatcher");
     case tool_presets::Kind::Custom:
         return {};
     }
@@ -378,7 +380,7 @@ tool_locate::Request LodFlow::locateRequest(const Context &ctx, const QString &k
     r.roots        = roots.deep;
     r.shallowRoots = roots.shallow;
     // The other tools' folders, when set: they tend to sit side by side.
-    for (const char *other : {"dyndolod", "xedit", "xlodgen"}) {
+    for (const char *other : {"dyndolod", "xedit", "xlodgen", "pgpatcher"}) {
         const QString k = QLatin1String(other);
         if (k == key) continue;
         const QString dir = Settings::toolDir(ctx.gameId, k);
@@ -405,6 +407,13 @@ tool_locate::Request LodFlow::locateRequest(const Context &ctx, const QString &k
     } else if (key == QLatin1String("xlodgen")) {
         if (const Preset *x = find(Kind::XLodGen))
             r.exeCandidates = exeCandidatesFor(*x, ctx.gameId);
+    } else if (key == QLatin1String("pgpatcher")) {
+        if (const Preset *pg = find(Kind::PGPatcher))
+            r.exeCandidates = exeCandidatesFor(*pg, ctx.gameId);
+        // It is normally installed as a mod folder, which is how it reaches
+        // the library at all, and its log sits beside the exe.
+        r.logRelPath = QStringLiteral("PGPatcher.log");
+        r.folderHints << QStringLiteral("*pgpatcher*") << QStringLiteral("*parallaxgen*");
     }
     return r;
 }
@@ -813,8 +822,9 @@ void LodFlow::applyFix(const Context &ctx, const lod_preflight::Finding &finding
     }
     case Fix::PickToolFolder: {
         const QString current = Settings::toolDir(ctx.gameId, QStringLiteral("dyndolod"));
-        const QString dir =
-            m_pickToolFolder(current.isEmpty() ? finding.subject : current);
+        const QString dir = m_pickToolFolder(
+            current.isEmpty() ? finding.subject : current,
+            T(Tk::lod_pick_tool_folder_title));
         if (dir.isEmpty()) return;
         Settings::setToolDir(ctx.gameId, QStringLiteral("dyndolod"), dir);
         runPreflight(ctx);
@@ -1353,6 +1363,89 @@ void LodFlow::onRunQuickAutoClean()
     cleanMasters(*ctx, plugins);
 }
 
+// -- The PG Patcher button ------------------------------------------------------
+
+void LodFlow::onRunPGPatcher()
+{
+    const tool_presets::Preset *pg = tool_presets::find(tool_presets::Kind::PGPatcher);
+    if (!pg) return;
+    const std::optional<Context> ctx = context(/*tell=*/true);
+    if (!ctx) return;
+    if (!tool_presets::supports(*pg, ctx->gameId)) {
+        m_shell.reportResult(T(Tk::pg_title), T(Tk::tools_unsupported_game),
+                             /*warning=*/true);
+        return;
+    }
+
+    // The order the tool insists on, checked before an hour is spent finding
+    // out: with a LOD output enabled it patches meshes that were themselves
+    // generated from unpatched ones, and the generation has to be redone.
+    QStringList lodRows;
+    for (const ModEntry &e : m_shell.model().all()) {
+        if (!e.isMod() || !e.checked || e.installStatus != 1) continue;
+        const QString name = QFileInfo(QDir::cleanPath(e.modPath)).fileName();
+        if (name.contains(QStringLiteral("DynDOLOD_Output"), Qt::CaseInsensitive) ||
+            name.contains(QStringLiteral("TexGen_Output"), Qt::CaseInsensitive))
+            lodRows << e.effectiveName();
+    }
+    if (!lodRows.isEmpty()) {
+        m_shell.reportResult(T(Tk::pg_title),
+                             T(Tk::pg_lod_outputs_enabled)
+                                 .arg(lodRows.join(QStringLiteral(", "))),
+                             /*warning=*/true);
+        return;
+    }
+
+    // The folder, as everywhere else: what is set, else what the look-up
+    // finds firmly, else the picker. PG Patcher installs as a mod folder, so
+    // the look-up usually has it.
+    const QString          key = toolDirKey(*pg);
+    const QStringList      exes = tool_presets::exeCandidatesFor(*pg, ctx->gameId);
+    QString                dir  = Settings::toolDir(ctx->gameId, key);
+    QString                start = dir;
+    if (firstExistingExe(dir, exes).isEmpty()) {
+        QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+        const tool_locate::Candidate found = m_locate(locateRequest(*ctx, key));
+        QGuiApplication::restoreOverrideCursor();
+        logFound(key, found);
+        if (found.firm() && !firstExistingExe(found.dir, exes).isEmpty()) {
+            dir = found.dir;
+            Settings::setToolDir(ctx->gameId, key, dir);
+            m_shell.showStatus(
+                T(Tk::pg_found).arg(dir, locatedEvidence(found, tool_presets::gameTag(ctx->gameId))),
+                8000);
+        } else {
+            start = found.dir.isEmpty() ? ctx->modsDir : found.dir;
+            dir   = m_pickToolFolder(start, T(Tk::lod_pick_pgpatcher_folder_title));
+            if (dir.isEmpty()) return;
+            if (firstExistingExe(dir, exes).isEmpty()) {
+                m_shell.reportResult(T(Tk::pg_title),
+                                     T(Tk::pg_no_exe).arg(dir, exes.join(QStringLiteral(", "))),
+                                     /*warning=*/true);
+                return;
+            }
+            Settings::setToolDir(ctx->gameId, key, dir);
+        }
+    }
+
+    Context runCtx     = *ctx;
+    runCtx.paths.toolDir = dir;
+
+    Run run;
+    run.preset    = pg;
+    run.label     = QStringLiteral("PG Patcher");
+    run.exePath   = firstExistingExe(dir, exes);
+    run.args      = tool_presets::arguments(*pg, runCtx.gameId, runCtx.paths);
+    // Where the output is expected. PG Patcher writes where its own launcher
+    // says, which this cannot set, so the folder is only registered when the
+    // user pointed it at the one the preset names - and the report says so
+    // when it is not there.
+    run.outputDir = tool_presets::outputDir(*pg, runCtx.paths);
+    run.logPath   = tool_presets::logPath(*pg, runCtx.paths, runCtx.gameId);
+    run.header    = T(Tk::pg_header).arg(QDir::toNativeSeparators(run.outputDir));
+    runAndFollowUp(runCtx, run);
+}
+
 // -- The LODs button: are the LODs the list's? -----------------------------------
 
 lod_relevance::Snapshot LodFlow::lodSnapshot() const
@@ -1471,6 +1564,45 @@ void LodFlow::refreshLodState()
     m_lastLodState  = state;
     m_lodStateKnown = true;
     emit lodStateChanged(state, tip);
+
+    const bool pg = pgPatcherPresent();
+    if (!m_pgStateKnown || pg != m_lastPgPresent)
+        qCInfo(logging::lcTools) << "pgpatcher:" << (pg ? "in the list" : "not installed");
+    m_lastPgPresent = pg;
+    m_pgStateKnown  = true;
+    emit pgPatcherStateChanged(pg);
+}
+
+bool LodFlow::pgPatcherPresent() const
+{
+    const tool_presets::Preset *pg = tool_presets::find(tool_presets::Kind::PGPatcher);
+    if (!pg) return false;
+    const QString gameId = m_shell.currentGameId();
+    if (!tool_presets::supports(*pg, gameId)) return false;
+    const QStringList exes = tool_presets::exeCandidatesFor(*pg, gameId);
+
+    // Already pointed at it: free, and the user's answer outranks a search.
+    const QString set = Settings::toolDir(gameId, toolDirKey(*pg));
+    if (!set.isEmpty() && !firstExistingExe(set, exes).isEmpty()) return true;
+
+    // Otherwise the list. Name first, disk second.
+    static const QStringList hints{QStringLiteral("*pgpatcher*"),
+                                   QStringLiteral("*parallaxgen*")};
+    const ModlistModel &model = m_shell.model();
+    for (int i : m_shell.rowOrderForPersist()) {
+        const ModEntry &e = model.at(i);
+        if (!e.isMod() || e.modPath.isEmpty()) continue;
+        const QString dir = QDir::cleanPath(e.modPath);
+        if (!QDir::match(hints, QFileInfo(dir).fileName())) continue;
+        if (!firstExistingExe(dir, exes).isEmpty()) return true;
+        // And the subfolder the archive carries of its own
+        // ("PGPatcher_2/PGPatcher/PGPatcher.exe").
+        const QStringList subs = QDir(dir).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        for (const QString &sub : subs)
+            if (!firstExistingExe(dir + QLatin1Char('/') + sub, exes).isEmpty())
+                return true;
+    }
+    return false;
 }
 
 // -- Tools > Run a tool in the game's Proton prefix ---------------------------
@@ -1511,9 +1643,10 @@ void LodFlow::onRunToolInProton()
         c.preset = &p;
         c.label  = p.kind == tool_presets::Kind::XEditQuickAutoClean
                        ? QStringLiteral("xEdit QuickAutoClean")
-                   : p.kind == tool_presets::Kind::XLodGen ? QStringLiteral("xLODGen")
-                   : p.kind == tool_presets::Kind::TexGen  ? QStringLiteral("TexGen")
-                                                           : QStringLiteral("DynDOLOD");
+                   : p.kind == tool_presets::Kind::XLodGen   ? QStringLiteral("xLODGen")
+                   : p.kind == tool_presets::Kind::TexGen    ? QStringLiteral("TexGen")
+                   : p.kind == tool_presets::Kind::PGPatcher ? QStringLiteral("PG Patcher")
+                                                             : QStringLiteral("DynDOLOD");
         c.exe =
             firstExistingExe(dirFor(p), tool_presets::exeCandidatesFor(p, ctx->gameId));
         choices << c;
@@ -1669,7 +1802,7 @@ void LodFlow::onToolLocations()
     QHash<QString, tool_locate::Candidate> located;
     if (const std::optional<Context> ctx = context(/*tell=*/false)) {
         QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-        for (const char *key : {"dyndolod", "xedit", "xlodgen"}) {
+        for (const char *key : {"dyndolod", "xedit", "xlodgen", "pgpatcher"}) {
             const QString k = QLatin1String(key);
             if (!Settings::toolDir(gameId, k).isEmpty()) continue;
             const tool_locate::Candidate c = m_locate(locateRequest(*ctx, k));
@@ -1695,7 +1828,8 @@ void LodFlow::onToolLocations()
     };
     QList<Row> rows = {{QStringLiteral("dyndolod"), Tk::tools_locations_dyndolod},
                        {QStringLiteral("xedit"), Tk::tools_locations_xedit},
-                       {QStringLiteral("xlodgen"), Tk::tools_locations_xlodgen}};
+                       {QStringLiteral("xlodgen"), Tk::tools_locations_xlodgen},
+                       {QStringLiteral("pgpatcher"), Tk::tools_locations_pgpatcher}};
     auto      *form = new QFormLayout;
     for (Row &r : rows) {
         auto *h = new QHBoxLayout;

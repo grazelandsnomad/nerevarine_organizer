@@ -73,6 +73,17 @@ public slots:
     // Tools > Clean the game's masters with xEdit QuickAutoClean: the plugins
     // DynDOLOD would stop on, cleaned one at a time with the originals kept.
     void onRunQuickAutoClean();
+    // The ◈ PG Patcher button, beside the LODs one: parallax, complex material
+    // and PBR written into the list's meshes, its output registered and
+    // deployed like a LOD tool's.
+    //
+    // It sits there because the order matters and the tool says so itself:
+    // "DynDoLOD and TexGen outputs must be disabled prior to running
+    // PGPatcher. It is recommended to generate LODs after running PGPatcher
+    // with the PGPatcher output enabled." So this runs first and the LODs
+    // after, and a run with a LOD output still enabled is stopped with that
+    // sentence rather than left to fail an hour in.
+    void onRunPGPatcher();
     // Tools > Tool folders: where DynDOLOD, xEdit and xLODGen live for this game.
     void onToolLocations();
     // Tools > Check modlist health: the modlist doctor's four checks, reported.
@@ -131,10 +142,22 @@ public:
     // load order.
     lod_relevance::Snapshot lodSnapshot() const;
     LodState lodState() const;
-    // Recomputes and emits lodStateChanged. Nothing while the install probe
-    // has not settled: the rows are still assumptions then, and the probe's
+    // Recomputes and emits lodStateChanged (and pgPatcherStateChanged, which
+    // follows the list in the same way). Nothing while the install probe has
+    // not settled: the rows are still assumptions then, and the probe's
     // epilogue asks again.
     void refreshLodState();
+
+    // Whether this list can run PG Patcher at all: its folder is already
+    // remembered, or a row in the list provides PGPatcher.exe. The button is
+    // hidden otherwise, because a tool nobody installed is a button that can
+    // only ask for a folder.
+    //
+    // Cheap on purpose - this runs with every deploy-state change. The row's
+    // FOLDER NAME is matched first and only a match is looked at on disk, so
+    // a 500-mod list with no PG Patcher costs 500 string compares and no
+    // filesystem call.
+    bool pgPatcherPresent() const;
 
     // The guided cleaning: xEdit found (downloaded or picked), the originals
     // copied to <modsDir>/_Original_Master_Backups and that folder a DISABLED
@@ -168,8 +191,12 @@ public:
     {
         m_gameRunning = std::move(f);
     }
-    // The DynDOLOD folder picker; empty = cancelled.
-    void setToolFolderPicker(std::function<QString(const QString &current)> f)
+    // A tool folder picker; empty = cancelled. The title is the caller's,
+    // because this serves more than one tool: it used to be worded for
+    // DynDOLOD alone and asked a user looking for PG Patcher to "Pick the
+    // DynDOLOD folder (TexGenx64.exe and DynDOLODx64.exe)".
+    void setToolFolderPicker(
+        std::function<QString(const QString &current, const QString &title)> f)
     {
         m_pickToolFolder = std::move(f);
     }
@@ -238,6 +265,8 @@ signals:
     void wizardFinished(bool ok);
     // The LODs button's state and the tooltip that explains it.
     void lodStateChanged(LodFlow::LodState state, const QString &tooltip);
+    // Whether the PG Patcher button should be there at all.
+    void pgPatcherStateChanged(bool present);
 
 private:
     ProcessLogDialog::Labels labelsFor(const QString &label,
@@ -325,9 +354,11 @@ private:
     QNetworkAccessManager                  *m_net = nullptr;
     PreflightQuestion                       m_askPreflight;
     std::function<bool(const QString &)>    m_gameRunning;
-    std::function<QString(const QString &)> m_pickToolFolder;
+    std::function<QString(const QString &, const QString &)> m_pickToolFolder;
     ToolLocator                             m_locate;
     QTimer                                 *m_progressTimer = nullptr;
     LodState                                m_lastLodState  = LodState::Unsupported;
     bool                                    m_lodStateKnown = false;
+    bool                                    m_lastPgPresent = false;
+    bool                                    m_pgStateKnown  = false;
 };

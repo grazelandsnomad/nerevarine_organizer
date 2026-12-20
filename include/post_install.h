@@ -5,6 +5,11 @@
 // re-enable). Pulled out of addModFromPath so the detection rules are
 // testable without QtWidgets.
 
+#include "bethesda_loadorder.h"
+
+#include <QList>
+#include <QPair>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -45,5 +50,32 @@ QString normalizeModName(const QString &s);
 // chars never match (avoids false hits on tiny names).
 bool bundledPatchMatchesMod(const QString &subfolderName,
                             const QString &normalizedModName);
+
+// The masters of a freshly installed mod's plugins that nothing in the list
+// provides.
+//
+// Why at install time, when the deploy already checks this: the deploy is
+// right but late. bethesda_loadorder::settle refuses to activate a plugin
+// whose master is absent, because the game would stop loading on it, and the
+// deploy report says so - but by then the row has read "installed", in green,
+// since whenever the install was. Lux 7.0 installed without
+// Lux - Resources.esp on 2026-12-20 and twelve plugins (Lux, Lux Orbis, every
+// patch, both Spanish translations) quietly stayed out of the game. The
+// lighting was unchanged and nothing in the window accounted for it.
+//
+// `mastersOfPlugins` is this mod's plugins, each with the masters it
+// declares. `presentLower` is every plugin file name the list can provide,
+// lower-cased, the game's own and THIS MOD'S OWN included - a plugin whose
+// master is its sibling in the same archive is satisfied, and leaving those
+// out would report every multi-plugin mod as broken.
+//
+// Returns bethesda_loadorder::Held so the caller hands it straight to
+// bethesda_loadorder::missingMasters, which groups "this one file is missing
+// and here is everything needing it" the way the deploy summary already does.
+// Only `missing` is filled: the transitive case (a master that is present but
+// itself held back) needs the whole load order and belongs to the deploy.
+QList<bethesda_loadorder::Held> unmetMasters(
+    const QList<QPair<QString, QStringList>> &mastersOfPlugins,
+    const QSet<QString>                      &presentLower);
 
 } // namespace post_install

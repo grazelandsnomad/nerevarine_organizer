@@ -991,7 +991,19 @@ void FomodWizard::buildUi()
     m_installBtn = new QPushButton(T("fomod_install"), this);
     m_installBtn->setDefault(true);
 
+    // Why Next is grey, on screen rather than in a tooltip. The tooltip was
+    // there first and said the right thing, and nobody could ever read it:
+    // Qt delivers no mouse events to a disabled widget, so a tooltip set on
+    // one never shows. Lux Orbis is the case that found it - its "Giant
+    // Campfires" group is SelectAtLeastOne, sits below the fold of a seven
+    // group page, and leaves Next dead with nothing on screen saying so.
+    m_whyLbl = new QLabel(this);
+    m_whyLbl->setWordWrap(true);
+    m_whyLbl->setStyleSheet(QStringLiteral("color: #c0392b;"));
+    m_whyLbl->setVisible(false);
+
     navLay->addWidget(cancelBtn);
+    navLay->addWidget(m_whyLbl, 1);
     navLay->addStretch();
     navLay->addWidget(m_prevBtn);
     navLay->addWidget(m_nextBtn);
@@ -1146,6 +1158,13 @@ void FomodWizard::updateButtons()
                               : T("fomod_needs_a_pick").arg(waiting.join(QStringLiteral(", ")));
     m_nextBtn->setToolTip(why);
     m_installBtn->setToolTip(why);
+    // Named, not just "something is missing": the group is usually below the
+    // fold, which is exactly why the page looks finished. The name is what
+    // turns "Next is broken" into "scroll down to Giant Campfires".
+    if (m_whyLbl) {
+        m_whyLbl->setText(why);
+        m_whyLbl->setVisible(!ready);
+    }
 
     if (!m_steps.isEmpty() && m_curPage < m_steps.size()) {
         m_titleLbl->setText(

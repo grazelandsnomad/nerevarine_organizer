@@ -582,6 +582,21 @@ MainWindow::MainWindow(QWidget *parent)
                         tintText(m_lodsBtn, QColor(QStringLiteral("#c0392b")), filled);
                 }
             });
+    // PG Patcher follows the list too, but as presence rather than staleness:
+    // the button is there when the list provides the tool and gone when it
+    // does not, since a button whose only possible action is "ask me where
+    // the program is" is not worth the width.
+    connect(m_lodFlow, &LodFlow::pgPatcherStateChanged, this,
+            [this](bool present) {
+                m_pgPatcherPresent = present;
+                for (QAction *a : {m_actPGPatcherTb, m_actRunPGPatcher}) {
+                    if (!a) continue;
+                    a->setProperty("nerev_profile_visible", present);
+                }
+                if (m_actPGPatcherTb && m_tbCustom)
+                    m_tbCustom->applyVisibility(m_actPGPatcherTb);
+                if (m_actRunPGPatcher) m_actRunPGPatcher->setVisible(present);
+            });
     setupMenuBar();
     setupToolbar();
     setupCentralWidget();

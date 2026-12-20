@@ -194,6 +194,14 @@ static bool lodWizardVisibleFor(const QString &gameId)
     return toolsMenuVisibleFor(gameId) && dyn && tool_presets::supports(*dyn, gameId);
 }
 
+// PG Patcher is narrower than the LOD tools: the Skyrim family only, because
+// that is the only game's record library it ships (tool_presets.h).
+static bool pgPatcherVisibleFor(const QString &gameId)
+{
+    const tool_presets::Preset *pg = tool_presets::find(tool_presets::Kind::PGPatcher);
+    return toolsMenuVisibleFor(gameId) && pg && tool_presets::supports(*pg, gameId);
+}
+
 void MainWindow::setupMenuBar()
 {
     auto *fileMenu = menuBar()->addMenu(T("menu_file"));
@@ -291,6 +299,13 @@ void MainWindow::setupMenuBar()
     m_actGenerateLods = m_toolsMenu->addAction(T(Tk::tools_generate_lods), m_lodFlow,
                                                &LodFlow::onGenerateLods);
     m_actGenerateLods->setVisible(lodWizardVisibleFor(currentProfile().id));
+    m_actRunPGPatcher = m_toolsMenu->addAction(T(Tk::tools_run_pgpatcher), m_lodFlow,
+                                               &LodFlow::onRunPGPatcher);
+    m_actRunPGPatcher->setToolTip(T(Tk::toolbar_pgpatcher_tip));
+    // Hidden until LodFlow says the list provides the tool; the probe has
+    // not settled yet at construction, and its refresh turns it on.
+    m_actRunPGPatcher->setVisible(pgPatcherVisibleFor(currentProfile().id)
+                                  && m_pgPatcherPresent);
     m_toolsMenu->addSeparator();
     m_toolsMenu->addAction(T(Tk::tools_quick_auto_clean), m_lodFlow,
                            &LodFlow::onRunQuickAutoClean);
@@ -595,6 +610,17 @@ void MainWindow::setupToolbar()
     m_lodsBtn = qobject_cast<QToolButton *>(tb->widgetForAction(m_actGenerateLodsTb));
     tintText(m_lodsBtn, QColor(QStringLiteral("#c0392b")));
 
+    // PG Patcher, immediately right of the LODs button because that is the
+    // order the two run in: PG Patcher rewrites the meshes, DynDOLOD then
+    // builds LOD from the rewritten ones. Its own words, in the binary:
+    // "It is recommended to generate LODs after running PGPatcher".
+    // No staleness colour on this one - nothing records what the meshes were
+    // patched from, so a green "done" would be a claim we cannot back.
+    m_actPGPatcherTb =
+        tb->addAction(T(Tk::toolbar_pgpatcher), m_lodFlow, &LodFlow::onRunPGPatcher);
+    m_actPGPatcherTb->setToolTip(T(Tk::toolbar_pgpatcher_tip));
+    tintText(tb->widgetForAction(m_actPGPatcherTb), QColor(QStringLiteral("#1a6fa8")));
+
     auto *actSortSeps = tb->addAction(T("toolbar_sort_separators"),
                                        this, &MainWindow::onSortSeparators);
     tintText(tb->widgetForAction(actSortSeps), QColor(QStringLiteral("#6a1b9a")));
@@ -780,6 +806,7 @@ void MainWindow::setupToolbar()
     m_tbCustom->registerAction("add_separator",         actSep,                   T("toolbar_add_separator"));
     m_tbCustom->registerAction("generate_lods", m_actGenerateLodsTb,
                                T(Tk::toolbar_generate_lods));
+    m_tbCustom->registerAction("pgpatcher", m_actPGPatcherTb, T(Tk::toolbar_pgpatcher));
     m_tbCustom->registerAction("sort_separators",       actSortSeps,              T("toolbar_sort_separators"),      /*defaultVisible=*/false);
     m_tbCustom->registerAction("forbidden_mods",        actForbidden,             T("menu_forbidden_mods"));
     m_tbCustom->registerAction("remove_mod",            actRemove,                T("toolbar_remove"),               /*defaultVisible=*/false);
@@ -1985,6 +2012,7 @@ void MainWindow::updateGameButton()
         m_actTuneSkyrimIni->setVisible(adapter && !adapter->prefsIniName().isEmpty());
     setProfileVis(m_actSortLoot,            !lootGameFor(curId).isEmpty());
     setProfileVis(m_actGenerateLodsTb, lodWizardVisibleFor(curId));
+    setProfileVis(m_actPGPatcherTb, pgPatcherVisibleFor(curId) && m_pgPatcherPresent);
     // Mods-menu twin of the toolbar LOOT action: not subject to the
     // user-visibility gate in m_tbCustom->applyVisibility(), so toggle it
     // with the plain QAction API.
@@ -2001,6 +2029,8 @@ void MainWindow::updateGameButton()
         m_actDeployBethesda->setVisible(adapter && !adapter->dataSubdir().isEmpty());
     if (m_toolsMenu) m_toolsMenu->menuAction()->setVisible(toolsMenuVisibleFor(curId));
     if (m_actGenerateLods) m_actGenerateLods->setVisible(lodWizardVisibleFor(curId));
+    if (m_actRunPGPatcher)
+        m_actRunPGPatcher->setVisible(pgPatcherVisibleFor(curId) && m_pgPatcherPresent);
     if (m_actUndeployBethesda)
         m_actUndeployBethesda->setVisible(adapter && !adapter->dataSubdir().isEmpty());
     if (m_actInspectDeployment)

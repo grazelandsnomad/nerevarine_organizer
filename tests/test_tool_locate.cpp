@@ -139,6 +139,25 @@ void testBoundedSearch()
         check("a tool at the top of a shallow root is found",
               tool_locate::find(shallow).dir == mods + QStringLiteral("/DynDOLOD"),
               tool_locate::find(shallow).dir);
+
+        // ... and so is one a level inside a folder NAMED after the tool,
+        // which is how a mod manager installs it: the archive carries its own
+        // subfolder, so the row is "<Tool>_2/<Tool>/<Tool>.exe". PG Patcher
+        // installs exactly that way and the mod library is a shallow root, so
+        // before this the search stopped one directory above the exe
+        // ("no pgpatcher folder in the usual places", 2026-12-20). The
+        // "Some Modding Kit" case above still finds nothing: that folder is
+        // not named after the tool, and descending into every mod is the walk
+        // this module exists to avoid.
+        const QString nested = mods + QStringLiteral("/DynDOLOD_2/DynDOLOD");
+        makeDynDOLOD(nested);
+        QDir().rmdir(mods + QStringLiteral("/DynDOLOD/Edit Scripts"));
+        for (const QString &f : QDir(mods + QStringLiteral("/DynDOLOD"),
+                                     {}, QDir::NoSort, QDir::Files).entryList())
+            QFile::remove(mods + QStringLiteral("/DynDOLOD/") + f);
+        QDir().rmdir(mods + QStringLiteral("/DynDOLOD"));
+        check("a tool one level inside a folder named after it is found",
+              tool_locate::find(shallow).dir == nested, tool_locate::find(shallow).dir);
     }
     {
         // A folder hint widens the names judged.

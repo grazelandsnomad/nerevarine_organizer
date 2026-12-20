@@ -973,6 +973,54 @@ static void testBundledPatchMatchesMod()
           !post_install::bundledPatchMatchesMod("01 X for ab", post_install::normalizeModName("ab")));
 }
 
+// The Lux case, the one this exists for: Lux.esp declares Lux - Resources.esp,
+// the install shipped Lux - Master plugin.esm instead, and twelve plugins
+// quietly stayed out of the game.
+static void testUnmetMasters()
+{
+    using post_install::unmetMasters;
+    const QSet<QString> present{QStringLiteral("skyrim.esm"),
+                                QStringLiteral("lux - master plugin.esm"),
+                                QStringLiteral("lux.esp")};
+
+    const QList<QPair<QString, QStringList>> lux{
+        {QStringLiteral("Lux.esp"),
+         {QStringLiteral("Skyrim.esm"), QStringLiteral("Lux - Resources.esp")}},
+        {QStringLiteral("Lux - USSEP patch.esp"),
+         {QStringLiteral("Lux - Resources.esp"), QStringLiteral("Lux.esp")}},
+    };
+    const QList<bethesda_loadorder::Held> held = unmetMasters(lux, present);
+    check("both plugins are held", held.size() == 2, QString::number(held.size()));
+    check("and only the master that is really absent is named",
+          held.at(0).missing == QStringList{QStringLiteral("Lux - Resources.esp")} &&
+              held.at(1).missing == QStringList{QStringLiteral("Lux - Resources.esp")});
+
+    // Grouped the way the deploy summary groups it: one missing file, not two
+    // separate complaints.
+    const QList<bethesda_loadorder::MissingMaster> groups =
+        bethesda_loadorder::missingMasters(held);
+    check("grouped into one missing file", groups.size() == 1);
+    check("named as the plugin spells it",
+          !groups.isEmpty() && groups.at(0).master == QStringLiteral("Lux - Resources.esp"));
+    check("with both plugins behind it",
+          !groups.isEmpty() && groups.at(0).neededBy.size() == 2);
+
+    // A sibling from the same archive is present, so a multi-plugin mod whose
+    // patch needs its own main file is not reported.
+    const QList<QPair<QString, QStringList>> sibling{
+        {QStringLiteral("Lux - USSEP patch.esp"), {QStringLiteral("Lux.esp")}}};
+    check("a master supplied by the mod itself is satisfied",
+          unmetMasters(sibling, present).isEmpty());
+
+    // Case is the plugin header's business, not ours.
+    const QList<QPair<QString, QStringList>> cased{
+        {QStringLiteral("x.esp"), {QStringLiteral("SKYRIM.ESM")}}};
+    check("master names match without case", unmetMasters(cased, present).isEmpty());
+
+    check("a plugin with no masters is never held",
+          unmetMasters({{QStringLiteral("standalone.esp"), {}}}, present).isEmpty());
+}
+
 static void run_post_install()
 {
     std::cout << "=== post_install ===\n";
@@ -981,6 +1029,7 @@ static void run_post_install()
     testFindSplashDir();
     testNormalizeModName();
     testBundledPatchMatchesMod();
+    testUnmetMasters();
 }
 
 // -- modlist_summary ----------------------------------------------------------

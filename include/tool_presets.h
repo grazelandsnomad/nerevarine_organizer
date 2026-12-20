@@ -2,7 +2,8 @@
 
 // tool_presets - what the app knows about the Windows tools a Bethesda modlist
 // is finished with: TexGen and DynDOLOD (distant object LOD), xLODGen (terrain
-// LOD) and xEdit's QuickAutoClean (the masters DynDOLOD refuses to run over).
+// LOD), xEdit's QuickAutoClean (the masters DynDOLOD refuses to run over) and
+// PG Patcher (parallax, complex material and PBR written into the meshes).
 //
 // Each preset is the exe to look for, the switches it takes, where its output
 // goes, where its log is and how to read success off that log - everything
@@ -44,6 +45,31 @@
 // Clean mode finished", udr: 10). Hence the 32-bit names come first among
 // the xEdit candidates and the downloader pins 4.0.4 (tool_fetch.h).
 //
+// PG Patcher (hakasapl, formerly ParallaxGen), read off the shipped binary on
+// 2026-12-20. It is the step a PBR or parallax setup does not work without,
+// and the one nothing says out loud: a mod like "Vanaheimr - Mines and Caves"
+// ships its textures under `textures/pbr/...` and a `PBRNifPatcher/*.json`
+// per texture, and NOTHING references either until the patcher rewrites the
+// meshes to point there. Installed and never run, the whole mod is inert and
+// the cave renders vanilla.
+//
+// It is unlike the others in three ways, which is why it gets its own kind:
+//   - No xEdit-family game switch. Its flags are long ("--autostart"), and
+//     the game folder, the output folder and the mod manager come from its
+//     own launcher settings, not the command line. So the preset cannot name
+//     the output folder; it can only expect it where the user pointed it.
+//   - Its games are the Skyrim family and only that: it ships
+//     Mutagen.Bethesda.Skyrim.dll alone, whose releases are SkyrimLE,
+//     SkyrimSE, SkyrimSEGog, SkyrimVR, EnderalLE and EnderalSE. No Fallout,
+//     no Starfield.
+//   - Order against DynDOLOD, in the binary's own words: "DynDoLOD and TexGen
+//     outputs must be disabled prior to running PGPatcher. It is recommended
+//     to generate LODs after running PGPatcher with the PGPatcher output
+//     enabled." LodFlow::onRunPGPatcher checks that before it runs.
+// Its log is "PGPatcher.log"; the completion wording is not pinned down yet,
+// so the verdict rests on the output folder and the exit code, and an
+// uncertain run asks rather than claims.
+//
 // Pure: data and string logic, no filesystem.
 
 #include <QList>
@@ -52,7 +78,7 @@
 
 namespace tool_presets {
 
-enum class Kind { TexGen, DynDOLOD, XLodGen, XEditQuickAutoClean, Custom };
+enum class Kind { TexGen, DynDOLOD, XLodGen, XEditQuickAutoClean, PGPatcher, Custom };
 
 struct Preset {
     Kind    kind = Kind::Custom;

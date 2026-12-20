@@ -277,9 +277,23 @@ Candidate find(const Request &req)
         consider(root);
         const QStringList subs = QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
         for (const QString &sub : subs) {
-            const QString path = root + QLatin1Char('/') + sub;
-            if (QDir::match(filters, sub)) consider(path);
-            if (!deep || !QDir::match(parentFilters(), sub)) continue;
+            const QString path  = root + QLatin1Char('/') + sub;
+            const bool    named = QDir::match(filters, sub);
+            if (named) consider(path);
+            // Look one level INTO a folder whose own name is the tool's, on
+            // any root, because the archive usually carries a subfolder of
+            // its own: PG Patcher installs as
+            // "PGPatcher_2/PGPatcher/PGPatcher.exe". The mod library is a
+            // shallow root - its subfolders are mods by the hundred - so it
+            // found the named folder, saw no exe in it, and stopped one
+            // directory above the answer ("tools: no pgpatcher folder in the
+            // usual places", 2026-12-20).
+            //
+            // One opendir per NAME-MATCHED folder, which is the budget the
+            // deep roots already spend, and bounded by how many folders are
+            // called after the tool. The loose parentFilters ("*mod*",
+            // "*skyrim*") stay deep-only: those match half a library.
+            if (!named && !(deep && QDir::match(parentFilters(), sub))) continue;
             const QStringList inner =
                 QDir(path).entryList(filters, QDir::Dirs | QDir::NoDotAndDotDot);
             for (const QString &in : inner) consider(path + QLatin1Char('/') + in);

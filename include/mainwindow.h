@@ -544,9 +544,14 @@ private:
     //   splash:        offer to clear the base-game splash so the mod's shows.
     //   bundled-patch: re-enable "<N> ... for <ThisMod>" subfolders in other
     //                  mods that were auto-skipped while this mod was absent.
+    //   unmet masters: say so when a plugin of the mod just installed needs a
+    //                  file nothing in the list has. The deploy would hold it
+    //                  out of the load order silently; this is the moment the
+    //                  user can still act on it (post_install::unmetMasters).
     void runGroundcoverHelper(ModRow item, const QString &modRoot);
     void runSplashScreenHelper(const QString &modRoot);
     void offerBundledPatchReenable(ModRow item);
+    void warnAboutUnmetMasters(const QString &modRoot, const QString &label);
 
     // Kick off extraction. Returns immediately - the extract runs in
     // InstallController::extractArchive (QProcess) and reports back via
@@ -1189,6 +1194,15 @@ private:
     QAction               *m_actAddFromBethesdaNet    = nullptr;  // "Add from Bethesda.net" - games the Creations site serves
     QMenu *m_toolsMenu = nullptr; // Tools - games the Proton tools know (lod_flow.h)
     QAction *m_actGenerateLods = nullptr; // Tools > Generate LODs - games DynDOLOD knows
+    QAction *m_actRunPGPatcher = nullptr; // Tools > Run PG Patcher - the Skyrim family
+    // The toolbar twin, immediately right of "▲ LODs": the two run in that
+    // order, PG Patcher first.
+    QAction *m_actPGPatcherTb = nullptr;
+    // Whether the list provides PGPatcher.exe at all (LodFlow::pgPatcherPresent,
+    // delivered by pgPatcherStateChanged). Both PG Patcher actions are ANDed
+    // against it, so the button is absent rather than offering to ask where
+    // the program is.
+    bool m_pgPatcherPresent = false;
     QAction *m_actGenerateLodsTb =
         nullptr; // the toolbar twin, right of "+ Separator"; grey when the LODs are current
 

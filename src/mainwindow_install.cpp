@@ -28,6 +28,8 @@
 #include "archive_magic.h"
 #include "archive_policy.h"
 #include "installcontroller.h"
+#include "bethesda_loadorder.h"
+#include "post_install.h"
 #include "modlist_model.h"
 #include "mod_sharing.h"
 #include "nexuscontroller.h"
@@ -1339,12 +1341,89 @@ void MainWindow::addModFromPath(const QString &dirPath, ModRow placeholder,
                               a->looseArchiveSubdir(), inst.doc));
     }
 
+    warnAboutUnmetMasters(fi.absoluteFilePath(), item->text());
+
     // User-perceived "grey freeze" on Add/Update lands here - the modal prompts
     // above (groundcover/splash/patches) are excluded only because
     // QMessageBox::exec() blocks; everything else is wall-clock UI-thread time.
     qCInfo(logging::lcModList).nospace()
         << "addModFromPath ms=" << addTimer.elapsed()
         << " name='" << QFileInfo(dirPath).fileName() << "'";
+}
+
+// A mod installed with a hole in it: one of its plugins needs a master file
+// that nothing in the list provides.
+//
+// The deploy already refuses to activate such a plugin - the game would stop
+// loading on it - and the deploy report says which file is missing. That is
+// correct and too late: until the next deploy the row reads "installed", in
+// green, and the mod does nothing. Lux 7.0 arrived without Lux - Resources.esp
+// on 2026-12-20; twelve plugins (Lux, Lux Orbis, every patch and both Spanish
+// translations) stayed out of the game, the cave looked exactly as it had, and
+// the only account of it was a log line nobody reads.
+//
+// EMPTY OR COMPLETE, never partial - the same rule the FOMOD master pass above
+// spells out. A half-gathered picture of what the list provides makes a
+// satisfied master look missing, and a false "this mod is broken" right after
+// an install is worse than the silence it replaces. Any row that says
+// installed but has no readable folder is a hole in the evidence, and the
+// check stands down.
+void MainWindow::warnAboutUnmetMasters(const QString &modRoot, const QString &label)
+{
+    const GameAdapter *a = GameAdapterRegistry::find(currentGameId());
+    if (!a || a->dataSubdir().isEmpty()) return; // not a Data/-deploying game
+
+    const QStringList exts = plugins::contentExtensions();
+
+    // This mod's own plugins, and the masters each declares. A sibling from
+    // the same archive counts as present: a multi-plugin mod whose patch
+    // needs its own main file is not broken.
+    QList<QPair<QString, QStringList>> mastersOfPlugins;
+    QSet<QString>                      present;
+    for (const auto &dir : m_scans->cachedDataFolders(modRoot, exts))
+        for (const QString &f : dir.second) {
+            present.insert(f.toLower());
+            const plugins::Masters m =
+                plugins::readMasters(dir.first + QLatin1Char('/') + f);
+            if (m.ok && !m.names.isEmpty()) mastersOfPlugins.append({f, m.names});
+        }
+    if (mastersOfPlugins.isEmpty()) return;
+
+    // What the game folder holds: its own masters, the DLC, Creation Club,
+    // and anything put there by hand or by an earlier deploy.
+    const QString dataDir = Settings::dataDir(currentGameId());
+    if (dataDir.isEmpty() || !QFileInfo::exists(dataDir)) return;
+    for (const QString &f : QDir(dataDir).entryList(
+             {QStringLiteral("*.esm"), QStringLiteral("*.esp"), QStringLiteral("*.esl")},
+             QDir::Files))
+        present.insert(f.toLower());
+
+    // And what the rest of the list would deploy.
+    for (const ModEntry &row : m_model.all()) {
+        if (!row.isMod() || !row.isInstalled()) continue;
+        if (row.modPath.isEmpty() || !QFileInfo::exists(row.modPath)) return; // a hole
+        for (const auto &dir : m_scans->cachedDataFolders(row.modPath, exts))
+            for (const QString &f : dir.second) present.insert(f.toLower());
+    }
+
+    const QList<bethesda_loadorder::Held> held =
+        post_install::unmetMasters(mastersOfPlugins, present);
+    if (held.isEmpty()) return;
+    const QList<bethesda_loadorder::MissingMaster> groups =
+        bethesda_loadorder::missingMasters(held);
+    if (groups.isEmpty()) return;
+
+    QStringList lines;
+    for (const auto &g : groups)
+        lines << T("install_missing_master_line")
+                     .arg(g.master, g.neededBy.join(QStringLiteral(", ")));
+    qCWarning(logging::lcModList).noquote()
+        << "install:" << label << "needs" << groups.size()
+        << "file(s) nothing in the list provides:" << lines.join(QStringLiteral(" | "));
+    ui::warn(this, T("install_missing_master_title"),
+             T("install_missing_master_body")
+                 .arg(label, QString::number(held.size()),
+                      lines.join(QStringLiteral("\n"))));
 }
 
 // Dispatcher for engine-specific config-file sync. Each supported game has its

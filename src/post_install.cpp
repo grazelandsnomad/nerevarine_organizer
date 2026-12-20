@@ -113,4 +113,19 @@ bool bundledPatchMatchesMod(const QString &subfolderName,
     return normalizeModName(fm.captured(1)).contains(normalizedModName);
 }
 
+QList<bethesda_loadorder::Held> unmetMasters(
+    const QList<QPair<QString, QStringList>> &mastersOfPlugins,
+    const QSet<QString>                      &presentLower)
+{
+    QList<bethesda_loadorder::Held> out;
+    for (const auto &entry : mastersOfPlugins) {
+        bethesda_loadorder::Held h;
+        h.plugin = entry.first;
+        for (const QString &master : entry.second)
+            if (!presentLower.contains(master.toLower())) h.missing << master;
+        if (!h.missing.isEmpty()) out << h;
+    }
+    return out;
+}
+
 } // namespace post_install
