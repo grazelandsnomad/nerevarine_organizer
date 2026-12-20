@@ -20,6 +20,28 @@
 namespace fomod {
 namespace {
 
+// Does this option name the mod currently being installed?
+//
+// fomod::modNamedIn needs the WHOLE installed name present verbatim, and the
+// name the window passes is the Nexus title, which routinely carries a
+// platform badge the option labels do not: "Man Those Borders! (SSE)" against
+// an option called "Man Those Borders! [ESP]". The whole-name match never
+// fires, the mod is reported absent from the list it is being installed into,
+// and the group's own main file gets recommended away in favour of None -
+// which installs nothing at all. So the badge-stripped forms are tried too;
+// mod_match::needlesFor already splits a name at " (" for exactly this.
+bool namesInstallingMod(const QString &optionName, const QString &installing)
+{
+    if (installing.isEmpty() || optionName.isEmpty()) return false;
+    // Through modNamedIn, not needleMatchesName: the latter wraps the needle
+    // in \b...\b, and a name ending in punctuation ("Man Those Borders!")
+    // can have no word boundary after it, so it never matches. modNamedIn's
+    // (?![\w]) is the lookahead that copes.
+    return !fomod::modNamedIn(optionName,
+                              mod_match::needlesFor(installing)).isEmpty();
+}
+
+
 // One option of the plan, answering the calls the passes used to make on its
 // button - so the passes moved over unchanged. setChecked keeps a radio
 // group's rule: checking one unchecks the rest, the "None" radio included, and
@@ -1051,9 +1073,7 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     // reported absent from the list it is being installed
                     // into, which reads as a warning against every option
                     // that offers it (fomod_plan.h, installingModName).
-                    if (!ctx.installingModName.isEmpty()
-                        && !fomod::modNamedIn(names[pi],
-                                              {ctx.installingModName}).isEmpty())
+                    if (namesInstallingMod(names[pi], ctx.installingModName))
                         continue;
                     const QString tip = btn->toolTip();
                     auto note = [&](const QString &label, const QString &detail) {
@@ -1180,7 +1200,12 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     int cur = -1;
                     for (int pi = 0; pi < gp.options.size(); ++pi)
                         if (gp.options[pi].checked) cur = pi;
-                    if (cur >= 0 && choice.states.value(cur) == St::Missing) {
+                    // ...unless the "missing" mod is the one being installed.
+                    // A main-file group offers this very mod, which is of
+                    // course not in the list yet; recommending None there
+                    // means recommending an empty install.
+                    if (cur >= 0 && choice.states.value(cur) == St::Missing
+                        && !namesInstallingMod(names[cur], ctx.installingModName)) {
                         for (OptionPlan &o : gp.options) o.checked = false;
                         gp.noneChecked = true;
                         gp.noneBadge   = QStringLiteral(" \u2705 Recommended");
@@ -1384,8 +1409,7 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                 // This installer's own content is not another mod. Installing
                 // "Foo" through a step named "Foo" must not report Foo absent
                 // from the list it is going into (fomod_plan.h).
-                if (!ctx.installingModName.isEmpty()
-                    && !fomod::modNamedIn(subject, {ctx.installingModName}).isEmpty())
+                if (namesInstallingMod(subject, ctx.installingModName))
                     continue;
 
                 const QString have =

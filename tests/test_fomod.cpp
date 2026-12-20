@@ -4731,6 +4731,62 @@ static void plan_testInstallersOwnNameIsNotAMissingMod()
     }
 }
 
+// The Nexus title carries a platform badge the option labels do not, which
+// defeated the whole-name guard above. Man Those Borders! (SSE), 2026-12-21:
+// every main-file option was flagged "not installed" and the group answered
+// with "None - Recommended", which installs nothing at all.
+static void plan_testOwnMainFileWithEditionBadge()
+{
+    auto mk = [](const char *n) { FomodPlugin p; p.name = n; return p; };
+    FomodGroup g;
+    g.name = "Man Those Borders! [Mainfile Option]";
+    g.type = "SelectAtMostOne";
+    g.plugins = {mk("Man Those Borders! [ESP]"),
+                 mk("Man Those Borders! [ESP-FE]")};
+    FomodStep st; st.name = "MAN THOSE BORDERS!"; st.groups = {g};
+
+    fomod::PlanContext ctx;
+    ctx.installedModNames = {QStringLiteral("SkyUI")};
+    // Exactly what the window passes: the Nexus title, badge and all.
+    ctx.installingModName = QStringLiteral("Man Those Borders! (SSE)");
+    const fomod::Plan p = fomod::planSelections({st}, ctx);
+
+    check("the mod's own main file is not called missing",
+          !p[0][0].options[0].text.contains(QStringLiteral("not installed")),
+          p[0][0].options[0].text);
+    check("nor the ESP-FE variant",
+          !p[0][0].options[1].text.contains(QStringLiteral("not installed")),
+          p[0][0].options[1].text);
+    // noneChecked alone is not the bug: a SelectAtMostOne that pre-selects
+    // nothing leaves None as the resting state, which is neutral. What was
+    // wrong is that the planner BADGED it Recommended and explained why,
+    // actively steering the user into installing nothing.
+    check("None is not badged Recommended over the mod's own main file",
+          !p[0][0].noneBadge.contains(QChar(0x2705)),
+          QStringLiteral("badge=%1").arg(p[0][0].noneBadge));
+    check("and no 'every option needs a mod you lack' note is attached",
+          !p[0][0].noneToolTip.contains(QStringLiteral("does not have")),
+          p[0][0].noneToolTip);
+
+    {   // A patch group for a mod that genuinely is absent still warns -
+        // the Oars Rest half of the same installer, which was correct.
+        FomodGroup g2;
+        g2.name = "Man Those Borders! [Patches - Oars Rest]";
+        g2.type = "SelectAtMostOne";
+        g2.plugins = {mk("Oars Rest [ESP]"), mk("Oars Rest [ESP-FE]")};
+        FomodStep s2; s2.name = "MAN THOSE BORDERS!"; s2.groups = {g2};
+        fomod::PlanContext c2;
+        c2.installedModNames = {QStringLiteral("SkyUI")};
+        c2.installingModName = QStringLiteral("Man Those Borders! (SSE)");
+        const fomod::Plan p2 = fomod::planSelections({s2}, c2);
+        // The correct half of the real dialog: Oars Rest really is absent,
+        // so answering the group with None is right and must survive.
+        check("a patch group for a genuinely absent mod still gets None",
+              p2[0][0].noneChecked,
+              QStringLiteral("noneChecked=%1").arg(p2[0][0].noneChecked));
+    }
+}
+
 // Pass L, over the two XPMSSE pages that reported it.
 static void plan_testPatchPageNamesItsOwnMods()
 {
@@ -6168,6 +6224,7 @@ static void run_fomod_wizard_ui()
     plan_testVanillaVariantBeatsOurOwnNone();
     plan_testExclusiveGroupTakesTheInstalledVersion();
     plan_testProseRequirementDoesNotUntickARecommendedOption();
+    plan_testOwnMainFileWithEditionBadge();
     plan_testPatchPageNamesItsOwnMods();
     hint_testStepSubjectMod();
     plan_testRuntimeVersionsStatedInNames();
