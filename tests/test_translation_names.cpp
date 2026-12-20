@@ -563,6 +563,44 @@ void testTheFrontRuleStaysNarrow()
     check("and it says which language", lang == QStringLiteral("spanish"), lang);
 }
 
+// A badge the translator put in FRONT of the name. Spanish releases are
+// routinely published this way, and the prefix used to survive into the match
+// key so the pair never met (2026-12-20).
+static void testTheBadgeInFront()
+{
+    std::cout << "\n[a leading (Actualizado x.y.z) badge]\n";
+    using translation_names::matchKey;
+    using translation_names::Row;
+
+    check("the badge is dropped from the key",
+          matchKey(QStringLiteral("(Actualizado 5.0.4) Realistic Lighting Overhaul"))
+              == matchKey(QStringLiteral("Realistic Lighting Overhaul")),
+          matchKey(QStringLiteral("(Actualizado 5.0.4) Realistic Lighting Overhaul")));
+    check("a bare version badge too",
+          matchKey(QStringLiteral("(4.4.0) Unofficial SSE Patch"))
+              == matchKey(QStringLiteral("Unofficial SSE Patch")));
+    // Narrow on purpose: a leading parenthesis that is neither a bare version
+    // nor an update word is part of the name and stays. ("(4K)" and "(SE)"
+    // are poor examples - matchKey already drops those as a version token and
+    // an edition tag, and has since long before this rule.)
+    check("a descriptive prefix is NOT a badge",
+          matchKey(QStringLiteral("(Dark) Rocks")) != matchKey(QStringLiteral("Rocks")),
+          matchKey(QStringLiteral("(Dark) Rocks")));
+    check("nor is a named variant",
+          matchKey(QStringLiteral("(Winter) Rocks")) != matchKey(QStringLiteral("Rocks")));
+    check("a name that is nothing but a badge survives",
+          !matchKey(QStringLiteral("(Actualizado 1.0)")).isEmpty());
+
+    // End to end, with the real names off the user's list.
+    const QList<Row> rows{
+        {QStringLiteral("Realistic Lighting Overhaul SSE"), true},
+        {QStringLiteral("(Actualizado 5.0.4) Realistic Lighting Overhaul - Spanish "
+                        "(Con Parches)"), true}};
+    const auto ps = translation_names::pairs(rows, QStringLiteral("spanish"));
+    check("and the pair is made", ps.size() == 1 && ps[0].translation == 1
+                                   && ps[0].source == 0);
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -582,6 +620,7 @@ int main(int argc, char **argv)
     testTheClaimAtTheFront();
     testTheFrontRuleStaysNarrow();
 
+    testTheBadgeInFront();
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;
 }

@@ -131,10 +131,48 @@ static QList<Pair> pairsOnce(const QList<Row> &rows,
 
 QString matchKey(const QString &modName, bool keepNumbers)
 {
+    // A badge the translator put in FRONT of the name. Spanish releases are
+    // routinely published as "(Actualizado 5.0.4) Realistic Lighting Overhaul
+    // - Spanish (Con Parches)" and "(Actualizado 4.4.0) Unofficial SSE Patch
+    // - Spanish (Voces y Textos)". The language claim at the end is read
+    // correctly; what stopped the pair was this prefix surviving into the
+    // key, so "actualizado realistic lighting overhaul" never met "realistic
+    // lighting overhaul" (2026-12-20).
+    //
+    // Narrow on purpose. Only a leading parenthesis holding a bare version
+    // ("(4.4.0)", "(v2)") or saying in so many words that it is an update.
+    // "(4K)" and "(SE)" are part of the name and stay: dropping "(4K)" would
+    // let a 4K translation pair with a 2K source.
+    QString s = modName;
+    {
+        static const QRegularExpression kLead(QStringLiteral("^\\s*\\(([^)]{1,40})\\)\\s*"));
+        static const QRegularExpression kBareVersion(QStringLiteral("^[v\\d.\\s]+$"),
+                                                     QRegularExpression::CaseInsensitiveOption);
+        static const QRegularExpression kUpdateWord(
+            QStringLiteral("\\b(actualizad[oa]s?|actualizacion|updated?|"
+                           "nuev[oa]|new|fixed|arreglad[oa])\\b"),
+            QRegularExpression::CaseInsensitiveOption);
+        const QRegularExpressionMatch m = kLead.match(s);
+        if (m.hasMatch()) {
+            const QString inside = m.captured(1).trimmed();
+            const bool badge = kBareVersion.match(inside).hasMatch()
+                            || kUpdateWord.match(inside).hasMatch();
+            // Never reduce a name to nothing.
+            if (badge && m.capturedEnd() < s.size()) s = s.mid(m.capturedEnd());
+        }
+    }
+
     // A Nexus download keeps its id and version in the folder name, and the
     // same mod's translation rarely kept the same one.
-    QString s = mod_naming::stripTrailingVersionChain(modName);
-    if (s.isEmpty()) s = modName;
+    //
+    // Falls back to the BADGE-STRIPPED name, not to modName: that fallback
+    // used to restore the original, which quietly undid the work above
+    // whenever stripTrailingVersionChain came back empty.
+    {
+        const QString withoutBadge = s;
+        s = mod_naming::stripTrailingVersionChain(withoutBadge);
+        if (s.isEmpty()) s = withoutBadge;
+    }
 
     // An apostrophe is dropped rather than turned into a space, so "JK's
     // Whiterun Outskirts" and "JKs Whiterun Outskirts" are one key. Every
