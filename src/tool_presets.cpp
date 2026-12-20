@@ -240,10 +240,22 @@ QStringList arguments(const Preset &preset, const QString &adapterId, const Path
 {
     const QString sw = gameSwitch(adapterId);
     if (sw.isEmpty() || !supports(preset, adapterId)) return {};
-    // PG Patcher takes none of the xEdit family's switches. Its game folder,
-    // its output folder and its mod manager are launcher settings, so the one
-    // thing worth saying on the command line is "do not wait to be clicked".
-    if (preset.kind == Kind::PGPatcher) return {QStringLiteral("--autostart")};
+    // PG Patcher takes none of the xEdit family's switches, and it takes no
+    // arguments from us at all.
+    //
+    // It was given "--autostart" first, on the reading that the flag means
+    // "do not wait to be clicked". Measured on 2026-12-20: with no saved
+    // configuration there is nothing for it to start, so it exits 0 after
+    // twelve seconds having written no log, no settings and no output, and
+    // the run is judged "no completion in the log and the output is
+    // missing". Launched with no flag it stays up (killed at sixty seconds,
+    // .NET loaded, no errors in the Proton log) and shows the launcher,
+    // which is where its game folder and output folder are set.
+    //
+    // So it is driven like TexGen and DynDOLOD, which is what `interactive`
+    // already says it is: the window opens, the user answers it, and the
+    // modal log window watches until it exits.
+    if (preset.kind == Kind::PGPatcher) return {};
     QStringList args{sw};
     switch (preset.kind) {
     case Kind::TexGen:

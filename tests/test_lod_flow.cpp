@@ -1362,12 +1362,15 @@ void testPGPatcherPreset()
     paths.toolDir = QStringLiteral("/mods/PGPatcher/PGPatcher");
 
     const QStringList args = arguments(*pg, QStringLiteral("skyrimspecialedition"), paths);
-    check("one argument, and it is --autostart",
-          args == QStringList{QStringLiteral("--autostart")}, args.join(QLatin1Char(' ')));
-    check("no -sse: its game comes from its own launcher, not the command line",
-          !args.contains(QStringLiteral("-sse")));
-    check("no -o: so does its output folder",
-          !args.join(QLatin1Char(' ')).contains(QStringLiteral("-o")));
+    // No arguments at all. "--autostart" was passed at first and measured on
+    // 2026-12-20: with no saved configuration there is nothing to start, so
+    // it exits 0 after twelve seconds having written no log, no settings and
+    // no output. Launched bare it stays up and shows its launcher, which is
+    // where the game folder and the output folder are set.
+    check("no arguments: the launcher is what the user has to answer",
+          args.isEmpty(), args.join(QLatin1Char(' ')));
+    check("and certainly not --autostart",
+          !args.contains(QStringLiteral("--autostart")));
 
     // The Skyrim family only: it ships Mutagen.Bethesda.Skyrim.dll alone.
     for (const char *id : {"skyrimspecialedition", "skyrimanniversaryedition", "skyrim",

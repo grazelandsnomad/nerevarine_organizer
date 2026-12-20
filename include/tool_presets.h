@@ -54,10 +54,12 @@
 // the cave renders vanilla.
 //
 // It is unlike the others in three ways, which is why it gets its own kind:
-//   - No xEdit-family game switch. Its flags are long ("--autostart"), and
-//     the game folder, the output folder and the mod manager come from its
-//     own launcher settings, not the command line. So the preset cannot name
-//     the output folder; it can only expect it where the user pointed it.
+//   - No arguments at all. The game folder, the output folder and the mod
+//     manager come from its own launcher settings, not the command line, so
+//     the preset cannot name the output folder; it can only expect it where
+//     the user pointed it. Its "--autostart" flag is NOT ours to pass: with
+//     no saved configuration there is nothing to start, and it exits 0 in
+//     twelve seconds having written nothing (2026-12-20).
 //   - Its games are the Skyrim family and only that: it ships
 //     Mutagen.Bethesda.Skyrim.dll alone, whose releases are SkyrimLE,
 //     SkyrimSE, SkyrimSEGog, SkyrimVR, EnderalLE and EnderalSE. No Fallout,
