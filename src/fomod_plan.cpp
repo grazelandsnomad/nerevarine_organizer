@@ -1742,14 +1742,39 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                             + QStringLiteral("%1 is installed, so this option works.")
                                   .arg(firstName));
                     } else {
-                        if (tickable) btn->setChecked(false);
+                        // Warn, but do NOT untick an option an earlier pass
+                        // recommended on modlist evidence. A requirement read
+                        // out of prose is the weaker of the two, and it is
+                        // read badly: requiredMods takes the FIRST name in
+                        // the sentence and drops the rest, so the Lux
+                        // Patchhub's "Requires ENB or Parallax shaderfix and
+                        // Better Dynamic Snow V2 or Simplicity of snow"
+                        // reduces to ["ENB"] alone (measured 2026-12-20).
+                        // Absent ENB, that unticked the Lux Orbis option on a
+                        // list that HAS Lux Orbis, leaving a box labelled
+                        // "✅ Recommended. The mod is currently present in the
+                        // modlist. ⚠️ needs ENB" and cleared - a label that
+                        // contradicts itself, and nothing for a user clicking
+                        // Next to act on. The alternatives the sentence
+                        // offered were never even looked for.
+                        const bool wasRecommended =
+                            recommendedInstalledPlugins.contains(key);
+                        if (tickable && !wasRecommended) btn->setChecked(false);
                         btn->setText(btn->text()
                             + QStringLiteral(" \u26A0\uFE0F needs %1").arg(firstName));
                         btn->setToolTip(
                             (tip.isEmpty() ? QString() : tip + QStringLiteral("\n\n"))
-                            + QStringLiteral("This option requires %1, which is not "
-                                             "installed in this modlist, so it has "
-                                             "been unticked.").arg(firstName));
+                            + (wasRecommended
+                                   ? QStringLiteral("This option names %1, which is not "
+                                                    "in this modlist. It is left ticked "
+                                                    "because the mod it is for IS "
+                                                    "installed, and the requirement may "
+                                                    "list alternatives this cannot read.")
+                                         .arg(firstName)
+                                   : QStringLiteral("This option requires %1, which is "
+                                                    "not installed in this modlist, so "
+                                                    "it has been unticked.")
+                                         .arg(firstName)));
                     }
                 }
             }

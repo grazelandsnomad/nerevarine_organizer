@@ -4882,6 +4882,48 @@ static void cond_testStepVisibility()
 
 // Lux step 1: SelectAtMostOne groups, every option Optional, so the page
 // opens on the wizard's own "None" and installs no optimized meshes at all.
+// A prose requirement must not untick what the MODLIST recommended.
+// Unofficial Lux Patchhub step 4, verbatim.
+static void plan_testProseRequirementDoesNotUntickARecommendedOption()
+{
+    std::cout << "\n[planSelections: prose does not override the modlist]\n";
+    // requiredMods reads only the FIRST name out of this and drops the rest,
+    // so the alternatives ("or Parallax shaderfix") are never looked for.
+    const QString req = QStringLiteral(
+        "Select this if You're using Parallax textures. Requires ENB or Parallax "
+        "shaderfix and Better Dynamic Snow V2 or Simplicity of snow (Parallax "
+        "version) to work");
+    check("the extractor really does drop the alternatives",
+          fomod::requiredMods(req) == QStringList{QStringLiteral("ENB")},
+          fomod::requiredMods(req).join(QLatin1Char('|')));
+
+    auto mk = [&](const QString &name) {
+        FomodPlugin p; p.name = name; p.description = req;
+        p.type = QStringLiteral("Optional"); return p;
+    };
+    FomodGroup g;
+    g.name    = QStringLiteral("Parallax Mesh Patch (No auto detection for these)");
+    g.type    = QStringLiteral("SelectAny");
+    g.plugins = {mk(QStringLiteral("Lux")), mk(QStringLiteral("Lux Orbis")),
+                 mk(QStringLiteral("Lux VIA"))};
+    FomodStep st;
+    st.name = QStringLiteral("Unofficial Lux Parallax Patch");
+    st.groups = {g};
+
+    fomod::PlanContext ctx;
+    ctx.installedModNames = {QStringLiteral("Lux"), QStringLiteral("Lux Orbis")};
+    const fomod::Plan      p  = fomod::planSelections({st}, ctx);
+    const fomod::GroupPlan &gp = p[0][0];
+
+    check("the option whose mod IS installed stays ticked", gp.options[1].checked);
+    check("and still says so", gp.options[1].text.contains(QStringLiteral("✅")));
+    check("the warning is kept, since ENB really is absent",
+          gp.options[1].text.contains(QStringLiteral("needs")));
+    // Lux is in the list too, so it is recommended as well; Lux VIA is not.
+    check("an option for a mod that is NOT installed is left clear",
+          !gp.options[2].checked);
+}
+
 static void plan_testVanillaVariantBeatsOurOwnNone()
 {
     std::cout << "\n[planSelections: the vanilla variant beats our own None]\n";
@@ -6033,6 +6075,7 @@ static void run_fomod_wizard_ui()
     cond_testStepVisibility();
     plan_testStepGivenOverToAnotherMod();
     plan_testVanillaVariantBeatsOurOwnNone();
+    plan_testProseRequirementDoesNotUntickARecommendedOption();
     plan_testPatchPageNamesItsOwnMods();
     hint_testStepSubjectMod();
     plan_testRuntimeVersionsStatedInNames();
