@@ -12,6 +12,7 @@
 #include <QSet>
 #include <QString>
 #include <QUrl>
+#include <QElapsedTimer>
 #include <QUuid>
 
 #include <expected>
@@ -790,6 +791,13 @@ private:
         QUuid                       token;
         QString                     name;
         std::shared_ptr<FsProgress> progress;
+        // Since the worker was handed the job. The one thing the status line
+        // can always say truthfully: the Finishing phase has no count to
+        // report (it renames, moves and flushes, none of which divides into
+        // steps), so without this it showed one unchanging sentence for as
+        // long as it took - two and a half minutes on a 287 MB Lux, which
+        // reads as a hang (2026-12-20).
+        QElapsedTimer               started;
     };
     QList<RunningInstall> m_runningInstalls;
     QTimer *m_installProgressTimer = nullptr;

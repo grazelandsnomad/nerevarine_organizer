@@ -797,7 +797,9 @@ void MainWindow::startInstallJob(install_job::Work work, InstallFollowUp follow)
     if (name.isEmpty()) name = QFileInfo(follow.archivePath).completeBaseName();
 
     auto progress = std::make_shared<FsProgress>();
-    m_runningInstalls.append({follow.token, name, progress});
+    RunningInstall running{follow.token, name, progress, {}};
+    running.started.start();
+    m_runningInstalls.append(running);
     if (!m_installProgressTimer) {
         m_installProgressTimer = new QTimer(this);
         m_installProgressTimer->setInterval(150);
@@ -923,6 +925,20 @@ void MainWindow::updateInstallProgress()
     case FsProgress::Phase::Finishing:
         text = T("status_install_finishing").arg(job.name);
         break;
+    }
+    // Something that MOVES, on every phase but especially Finishing, which
+    // has no count of its own. A sentence that never changes for two and a
+    // half minutes is indistinguishable from a hang, and the only honest
+    // number here is how long it has been going - a made-up percentage would
+    // be worse than none. Held back for the first few seconds so a quick
+    // install does not flicker a clock.
+    const qint64 ms = job.started.isValid() ? job.started.elapsed() : 0;
+    if (ms >= 5000) {
+        const qint64 secs = ms / 1000;
+        text += QLatin1Char(' ')
+                + (secs < 60
+                       ? T("status_install_elapsed_s").arg(secs)
+                       : T("status_install_elapsed_ms").arg(secs / 60).arg(secs % 60));
     }
     if (m_closeWhenInstallsFinish)
         text = T("status_close_after_install").arg(job.name) + QStringLiteral("  ") + text;
