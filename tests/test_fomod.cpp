@@ -4853,6 +4853,72 @@ static void cond_testStepVisibility()
     }
 }
 
+// Lux step 1: SelectAtMostOne groups, every option Optional, so the page
+// opens on the wizard's own "None" and installs no optimized meshes at all.
+static void plan_testVanillaVariantBeatsOurOwnNone()
+{
+    std::cout << "\n[planSelections: the vanilla variant beats our own None]\n";
+    auto mk = [](const QString &name) {
+        FomodPlugin p; p.name = name;
+        p.type = QStringLiteral("Optional"); return p;
+    };
+    auto page = [&](const QStringList &optionNames) {
+        FomodGroup g;
+        g.name = QStringLiteral("Lux optimized Pelts");
+        g.type = QStringLiteral("SelectAtMostOne");
+        for (const QString &n : optionNames) g.plugins << mk(n);
+        FomodStep st; st.name = QStringLiteral("Main files"); st.groups = {g};
+        return st;
+    };
+    const QStringList pelts{QStringLiteral("Vanilla pelts"),
+                            QStringLiteral("Vanilla pelts (parallax)"),
+                            QStringLiteral("PELTAPALOOZA Pelts"),
+                            QStringLiteral("PELTAPALOOZA Pelts (parallax)")};
+
+    {   // No PELTAPALOOZA: the vanilla variant, not None.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("Lux"), QStringLiteral("SMIM")};
+        const fomod::Plan      p  = fomod::planSelections({page(pelts)}, ctx);
+        const fomod::GroupPlan &gp = p[0][0];
+        check("the first vanilla variant is picked", gp.options[0].checked);
+        check("and our None is let go", !gp.noneChecked);
+        check("the parallax twin is not picked too", !gp.options[1].checked);
+        check("it says why", !gp.options[0].notes.isEmpty());
+    }
+    {   // PELTAPALOOZA IS there: not ours to answer, the page is left alone.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("PELTAPALOOZA")};
+        const fomod::Plan      p  = fomod::planSelections({page(pelts)}, ctx);
+        const fomod::GroupPlan &gp = p[0][0];
+        check("the rival is in the list, so this pass stands aside",
+              !gp.options[0].checked);
+    }
+    {   // No vanilla option: nothing to prefer, the page keeps its None.
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("Lux")};
+        const fomod::Plan p = fomod::planSelections(
+            {page({QStringLiteral("PELTAPALOOZA Pelts"),
+                   QStringLiteral("RUSTIC Pelts")})}, ctx);
+        check("without a vanilla option nothing is chosen", p[0][0].noneChecked);
+    }
+    {   // The author recommended one: that outranks this entirely.
+        FomodGroup g;
+        g.name = QStringLiteral("Lux optimized tables");
+        g.type = QStringLiteral("SelectAtMostOne");
+        g.plugins << mk(QStringLiteral("Vanilla"));
+        FomodPlugin rec;
+        rec.name = QStringLiteral("SD's Table replacer");
+        rec.type = QStringLiteral("Recommended");
+        g.plugins << rec;
+        FomodStep st; st.name = QStringLiteral("Main files"); st.groups = {g};
+        fomod::PlanContext ctx;
+        const fomod::Plan      p  = fomod::planSelections({st}, ctx);
+        const fomod::GroupPlan &gp = p[0][0];
+        check("the author's own recommendation still stands",
+              gp.options[1].checked && !gp.options[0].checked);
+    }
+}
+
 static void plan_testStepGivenOverToAnotherMod()
 {
     std::cout << "\n[planSelections: a whole step about one other mod]\n";
@@ -5918,6 +5984,7 @@ static void run_fomod_wizard_ui()
     plan_testGroupWhereEveryOptionNeedsAMissingMod();
     cond_testStepVisibility();
     plan_testStepGivenOverToAnotherMod();
+    plan_testVanillaVariantBeatsOurOwnNone();
     plan_testPatchPageNamesItsOwnMods();
     hint_testStepSubjectMod();
     plan_testRuntimeVersionsStatedInNames();

@@ -45,6 +45,25 @@ inline bool isInstalling(const ModRow &row) { return row.isInstalling(); }
 inline QUuid rowId(const ModRow &row)      { return row.isValid() ? row.id() : QUuid(); }
 inline QUuid rowIdIfAny(const ModRow &row) { return rowId(row); }
 
+// How to address a row in a map when it may not have a folder yet: its mod
+// path, or its row id when there is none.
+//
+// A row whose install never produced a folder has an empty modPath - the
+// modlist line for a failed or queued install carries `name` and no `path` -
+// so a path-keyed map cannot hold it, and anything it was part of is dropped
+// in silence. That is how "Lux Orbis - Castellano - Spanish" went unmarked
+// beside a "Lux Orbis" row with an empty folder, while the identical
+// "Lux - Castellano - Spanish" above it was marked (2026-12-20): the names
+// had paired, and only the carrying map could not keep the pair.
+//
+// A row id is a UUID, so a key made this way can never collide with a real
+// path, and a map that only ever sees real folders (the translation content
+// scan, which reads files) is unaffected by rows that use the fallback.
+inline QString stableKey(const ModEntry &e)
+{
+    return e.modPath.isEmpty() ? e.rowId.toString() : e.modPath;
+}
+
 // The same questions asked of an entry that is still being built.
 inline bool isMod(const ModEntry &e)       { return e.isMod(); }
 inline bool isSeparator(const ModEntry &e) { return e.isSeparator(); }

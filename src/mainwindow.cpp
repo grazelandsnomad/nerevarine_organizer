@@ -4311,7 +4311,7 @@ void MainWindow::refreshNameTranslationPairs()
         paths.reserve(all.size());
         for (const ModEntry &e : all) {
             rows  << translation_names::Row{e.effectiveName(), e.isMod()};
-            paths << e.modPath;
+            paths << mod_row::stableKey(e);
         }
 
         // The user's own target language, and failing that the system's. It
@@ -4349,7 +4349,9 @@ void MainWindow::applyTranslationPairs()
         if (row < 0 || row >= modRows.size()) continue;
         const ModEntry &it = modRows.at(row);
         if (!it.isMod()) continue;
-        const QString path = it.modPath;
+        // Keyed as refreshNameTranslationPairs keyed them, so a source with
+        // no folder of its own is still reachable here.
+        const QString path = mod_row::stableKey(it);
         if (path.isEmpty()) continue;
         const QString custom = it.customName;
         nameByPath.insert(path, custom.isEmpty() ? it.displayName.trimmed() : custom);
@@ -4379,8 +4381,11 @@ void MainWindow::applyTranslationPairs()
             it->setData(ModRole::TranslationAboveSource, false);
             continue;
         }
-        const QString ownPath = it->data(ModRole::ModPath).toString();
+        QString ownPath = it->data(ModRole::ModPath).toString();
+        // m_scanPairs only ever holds real folders, so it is asked with the
+        // real path; the name map may hold a row id instead.
         if (partnerPath.isEmpty()) partnerPath = m_scanPairs.value(ownPath);
+        if (ownPath.isEmpty()) ownPath = mod_row::rowId(it).toString();
         // Last, and only where neither of the two above said anything: the
         // scan overrides a guess where it spoke, not where it never looked.
         if (partnerPath.isEmpty()) partnerPath = m_namePairs.value(ownPath);
@@ -4464,7 +4469,10 @@ void MainWindow::moveModAdjacentTo(ModRow mod, const QString &targetPath,
     int targetRow = -1;
     const QList<ModEntry> modRows = m_model.all();
     for (int i = 0; i < modRows.size(); ++i) {
-        if (modRows.at(i).modPath == targetPath) {
+        // The same key the caption used: "move below X" is offered from a
+        // translation's partner, and that partner may be a row with no
+        // folder, addressed by its row id.
+        if (mod_row::stableKey(modRows.at(i)) == targetPath) {
             targetRow = i;
             break;
         }

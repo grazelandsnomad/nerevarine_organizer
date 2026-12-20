@@ -1185,6 +1185,117 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
         }
 
 
+        // Pass V: the vanilla variant beats our own "None".
+        //
+        // A SelectAtMostOne group has no opt-out of its own - the author
+        // allows zero picks and the wizard draws a "None" radio to make that
+        // reachable - and when the author recommends nothing, the page opens
+        // on that None. For a group shaped "which of these do you use?" that
+        // is the wrong answer, because the group ships the answer: the
+        // vanilla variant, built for a game with none of the named mods.
+        //
+        // Lux, step 1 of 9 (2026-12-20):
+        //
+        //   Lux optimized Pelts   Vanilla pelts / Vanilla pelts (parallax) /
+        //                         PELTAPALOOZA Pelts / PELTAPALOOZA Pelts
+        //                         (parallax)                [SelectAtMostOne]
+        //   Lux optimized tables  Vanilla / SD's Table replacer
+        //
+        // Every option Optional, so the page opened on None and installed no
+        // optimized meshes at all - dropping, quietly, the lighting work the
+        // mod is for. Pass G cannot help: it needs an option it can identify
+        // as a mod, and PELTAPALOOZA and SD's Table replacer are in no alias
+        // table and in no mod list, so the group is not its group.
+        //
+        // What makes this safe to act on is the word "Vanilla" itself. An
+        // author ships a vanilla variant only when the group is asking which
+        // version of someone else's asset you have; an optional extra is
+        // named after itself, not after the base game. So: a baseline option
+        // (fomod_hint::isVanillaBaseline), nothing yet chosen, and no rival
+        // option naming a mod that IS in the list - in which case this stays
+        // out of the way and the rival's own pass decides.
+        for (int si = 0; si < steps.size(); ++si) {
+            const FomodStep &step = steps[si];
+            for (int gi = 0; gi < step.groups.size(); ++gi) {
+                const FomodGroup &group = step.groups[gi];
+                if (group.type != QLatin1String("SelectAtMostOne")) continue;
+                const quint64 groupKey = (quint64(si) << 16) | quint64(gi);
+                if (touchedGroups.contains(groupKey)) continue;
+                if (settledGroups.contains(groupKey)) continue;
+
+                GroupPlan &gp = plan[si][gi];
+                // Only a page the author left on nothing. A recommended or
+                // required option is the author's answer and outranks this.
+                if (!gp.hasNone || !gp.noneChecked) continue;
+
+                int  baselineIdx = -1;
+                bool rivalInList = false;
+                for (int pi = 0; pi < group.plugins.size()
+                                 && pi < gp.options.size(); ++pi) {
+                    const QString n = group.plugins[pi].name.trimmed();
+                    if (fomod::isVanillaBaseline(n)) {
+                        if (baselineIdx < 0) baselineIdx = pi;
+                        continue;
+                    }
+                    // A rival the user actually has: not ours to answer.
+                    //
+                    // Asked from the MOD's side, not the option's. An
+                    // option's own needles are no use here: "PELTAPALOOZA
+                    // Pelts" is one Title-Case phrase, so its only needle is
+                    // the whole phrase and the lookup never tries
+                    // "PELTAPALOOZA" by itself (mod_match::needlesFor, and
+                    // the same limitation Pass M was written around). Going
+                    // the other way - does a mod in the list name this
+                    // option - gets it, and is the question we actually have.
+                    if (n.size() < 4 || fomod::isGenericInstallerWord(n)) continue;
+                    if (!mod_match::installedUnderAnyName(n, ctx.installedModNames)
+                             .isEmpty()) {
+                        rivalInList = true;
+                        break;
+                    }
+                    for (const QString &mod : std::as_const(ctx.installedModNames)) {
+                        for (const QString &needle : mod_match::needlesFor(mod))
+                            if (mod_match::needleMatchesName(needle, n)) {
+                                rivalInList = true;
+                                break;
+                            }
+                        if (rivalInList) break;
+                    }
+                    if (rivalInList) break;
+                }
+                // A group of nothing but vanilla variants is not a question
+                // about other mods, so there is no reason to answer it.
+                if (baselineIdx < 0 || rivalInList) continue;
+                if (baselineIdx >= group.plugins.size()) continue;
+                if (group.plugins.size() < 2) continue;
+
+                Option *btn = buttons[si][gi].value(baselineIdx);
+                if (btn && btn->isEnabled()) {
+                    btn->setChecked(true);
+                    btn->setText(btn->text() + QStringLiteral(" \u2705 Recommended"));
+                    addNoteUnder(btn, QStringLiteral(
+                        "None of the other versions on this page is in your mod "
+                        "list, so this is the one that fits your game. Leaving "
+                        "the page on None installs none of them."));
+                    gp.noneChecked = false;
+                    settledGroups.insert(groupKey);
+                } else if (gp.options[baselineIdx].enabled) {
+                    // Headless (the tests): the badge lives in the label, and
+                    // the note is the plan's own.
+                    for (OptionPlan &o : gp.options) o.checked = false;
+                    OptionPlan &o = gp.options[baselineIdx];
+                    o.checked = true;
+                    o.text += QStringLiteral(" \u2705 Recommended");
+                    o.notes << QStringLiteral(
+                        "None of the other versions on this page is in your mod "
+                        "list, so this is the one that fits your game. Leaving "
+                        "the page on None installs none of them.");
+                    gp.noneChecked = false;
+                    settledGroups.insert(groupKey);
+                }
+            }
+        }
+
         // Pass M: a whole step about one other mod.
         //
         // Retextured Road Signs gives a page to each mod it also covers: a

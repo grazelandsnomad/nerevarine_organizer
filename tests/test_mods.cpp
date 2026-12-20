@@ -1021,6 +1021,37 @@ static void testUnmetMasters()
           unmetMasters({{QStringLiteral("standalone.esp"), {}}}, present).isEmpty());
 }
 
+// A row with no folder has to stay addressable, or anything keyed by path
+// drops it without a word - which is how a translation of a failed install
+// went unmarked.
+static void testStableKey()
+{
+    std::cout << "=== mod_row::stableKey ===\n";
+    ModEntry installed;
+    installed.itemType = QStringLiteral("mod");
+    installed.modPath  = QStringLiteral("/mods/Lux Orbis");
+    installed.rowId    = QUuid::createUuid();
+    check("an installed row is addressed by its folder",
+          mod_row::stableKey(installed) == installed.modPath);
+
+    // The shape the modlist writes for an install that produced nothing:
+    // a name, a url, and no path at all.
+    ModEntry failed;
+    failed.itemType    = QStringLiteral("mod");
+    failed.customName  = QStringLiteral("Lux Orbis (main)-56095-4-5-1732873513");
+    failed.rowId       = QUuid::createUuid();
+    const QString key  = mod_row::stableKey(failed);
+    check("a row with no folder still has a key", !key.isEmpty());
+    check("and it is that row's id", key == failed.rowId.toString());
+
+    ModEntry other = failed;
+    other.rowId    = QUuid::createUuid();
+    check("two folderless rows do not collide",
+          mod_row::stableKey(other) != key);
+    check("and a key can never be mistaken for a path",
+          key.startsWith(QLatin1Char('{')) && !key.contains(QLatin1Char('/')));
+}
+
 static void run_post_install()
 {
     std::cout << "=== post_install ===\n";
@@ -1822,6 +1853,7 @@ int main(int argc, char **argv)
     run_install_layout();
     testFolderHasContent();
     run_post_install();
+    testStableKey();
     run_modlist_summary();
     run_placeholder_state();
     run_mod_row();
