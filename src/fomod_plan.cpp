@@ -269,6 +269,11 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
     // Key: (si<<32)|(gi<<16)|pi. Prior-choices block ORs this in so a Recommended
     // checkbox isn't unticked just because an earlier install left it off.
     QSet<quint64> recommendedInstalledPlugins;
+    // What the modlist passes found about each option they could name a mod
+    // for: true when that mod is in the list, false when it is not. Recorded
+    // for EXCLUSIVE groups too, which those passes only annotate, so the pass
+    // below can move a radio that is sitting on the wrong answer.
+    QHash<quint64, bool> namedPresence;
     // Ticks settled by what is in the modlist right now (Pass E and Pass F),
     // and by the engine this manager runs (the checkbox shape of Pass A),
     // same key, value = the tick that was forced. Whether a mod is installed
@@ -952,6 +957,10 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     };
 
                     if (missing.isEmpty()) {
+                        // Recorded even when this group is exclusive and
+                        // nothing here may move it, so the pass that CAN move
+                        // a radio knows which option the modlist answers.
+                        namedPresence.insert(key, true);
                         // Pass C already ticked this one and said why, having
                         // matched the option's own name against the modlist. A
                         // second tick and a second badge add nothing.
@@ -979,6 +988,7 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
 
                     missing.removeDuplicates();
                     missing.removeAll(QString());
+                    namedPresence.insert(key, false);
 
                     btn->setText(btn->text() + (missing.isEmpty()
                         ? QStringLiteral(" ⚠️ Warning: this option is "
@@ -1777,6 +1787,84 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                                          .arg(firstName)));
                     }
                 }
+            }
+        }
+
+        // Pass X: in an exclusive group, take the one the modlist answers.
+        //
+        // The modlist passes annotate exclusive groups and never move them,
+        // on the reasoning that unticking one radio means picking another and
+        // that is not ours to decide. Right about unticking, wrong about the
+        // case where the group has already told us the answer.
+        //
+        // High Quality Ivy, step 1, group "Stonewalls" (2026-12-20): twelve
+        // radios - Vanilla, Vanilla parallax, six Nordic Stonewalls variants,
+        // High Poly Project Stonewalls, Renthal 3D, two Wizkid. Exactly one
+        // was marked "High Poly Project Stonewalls ✓" and every other named
+        // one "Warning: ... is not installed in this modlist" - and the dot
+        // stayed on Vanilla, so the installer was about to lay vanilla
+        // stonewalls over a High Poly Project install.
+        //
+        // Moved only when the answer is unambiguous AND what is selected is
+        // not one: exactly one option names a mod that is installed, and the
+        // current pick is either the base game's own version or an option
+        // whose mod was found missing. A choice between two installed mods
+        // stays the user's, and so does any option we could not name.
+        for (int si = 0; si < steps.size(); ++si) {
+            const FomodStep &step = steps[si];
+            for (int gi = 0; gi < step.groups.size(); ++gi) {
+                const FomodGroup &group = step.groups[gi];
+                if (group.type != QLatin1String("SelectExactlyOne")
+                    && group.type != QLatin1String("SelectAtMostOne")) continue;
+                const quint64 groupKey = (quint64(si) << 16) | quint64(gi);
+                if (touchedGroups.contains(groupKey)) continue;
+                if (settledGroups.contains(groupKey)) continue;
+
+                GroupPlan  &gp = plan[si][gi];
+                const auto  at = [&](int pi) {
+                    return (quint64(si) << 32) | (quint64(gi) << 16) | quint64(pi);
+                };
+                int present = -1, presentCount = 0, current = -1;
+                for (int pi = 0; pi < gp.options.size(); ++pi) {
+                    if (gp.options[pi].checked) current = pi;
+                    const auto it = namedPresence.constFind(at(pi));
+                    if (it != namedPresence.constEnd() && it.value()) {
+                        if (presentCount == 0) present = pi;
+                        ++presentCount;
+                    }
+                }
+                if (presentCount != 1 || present < 0 || present == current) continue;
+                if (!gp.options[present].enabled) continue;
+
+                bool currentIsWrong = current < 0;
+                if (current >= 0) {
+                    if (fomod::isVanillaBaseline(group.plugins.value(current).name))
+                        currentIsWrong = true;
+                    const auto it = namedPresence.constFind(at(current));
+                    if (it != namedPresence.constEnd() && !it.value())
+                        currentIsWrong = true;
+                }
+                if (!currentIsWrong) continue;
+
+                const QString note =
+                    current >= 0
+                        ? QStringLiteral("The only version on this page for a mod you "
+                                         "have. The installer was on %1, which does "
+                                         "not match your setup.")
+                              .arg(group.plugins.value(current).name.trimmed())
+                        : QStringLiteral("The only version on this page for a mod you "
+                                         "have.");
+                Option *btn = buttons[si][gi].value(present);
+                if (btn && btn->isEnabled()) {
+                    btn->setChecked(true);
+                    addNoteUnder(btn, note);
+                } else {
+                    for (OptionPlan &o : gp.options) o.checked = false;
+                    gp.options[present].checked = true;
+                    gp.options[present].notes << note;
+                }
+                gp.noneChecked = false;
+                settledGroups.insert(groupKey);
             }
         }
 

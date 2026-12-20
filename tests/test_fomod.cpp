@@ -4924,6 +4924,64 @@ static void plan_testProseRequirementDoesNotUntickARecommendedOption()
           !gp.options[2].checked);
 }
 
+// An exclusive group whose options cite Nexus pages: the modlist already
+// says which one is yours, so the radio should be on it and not on Vanilla.
+// High Quality Ivy's "Stonewalls" page, 2026-12-20.
+static void plan_testExclusiveGroupTakesTheInstalledVersion()
+{
+    std::cout << "\n[planSelections: an exclusive group takes the installed version]\n";
+    auto cite = [](const QString &n, int modId) {
+        FomodPlugin p; p.name = n; p.type = QStringLiteral("Optional");
+        p.description = QStringLiteral(
+            "Select this if you use %1: "
+            "https://www.nexusmods.com/skyrimspecialedition/mods/%2").arg(n).arg(modId);
+        return p;
+    };
+    FomodPlugin vanilla;
+    vanilla.name = QStringLiteral("Vanilla");
+    vanilla.type = QStringLiteral("Optional");
+    vanilla.description =
+        QStringLiteral("Select this option if you are not using stonewall replacers.");
+
+    FomodGroup g;
+    g.name    = QStringLiteral("Stonewalls");
+    g.type    = QStringLiteral("SelectExactlyOne");
+    g.plugins = {vanilla,
+                 cite(QStringLiteral("Nordic Stonewalls Version 3.00"), 55555),
+                 cite(QStringLiteral("High Poly Project Stonewalls"), 33280),
+                 cite(QStringLiteral("Renthal 3D Stonewall"), 66666)};
+    FomodStep st;
+    st.name = QStringLiteral("Installation");
+    st.groups = {g};
+
+    {   // One cited mod installed: the radio moves off Vanilla onto it.
+        fomod::PlanContext ctx;
+        ctx.installedNexusKeys = {QStringLiteral("skyrimspecialedition/33280")};
+        const fomod::Plan       p  = fomod::planSelections({st}, ctx);
+        const fomod::GroupPlan &gp = p[0][0];
+        check("the installed version is picked", gp.options[2].checked);
+        check("and Vanilla is let go", !gp.options[0].checked);
+        check("it says why", !gp.options[2].notes.isEmpty());
+        check("the others stay clear",
+              !gp.options[1].checked && !gp.options[3].checked);
+    }
+    {   // TWO installed: a choice between them is the user's, not ours.
+        fomod::PlanContext ctx;
+        ctx.installedNexusKeys = {QStringLiteral("skyrimspecialedition/33280"),
+                                  QStringLiteral("skyrimspecialedition/66666")};
+        const fomod::Plan       p  = fomod::planSelections({st}, ctx);
+        const fomod::GroupPlan &gp = p[0][0];
+        check("with two installed the installer's own pick stands",
+              gp.options[0].checked);
+    }
+    {   // None installed: nothing to move to, Vanilla is right anyway.
+        fomod::PlanContext      ctx;
+        const fomod::Plan       p  = fomod::planSelections({st}, ctx);
+        const fomod::GroupPlan &gp = p[0][0];
+        check("with none installed Vanilla stays", gp.options[0].checked);
+    }
+}
+
 static void plan_testVanillaVariantBeatsOurOwnNone()
 {
     std::cout << "\n[planSelections: the vanilla variant beats our own None]\n";
@@ -6075,6 +6133,7 @@ static void run_fomod_wizard_ui()
     cond_testStepVisibility();
     plan_testStepGivenOverToAnotherMod();
     plan_testVanillaVariantBeatsOurOwnNone();
+    plan_testExclusiveGroupTakesTheInstalledVersion();
     plan_testProseRequirementDoesNotUntickARecommendedOption();
     plan_testPatchPageNamesItsOwnMods();
     hint_testStepSubjectMod();
