@@ -439,6 +439,23 @@ bool isGenericInstallerWord(const QString &optionName)
     return re.match(optionName).hasMatch();
 }
 
+int versionRecencyRank(const QString &optionName)
+{
+    const QString n = optionName.trimmed();
+    // Older first: "pre update" has "update" in it, and a label saying both
+    // is saying it is the one from before the update.
+    static const QRegularExpression older(
+        QStringLiteral("\\b(pre[ -]?update|pre[ -]?patch|older?|previous|legacy"
+                       "|outdated|deprecated|before)\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (older.match(n).hasMatch()) return 2;
+    static const QRegularExpression newer(
+        QStringLiteral("\\b(latest|newest|current|updated|up[ -]to[ -]date)\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (newer.match(n).hasMatch()) return 0;
+    return 1;
+}
+
 bool isVanillaBaseline(const QString &optionName)
 {
     // Word-boundary so "Bethesda" and "Vanilla" have to be words of the label,
@@ -821,6 +838,41 @@ FrameworkChoice chooseFrameworkOption(const QStringList &optionNames,
         out.index = installedIdx.first();
         if (installedIdx.size() > 1) {
             out.brokeTie = true;
+
+            // Options that resolved to the SAME mod are not a choice of
+            // framework at all - they are a choice of which version of that
+            // one mod to patch - and the label is what says which. Lux step 8
+            // offers "USSEP pre update version" and "USSEP latest version";
+            // both name USSEP, both read as installed, and the documented
+            // framework order knows neither, so the tie fell to whichever came
+            // first and handed a current USSEP the patch for the previous one.
+            //
+            // Only decided when the labels actually disagree: two options
+            // marked the same way are a real tie and fall through to the
+            // order below.
+            bool sameMod = true;
+            for (int i : installedIdx)
+                if (out.fullNames[i].compare(out.fullNames[installedIdx.first()],
+                                             Qt::CaseInsensitive) != 0)
+                    sameMod = false;
+            if (sameMod) {
+                int best = -1, bestRecency = -1, bestCount = 0;
+                for (int i : installedIdx) {
+                    const int r = versionRecencyRank(optionNames[i].trimmed());
+                    if (bestRecency < 0 || r < bestRecency) {
+                        bestRecency = r;
+                        best        = i;
+                        bestCount   = 1;
+                    } else if (r == bestRecency) {
+                        ++bestCount;
+                    }
+                }
+                if (best >= 0 && bestCount == 1) {
+                    out.index = best;
+                    return out;
+                }
+            }
+
             int bestRank = -1;
             for (int i : installedIdx) {
                 const int rank = mod_aliases::frameworkPreference()

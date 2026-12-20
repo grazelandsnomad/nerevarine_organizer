@@ -385,6 +385,17 @@ QList<int> combinationOf(const QString &name, const QStringList &siblings, int s
 // so the cost of missing a synonym is the FOMOD's own default surviving - the
 // behaviour that existed before this function.
 bool isVanillaBaseline(const QString &optionName);
+
+// Where an option's label places it among versions of the SAME mod: 0 it
+// calls itself the current one, 1 it says nothing, 2 it calls itself the
+// older one.
+//
+// Only ever a tie-break between options that resolved to one mod. Lux step 8
+// offers "USSEP pre update version" and "USSEP latest version": both name
+// USSEP, both read as installed on a list that has it, and the tie fell to
+// whichever the installer listed first - the pre-update one - so a list with
+// the current USSEP was handed the patch for the previous one (2026-12-20).
+int versionRecencyRank(const QString &optionName);
 FrameworkChoice chooseFrameworkOption(const QStringList &optionNames,
                                       const QStringList &installedModNames);
 

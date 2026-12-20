@@ -1804,6 +1804,33 @@ static void run_fomod_previs_baseline()
               QStringLiteral("PRP v81 Previs") }, {});
         check("skip-entirely wins over build-against-vanilla", c.index == 0);
     }
+    // Two options naming the SAME mod are a choice of which VERSION of it to
+    // patch, not of framework, and the label says which. Lux step 8 on a list
+    // that has USSEP: the tie used to fall to whichever came first, which is
+    // the pre-update one.
+    {
+        const auto c = fomod::chooseFrameworkOption(
+            { QStringLiteral("USSEP pre update version"),
+              QStringLiteral("USSEP latest version") },
+            { QStringLiteral("Unofficial Skyrim Special Edition Patch") });
+        check("the latest version wins, not whichever came first", c.index == 1,
+              QString::number(c.index));
+    }
+    {   // Listed the other way round, so it is the label deciding, not order.
+        const auto c = fomod::chooseFrameworkOption(
+            { QStringLiteral("USSEP latest version"),
+              QStringLiteral("USSEP pre update version") },
+            { QStringLiteral("Unofficial Skyrim Special Edition Patch") });
+        check("and still the latest when it is listed first", c.index == 0,
+              QString::number(c.index));
+    }
+    {
+        check("current ranks ahead of old",
+              fomod::versionRecencyRank(QStringLiteral("USSEP latest version")) <
+                  fomod::versionRecencyRank(QStringLiteral("USSEP pre update version")));
+        check("an unmarked label sits between them",
+              fomod::versionRecencyRank(QStringLiteral("USSEP")) == 1);
+    }
 }
 
 // -- One mod, with and without a framework ---------------------------------
@@ -4892,6 +4919,27 @@ static void plan_testVanillaVariantBeatsOurOwnNone()
         const fomod::GroupPlan &gp = p[0][0];
         check("the rival is in the list, so this pass stands aside",
               !gp.options[0].checked);
+    }
+    {   // Checkboxes, which can hold more than one: Lux's own page says
+        // "Pick one or all options based on mods you're using", so the
+        // vanilla variant AND every variant whose mod is in the list.
+        FomodGroup g;
+        g.name = QStringLiteral("Lux optimized chandeliers");
+        g.type = QStringLiteral("SelectAny");
+        for (const QString &n : {QStringLiteral("Vanilla chandeliers"),
+                                 QStringLiteral("SMIM chandeliers"),
+                                 QStringLiteral("RCI chandeliers"),
+                                 QStringLiteral("SD's chandeliers")})
+            g.plugins << mk(n);
+        FomodStep st; st.name = QStringLiteral("Main files"); st.groups = {g};
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("Static Mesh Improvement Mod - SMIM")};
+        const fomod::Plan      p  = fomod::planSelections({st}, ctx);
+        const fomod::GroupPlan &gp = p[0][0];
+        check("the vanilla chandeliers are ticked", gp.options[0].checked);
+        check("and SMIM's too, because SMIM is installed", gp.options[1].checked);
+        check("RCI is not, nor SD's",
+              !gp.options[2].checked && !gp.options[3].checked);
     }
     {   // No vanilla option: nothing to prefer, the page keeps its None.
         fomod::PlanContext ctx;

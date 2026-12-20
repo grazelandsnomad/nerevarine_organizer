@@ -1185,51 +1185,93 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
         }
 
 
-        // Pass V: the vanilla variant beats our own "None".
+        // Pass V: the vanilla variant, and the ones for mods you have.
         //
-        // A SelectAtMostOne group has no opt-out of its own - the author
-        // allows zero picks and the wizard draws a "None" radio to make that
-        // reachable - and when the author recommends nothing, the page opens
-        // on that None. For a group shaped "which of these do you use?" that
-        // is the wrong answer, because the group ships the answer: the
-        // vanilla variant, built for a game with none of the named mods.
+        // Two shapes of the same question, both of which the installer leaves
+        // on nothing when it recommends nothing.
         //
-        // Lux, step 1 of 9 (2026-12-20):
+        //   SelectAtMostOne  radios with no opt-out of their own, so the
+        //                    wizard draws a "None" and the page opens on it.
+        //   SelectAny        checkboxes, all clear.
         //
-        //   Lux optimized Pelts   Vanilla pelts / Vanilla pelts (parallax) /
-        //                         PELTAPALOOZA Pelts / PELTAPALOOZA Pelts
-        //                         (parallax)                [SelectAtMostOne]
-        //   Lux optimized tables  Vanilla / SD's Table replacer
+        // Either way a group shaped "which of these do you use?" ships its own
+        // answer - the vanilla variant, built for a game with none of the
+        // named mods - and leaving the page as the author left it installs
+        // none of them. Lux step 1 (2026-12-20):
         //
-        // Every option Optional, so the page opened on None and installed no
-        // optimized meshes at all - dropping, quietly, the lighting work the
-        // mod is for. Pass G cannot help: it needs an option it can identify
-        // as a mod, and PELTAPALOOZA and SD's Table replacer are in no alias
-        // table and in no mod list, so the group is not its group.
+        //   Lux optimized Pelts       Vanilla pelts / Vanilla pelts (parallax)
+        //                             / PELTAPALOOZA Pelts / ... [AtMostOne]
+        //   Lux optimized chandeliers Vanilla / SMIM / RCI / SD's  [SelectAny]
+        //
+        // Every option Optional, so both pages installed no optimized meshes
+        // at all - dropping, quietly, the lighting work the mod is for. Pass G
+        // cannot help: it needs an option it can identify as a mod, and
+        // PELTAPALOOZA, RCI and SD's are in no alias table and no mod list.
+        //
+        // The checkbox shape takes more than the baseline, because it can:
+        // Lux's own words on that page are "Pick one or all options based on
+        // mods you're using", so every variant whose mod IS in the list is
+        // ticked alongside it. SMIM is installed here, and the SMIM
+        // chandeliers are as much the answer as the vanilla ones. A radio
+        // group cannot hold both, so there this stands aside and lets the
+        // rival's own pass decide.
         //
         // What makes this safe to act on is the word "Vanilla" itself. An
         // author ships a vanilla variant only when the group is asking which
         // version of someone else's asset you have; an optional extra is
-        // named after itself, not after the base game. So: a baseline option
-        // (fomod_hint::isVanillaBaseline), nothing yet chosen, and no rival
-        // option naming a mod that IS in the list - in which case this stays
-        // out of the way and the rival's own pass decides.
+        // named after itself, not after the base game.
         for (int si = 0; si < steps.size(); ++si) {
             const FomodStep &step = steps[si];
             for (int gi = 0; gi < step.groups.size(); ++gi) {
                 const FomodGroup &group = step.groups[gi];
-                if (group.type != QLatin1String("SelectAtMostOne")) continue;
+                const bool atMostOne = group.type == QLatin1String("SelectAtMostOne");
+                const bool selectAny = group.type == QLatin1String("SelectAny");
+                if (!atMostOne && !selectAny) continue;
                 const quint64 groupKey = (quint64(si) << 16) | quint64(gi);
                 if (touchedGroups.contains(groupKey)) continue;
                 if (settledGroups.contains(groupKey)) continue;
 
                 GroupPlan &gp = plan[si][gi];
                 // Only a page the author left on nothing. A recommended or
-                // required option is the author's answer and outranks this.
-                if (!gp.hasNone || !gp.noneChecked) continue;
+                // required option is the author's answer and outranks this,
+                // and a lone SelectAny plugin is already on as a core part.
+                bool anyChecked = false;
+                for (const OptionPlan &o : gp.options)
+                    if (o.checked) anyChecked = true;
+                if (anyChecked) continue;
+                if (group.plugins.size() < 2) continue;
 
-                int  baselineIdx = -1;
-                bool rivalInList = false;
+                // Asked from the MOD's side, not the option's. An option's own
+                // needles are no use here: "PELTAPALOOZA Pelts" is one
+                // Title-Case phrase, so its only needle is the whole phrase
+                // and the lookup never tries "PELTAPALOOZA" by itself
+                // (mod_match::needlesFor, the same limitation Pass M was
+                // written around). Going the other way - does a mod in the
+                // list name this option - gets it.
+                const auto modBehind = [&](const QString &n) -> QString {
+                    if (n.size() < 4 || fomod::isGenericInstallerWord(n)) return {};
+                    const QString direct =
+                        mod_match::installedUnderAnyName(n, ctx.installedModNames);
+                    if (!direct.isEmpty()) return direct;
+                    // The alias table reads the mod out of the label, which
+                    // is the only thing that gets "SMIM chandeliers" to the
+                    // row called "Static Mesh Improvement Mod - SMIM": the
+                    // needles for either name never meet in the middle.
+                    const QString alias = mod_aliases::knownModIn(n);
+                    if (!alias.isEmpty()) {
+                        const QString have =
+                            mod_match::installedUnderAnyName(alias, ctx.installedModNames);
+                        if (!have.isEmpty()) return have;
+                    }
+                    for (const QString &mod : std::as_const(ctx.installedModNames))
+                        for (const QString &needle : mod_match::needlesFor(mod))
+                            if (mod_match::needleMatchesName(needle, n)) return mod;
+                    return {};
+                };
+
+                int        baselineIdx = -1;
+                QList<int> haveRival;      // variants whose mod IS in the list
+                QStringList haveRivalMod;  // the modlist's spelling, for the note
                 for (int pi = 0; pi < group.plugins.size()
                                  && pi < gp.options.size(); ++pi) {
                     const QString n = group.plugins[pi].name.trimmed();
@@ -1237,59 +1279,55 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                         if (baselineIdx < 0) baselineIdx = pi;
                         continue;
                     }
-                    // A rival the user actually has: not ours to answer.
-                    //
-                    // Asked from the MOD's side, not the option's. An
-                    // option's own needles are no use here: "PELTAPALOOZA
-                    // Pelts" is one Title-Case phrase, so its only needle is
-                    // the whole phrase and the lookup never tries
-                    // "PELTAPALOOZA" by itself (mod_match::needlesFor, and
-                    // the same limitation Pass M was written around). Going
-                    // the other way - does a mod in the list name this
-                    // option - gets it, and is the question we actually have.
-                    if (n.size() < 4 || fomod::isGenericInstallerWord(n)) continue;
-                    if (!mod_match::installedUnderAnyName(n, ctx.installedModNames)
-                             .isEmpty()) {
-                        rivalInList = true;
-                        break;
-                    }
-                    for (const QString &mod : std::as_const(ctx.installedModNames)) {
-                        for (const QString &needle : mod_match::needlesFor(mod))
-                            if (mod_match::needleMatchesName(needle, n)) {
-                                rivalInList = true;
-                                break;
-                            }
-                        if (rivalInList) break;
-                    }
-                    if (rivalInList) break;
+                    const QString mod = modBehind(n);
+                    if (!mod.isEmpty()) { haveRival << pi; haveRivalMod << mod; }
                 }
                 // A group of nothing but vanilla variants is not a question
                 // about other mods, so there is no reason to answer it.
-                if (baselineIdx < 0 || rivalInList) continue;
-                if (baselineIdx >= group.plugins.size()) continue;
-                if (group.plugins.size() < 2) continue;
+                if (baselineIdx < 0) continue;
+                // A radio can hold one answer, and with a rival installed that
+                // answer is not ours to give.
+                if (atMostOne && !haveRival.isEmpty()) continue;
 
-                Option *btn = buttons[si][gi].value(baselineIdx);
-                if (btn && btn->isEnabled()) {
-                    btn->setChecked(true);
-                    btn->setText(btn->text() + QStringLiteral(" \u2705 Recommended"));
-                    addNoteUnder(btn, QStringLiteral(
-                        "None of the other versions on this page is in your mod "
-                        "list, so this is the one that fits your game. Leaving "
-                        "the page on None installs none of them."));
-                    gp.noneChecked = false;
-                    settledGroups.insert(groupKey);
-                } else if (gp.options[baselineIdx].enabled) {
-                    // Headless (the tests): the badge lives in the label, and
+                const QString why =
+                    haveRival.isEmpty()
+                        ? QStringLiteral(
+                              "None of the other versions on this page is in your "
+                              "mod list, so this is the one that fits your game. "
+                              "Leaving the page untouched installs none of them.")
+                        : QStringLiteral(
+                              "The base game's own version, which this page needs "
+                              "whatever else you use.");
+
+                const auto take = [&](int pi, const QString &note) {
+                    Option *btn = buttons[si][gi].value(pi);
+                    if (btn && btn->isEnabled()) {
+                        btn->setChecked(true);
+                        btn->setText(btn->text() + QStringLiteral(" ✅ Recommended"));
+                        addNoteUnder(btn, note);
+                        return true;
+                    }
+                    if (!gp.options[pi].enabled) return false;
+                    // Headless (the tests): the badge lives in the label and
                     // the note is the plan's own.
+                    gp.options[pi].checked = true;
+                    gp.options[pi].text += QStringLiteral(" ✅ Recommended");
+                    gp.options[pi].notes << note;
+                    return true;
+                };
+
+                if (atMostOne)
                     for (OptionPlan &o : gp.options) o.checked = false;
-                    OptionPlan &o = gp.options[baselineIdx];
-                    o.checked = true;
-                    o.text += QStringLiteral(" \u2705 Recommended");
-                    o.notes << QStringLiteral(
-                        "None of the other versions on this page is in your mod "
-                        "list, so this is the one that fits your game. Leaving "
-                        "the page on None installs none of them.");
+                bool took = take(baselineIdx, why);
+                // Checkboxes only: every variant whose mod is in the list
+                // belongs on too, which is what the page asks for.
+                if (selectAny)
+                    for (int k = 0; k < haveRival.size(); ++k)
+                        took |= take(haveRival[k],
+                                     QStringLiteral("%1 is in your mod list, so this "
+                                                    "version applies as well.")
+                                         .arg(haveRivalMod[k]));
+                if (took) {
                     gp.noneChecked = false;
                     settledGroups.insert(groupKey);
                 }
