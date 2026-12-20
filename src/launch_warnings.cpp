@@ -474,8 +474,32 @@ QString doctorReport(const modlist_doctor::Findings &f)
     return body.trimmed();
 }
 
+void addVramHolders(Result &into, const vram_check::Findings &f)
+{
+    if (f.empty()) return;
+
+    for (const vram_check::Holder &h : f.closable)
+        into.vramHolders << (h.procs > 1
+                                 ? T("launch_warn_vram_row_multi")
+                                       .arg(h.name).arg(h.mib).arg(h.procs)
+                                 : T("launch_warn_vram_row").arg(h.name).arg(h.mib));
+
+    // The number that makes the case, said once: what the card has, what is
+    // already spoken for, and what closing these would hand back.
+    into.vramExplain = T("launch_warn_vram_lead")
+                           .arg(f.reclaimableMiB)
+                           .arg(f.usedMiB)
+                           .arg(f.totalMiB);
+}
+
 QString headerFor(const Result &warnings)
 {
+    // Nothing wrong with the modlist, only windows on the card. "Warnings in
+    // your enabled modlist" would be a false claim, and the one thing this
+    // dialog must not do is send someone to look for a mod problem that is
+    // not there.
+    if (warnings.total() == 0 && !warnings.vramHolders.isEmpty())
+        return T("launch_warn_header_vram");
     // A script-extender list is its own kind of trouble: the game opens, says
     // one message box and quits. When that is the whole of it, say so.
     const bool onlySkse =
@@ -485,7 +509,8 @@ QString headerFor(const Result &warnings)
         warnings.strayConfigs.isEmpty() && warnings.gtavLoaders.isEmpty() &&
         warnings.doctorObsolete.isEmpty() && warnings.doctorTranslations.isEmpty() &&
         warnings.doctorVariants.isEmpty() && warnings.doctorIdleConfigs.isEmpty() &&
-        warnings.gtavInArchive.isEmpty() && !warnings.scriptExtenderStale.isEmpty();
+        warnings.gtavInArchive.isEmpty() && warnings.vramHolders.isEmpty() &&
+        !warnings.scriptExtenderStale.isEmpty();
     if (!onlySkse) return T("launch_warn_header").arg(warnings.total());
     // "Your game will not start" is only true when something gets as far as
     // the address library and dies there. A plugin the extender refuses is
@@ -529,6 +554,7 @@ Choice showDialog(QWidget *parent, const Result &warnings)
         formatSection(T("launch_warn_section_doctor_variants"), warnings.doctorVariants);
     body +=
         formatSection(T("launch_warn_section_doctor_idle"), warnings.doctorIdleConfigs);
+    body += formatSection(T("launch_warn_section_vram"), warnings.vramHolders);
     // Last, and closest to the buttons: it is the one that actually stops the
     // game rather than degrading it.
     body += formatSection(T("launch_warn_section_skse"),
@@ -559,6 +585,8 @@ Choice showDialog(QWidget *parent, const Result &warnings)
         prose.prepend(warnings.saveExplain);
     if (!warnings.strayConfigExplain.isEmpty())
         prose << warnings.strayConfigExplain;
+    if (!warnings.vramExplain.isEmpty())
+        prose << warnings.vramExplain;
     if (!prose.isEmpty()) {
         auto *note = new QLabel(prose.join(QStringLiteral("\n\n")), &dlg);
         note->setWordWrap(true);
@@ -578,6 +606,16 @@ Choice showDialog(QWidget *parent, const Result &warnings)
 
     auto *suppress = new QCheckBox(T("launch_warn_suppress"), &dlg);
     v->addWidget(suppress);
+
+    // Its own box, and only when there is something for it to answer. The
+    // one above is for this session; this one is permanent, because the
+    // answer to "I know, I keep a browser open" does not change tomorrow.
+    QCheckBox *muteVram = nullptr;
+    if (!warnings.vramHolders.isEmpty()) {
+        muteVram = new QCheckBox(T("launch_warn_vram_mute"), &dlg);
+        muteVram->setToolTip(T("launch_warn_vram_mute_tip"));
+        v->addWidget(muteVram);
+    }
 
     auto *btns = new QDialogButtonBox(&dlg);
     // The step that was missing. Every row is a mod with a Nexus page, so
@@ -626,7 +664,11 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     const bool proceed = (dlg.exec() == QDialog::Accepted);
     // Suppressing only counts when the user chose to go ahead: ticking the box
     // and then cancelling is not a request to be told nothing next time.
-    return Choice{proceed, proceed && suppress->isChecked(), wantsCheck, proceed && wantsAck};
+    // Both boxes are read the same way, and on purpose: two checkboxes side
+    // by side that treat Cancel differently is a surprise nobody needs.
+    return Choice{proceed, proceed && suppress->isChecked(), wantsCheck,
+                  proceed && wantsAck,
+                  proceed && muteVram && muteVram->isChecked()};
 }
 
 bool refuseIfRebootPending(QWidget *parent)

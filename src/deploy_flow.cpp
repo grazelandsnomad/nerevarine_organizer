@@ -58,6 +58,7 @@
 #include "bulk_install_queue.h"
 #include "review_updates_dialog.h"
 #include "launch_warnings.h"
+#include "vram_check.h"
 #include "save_check.h"
 #include "launch_watch.h"
 #include "modlist_sort.h"
@@ -3304,10 +3305,23 @@ bool DeployFlow::confirmLaunchIfWarnings()
                 save_check::readNewest(myGames + QStringLiteral("/Saves")), willLoad));
     }
 
-    if (warnings.total() == 0) return true;
+    // What else is sitting on the card. Not about the modlist at all, which
+    // is why it is the last thing added and why it stays out of total():
+    // the game will start either way, with a smaller DXGI budget than the
+    // card could give it. Off by default for nobody - on, and switchable
+    // from Settings or from the dialog's own box.
+    if (Settings::vramCheckEnabled()) {
+        launch_warnings::addVramHolders(
+            warnings, vram_check::evaluate(vram_check::gather(),
+                                           static_cast<int>(QCoreApplication::applicationPid())));
+    }
+
+    if (!warnings.anything()) return true;
 
     const auto choice = launch_warnings::showDialog(m_shell.dialogParent(), warnings);
     if (choice.suppress) m_suppressLaunchSanityCheck = true;
+    // "Don't check this again": the permanent one, same switch as the menu.
+    if (choice.muteVram) Settings::setVramCheckEnabled(false);
     // "Don't warn about these DLLs again": each listed mod, with its DLLs as
     // they are now - a DLL added later is news again (nvrs.h).
     if (choice.ackDlls) {

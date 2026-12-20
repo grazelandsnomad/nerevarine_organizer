@@ -301,6 +301,11 @@ struct Settings {
     // kernel reboot heuristic false-fires.
     static bool    skipRebootCheck();
     static void    setSkipRebootCheck(bool skip);
+    // Whether to look at what else holds video memory before launching
+    // (vram_check.h). Default true. Both the Settings menu entry and the
+    // dialog's own "don't check this again" box write this one value.
+    static bool    vramCheckEnabled();
+    static void    setVramCheckEnabled(bool on);
 
     // -- Patches the user has declined ---
     static QStringList declinedPatches();

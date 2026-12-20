@@ -1196,6 +1196,7 @@ private:
     QAction               *m_actSortLoot              = nullptr;  // "⇅ Sort with LOOT" - LOOT-supported profiles only
     QAction               *m_actMenuSortLoot          = nullptr;
     QAction               *m_actWatchDownloads        = nullptr;  // Settings menu; manual-download games only  // Mirror of m_actSortLoot under Mods menu (same profile gating)
+    QAction               *m_actVramCheck             = nullptr;  // Settings menu; pre-launch VRAM holders (vram_check.h)
     QAction               *m_actDeployBethesda        = nullptr;  // "Deploy to game" - Bethesda titles only (Mods menu)
     QAction               *m_actUndeployBethesda      = nullptr;  // "Remove deployed mods" - Bethesda titles only (Mods menu)
     QAction               *m_actInspectDeployment     = nullptr;  // "Inspect deployment" diagnostics - Bethesda titles only

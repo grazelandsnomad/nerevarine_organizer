@@ -48,6 +48,7 @@ constexpr auto kBackupMirrorNotice  = "backups/mirror_notice_shown_for";
 constexpr auto kQueueVisible        = "queue/visible";
 constexpr auto kSeparatorsHidden    = "separators/hidden_presets";
 constexpr auto kLaunchSkipReboot    = "launch/skip_reboot_check";
+constexpr auto kLaunchVramCheck     = "launch/vram_check";
 constexpr auto kPatchesDeclined     = "patches/declined";
 constexpr auto kGroundcoverApproved = "groundcover/approved";
 constexpr auto kContentPlugins      = "groundcover/content_plugins";
@@ -785,6 +786,16 @@ bool Settings::skipRebootCheck()
 void Settings::setSkipRebootCheck(bool skip)
 {
     QSettings().setValue(kLaunchSkipReboot, skip);
+}
+
+bool Settings::vramCheckEnabled()
+{
+    return QSettings().value(kLaunchVramCheck, true).toBool();
+}
+
+void Settings::setVramCheckEnabled(bool on)
+{
+    QSettings().setValue(kLaunchVramCheck, on);
 }
 
 QStringList Settings::declinedPatches()

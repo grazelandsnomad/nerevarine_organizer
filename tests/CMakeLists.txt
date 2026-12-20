@@ -88,6 +88,7 @@ set(UNIT_TESTS
     test_store_scan
     test_skse
     test_kid
+    test_vram_check
     test_save_check
     test_game_visibility
     test_download_watch

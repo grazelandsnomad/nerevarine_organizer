@@ -6,6 +6,7 @@
 #include "save_check.h"
 #include "modentry.h"
 #include "skse_check.h"
+#include "vram_check.h"
 
 #include <QDateTime>
 #include <QList>
@@ -94,6 +95,12 @@ struct Result {
     QStringList doctorTranslations;
     QStringList doctorVariants;
     QStringList doctorIdleConfigs;
+    // Other windows holding video memory the game is about to ask for
+    // (vram_check). "chrome: 525 MiB". Deliberately NOT part of total():
+    // that count is read out as "warnings in your enabled modlist", and a
+    // browser is not in the modlist. anything() is what gates the dialog.
+    QStringList vramHolders;
+    QString     vramExplain;
 
     int total() const {
         return missingDeps.size() + emptyInstalls.size() + forbiddenEnabled.size() +
@@ -104,6 +111,10 @@ struct Result {
                doctorTranslations.size() + doctorVariants.size() +
                doctorIdleConfigs.size();
     }
+
+    // Whether the dialog has anything to say at all. total() plus the rows
+    // that are about the machine rather than the modlist.
+    bool anything() const { return total() > 0 || !vramHolders.isEmpty(); }
 };
 
 // Walk the modlist rows (modlist::snapshotEntries of the list, or any
@@ -156,6 +167,12 @@ void addSaveCheck(Result &into, const save_check::Findings &findings);
 // The same, for configs a distributor stopped reading where the mod put them
 // (kid_check.h). A verdict with nothing in it adds nothing.
 void addStrayConfigs(Result &into, const kid_check::Findings &findings);
+
+// The same, for other windows sitting on video memory (vram_check.h). Not a
+// fault in anything and never a reason to cancel: the game will start, with
+// a smaller budget than the card can give it. A verdict with nothing in it
+// adds nothing, which is also what a machine with no nvidia-smi gives.
+void addVramHolders(Result &into, const vram_check::Findings &findings);
 // One finding as its row of prose - the same sentence the launch warnings
 // and Tools > Check modlist health show. Exposed so the LOD wizard's final
 // report can carry the headlines without re-wording them.
@@ -175,6 +192,11 @@ struct Choice {
     bool checkUpdates = false;
     // true → launch, and remember every DLL row shown as known (nv-rs).
     bool ackDlls = false;
+    // true → "don't check this again", the permanent answer to the VRAM
+    // rows. Writes the same setting the Settings menu toggles, so the box
+    // in the dialog and the menu entry are two doors onto one switch rather
+    // than two switches that can disagree.
+    bool muteVram = false;
 };
 
 // The dialog's headline sentence for this result. Pulled out of showDialog

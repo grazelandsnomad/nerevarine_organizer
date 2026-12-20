@@ -123,6 +123,7 @@ set(CORE_SOURCES
     src/game_detect.cpp
     src/skse_check.cpp
     src/kid_check.cpp
+    src/vram_check.cpp
     src/save_check.cpp
     src/wine_path.cpp
     src/proton_tools.cpp

@@ -468,6 +468,23 @@ void MainWindow::setupMenuBar()
         updateDownloadWatch();
     });
 
+    // Before launching, look at what else is holding video memory and name
+    // the windows worth closing. The dialog's own "don't check this again"
+    // box writes this same setting, so it is read fresh on every open rather
+    // than only when this menu was built.
+    m_actVramCheck = settingsMenu->addAction(T("menu_vram_check"));
+    m_actVramCheck->setCheckable(true);
+    m_actVramCheck->setChecked(Settings::vramCheckEnabled());
+    m_actVramCheck->setToolTip(T("menu_vram_check_tip"));
+    connect(m_actVramCheck, &QAction::toggled, this,
+            [](bool on) { Settings::setVramCheckEnabled(on); });
+    connect(settingsMenu, &QMenu::aboutToShow, this, [this] {
+        if (m_actVramCheck) {
+            QSignalBlocker block(m_actVramCheck);
+            m_actVramCheck->setChecked(Settings::vramCheckEnabled());
+        }
+    });
+
     settingsMenu->addSeparator();
     // Diagnostics - opens the folder containing log.txt + rotated backups
     // so users handing us a bug report can grab the latest one quickly.
