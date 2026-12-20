@@ -2771,6 +2771,39 @@ static void run_fomod_hint()
         // The quiet case, and the whole reason this is safe: an ordinary
         // option cites nothing, so it can never draw a warning. "Normal Maps"
         // matches no mod in the modlist either, and must stay silent.
+        // A URL the author merely SUGGESTS is not a dependency. Verbatim from
+        // Realistic Lighting Overhaul's "RLO Effects" module, which this
+        // unticked on a list without SSE Fixes - a core module of the mod
+        // being installed, dropped over a passing recommendation.
+        check("a suggested mod is not a citation",
+              fomod::citedMods(
+                  "Improved candles, torches, and embers. Note: Smoke particle "
+                  "effects may cause FPS drops on lower end CPUs. If you experience "
+                  "FPS drops then try out this great new mod called \"SSE Fixes\" "
+                  "found here: http://www.nexusmods.com/skyrimspecialedition/mods/10547")
+                  .isEmpty());
+        check("nor one behind \"I recommend\"",
+              fomod::citedMods("I recommend https://www.nexusmods.com/skyrim/mods/1")
+                  .isEmpty());
+        check("nor an optional extra",
+              fomod::citedMods("Optional: https://www.nexusmods.com/skyrim/mods/1")
+                  .isEmpty());
+        // But a requirement in the same sentence still counts, and so does a
+        // plain statement of what the option is for.
+        check("a stated requirement still counts",
+              fomod::citedMods("Requires Ashfall, you can also try "
+                               "https://www.nexusmods.com/morrowind/mods/49057")
+                  .size() == 1);
+        check("and a plain 'installs X' citation is untouched",
+              fomod::citedMods("Installs Ashfall "
+                               "(https://www.nexusmods.com/morrowind/mods/49057) "
+                               "compatible meshes.").size() == 1);
+        // The suggestion only disqualifies its OWN sentence.
+        check("a suggestion does not silence the next sentence",
+              fomod::citedMods("You could try something else. Requires "
+                               "https://www.nexusmods.com/morrowind/mods/49057")
+                  .size() == 1);
+
         check("ordinary option cites nothing", fomod::citedMods(
             "1K Normals for new textures. For OpenMW support "
             "(still requires Materials set for OpenMW)").isEmpty());

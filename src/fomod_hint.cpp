@@ -74,9 +74,48 @@ QList<NexusModRef> citedMods(const QString &text)
         QStringLiteral(R"RX((?:https?://)?(?:www\.)?nexusmods\.com/[^\s)\]<>"']+)RX"),
         QRegularExpression::CaseInsensitiveOption);
 
+    // A URL the author merely SUGGESTS is not a dependency. Realistic
+    // Lighting Overhaul's "RLO Effects" module says:
+    //
+    //   "Note: Smoke particle effects may cause FPS drops on lower end CPUs.
+    //    If you experience FPS drops then try out this great new mod called
+    //    'SSE Fixes' found here: http://www.nexusmods.com/.../mods/10547"
+    //
+    // Read as a requirement, that unticked a CORE MODULE of the mod being
+    // installed because an unrelated performance mod was not in the list -
+    // and labelled it "RLO Effects is not installed in this modlist", which
+    // is nonsense twice over (2026-12-20). Three modules ticked, one silently
+    // dropped, over a passing recommendation.
+    //
+    // Judged on the sentence the URL sits in: suggestion wording disqualifies
+    // it, unless the same sentence also states a requirement, since
+    // "Requires X, you can also try Y" names a real one.
+    static const QRegularExpression kSuggests(
+        QStringLiteral("\\b(try|tries|trying|recommend\\w*|suggest\\w*|consider"
+                       "|optional\\w*|check it out|check out|if you (?:want|like|"
+                       "experience|prefer|have fps)|works? (?:well|great) with"
+                       "|pairs? well|i use|my personal|also grab|great (?:new )?mod)\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression kRequires(
+        QStringLiteral("\\b(require\\w*|need\\w*|must have|mandatory|depends? on"
+                       "|dependency|prerequisite)\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+
     auto it = kUrl.globalMatch(text);
     while (it.hasNext()) {
-        QString url = it.next().captured();
+        const QRegularExpressionMatch m = it.next();
+        // The sentence this URL is in, back to the previous full stop.
+        int from = 0;
+        for (int i = m.capturedStart() - 1; i >= 0; --i) {
+            const QChar c = text.at(i);
+            if (c == u'.' || c == u'!' || c == u'?' || c == u'\n') { from = i + 1; break; }
+        }
+        const QString sentence = text.mid(from, m.capturedStart() - from);
+        if (kSuggests.match(sentence).hasMatch()
+            && !kRequires.match(sentence).hasMatch())
+            continue;
+
+        QString url = m.captured();
         // Sentence punctuation that survived the character class.
         while (!url.isEmpty()
                && (url.endsWith(u'.') || url.endsWith(u',') || url.endsWith(u';')))

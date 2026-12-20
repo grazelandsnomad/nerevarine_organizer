@@ -59,6 +59,15 @@ bool asksAboutAnotherMod(const QString &stepName, const QString &groupName);
 // order of appearance, deduplicated by (game, modId). Empty for the common
 // case of a description that cites nothing - and an empty result must be read
 // as "no evidence", never as "no dependency".
+//
+// A URL the author merely SUGGESTS does not count. Realistic Lighting
+// Overhaul's "RLO Effects" module ends "...if you experience FPS drops then
+// try out this great new mod called 'SSE Fixes' found here: <url>", and read
+// as a requirement that unticked a core module of the mod being installed,
+// on a list that simply did not have an unrelated performance mod
+// (2026-12-20). Judged per sentence, and a sentence that states a
+// requirement keeps its citation - "Requires X, you can also try Y" names a
+// real one.
 QList<NexusModRef> citedMods(const QString &text);
 
 // The best name to call a cited mod, given the names of the options that
