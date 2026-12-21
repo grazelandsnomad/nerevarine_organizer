@@ -843,19 +843,28 @@ MainWindow::MainWindow(QWidget *parent)
     // Ctrl+Home/End: jump to first/last row even with no selection. Qt's
     // built-in handlers need a current item and fail silently on a freshly
     // loaded list where nothing is highlighted, so do it by hand.
-    auto jumpTo = [this](int row) {
+    // `step` walks on to the nearest VISIBLE row. Jumping straight at
+    // count()-1 worked until the last rows were hidden, which they are
+    // whenever the final separator is collapsed or a filter is on
+    // (filter_bar.cpp hides both). Qt will not scroll to a hidden item and
+    // does not complain, so Ctrl+End simply appeared to do nothing - and
+    // only sometimes, which is what made it look random.
+    auto jumpTo = [this](int row, int step) {
         if (!m_modList || m_modList->count() == 0) return;
-        row = qBound(0, row, m_modList->count() - 1);
-        ModRow target = m_modList->item(row);
-        if (!target) return;
-        m_modList->setCurrentItem(target);
-        m_modList->scrollToItem(target, QAbstractItemView::PositionAtCenter);
+        const int n = m_modList->count();
+        for (row = qBound(0, row, n - 1); row >= 0 && row < n; row += step) {
+            ModRow target = m_modList->item(row);
+            if (!target || target.isHidden()) continue;
+            m_modList->setCurrentItem(target);
+            m_modList->scrollToItem(target, QAbstractItemView::PositionAtCenter);
+            return;
+        }
     };
     auto *homeSc = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Home), this);
-    connect(homeSc, &QShortcut::activated, this, [jumpTo]{ jumpTo(0); });
+    connect(homeSc, &QShortcut::activated, this, [jumpTo]{ jumpTo(0, 1); });
     auto *endSc  = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_End),  this);
     connect(endSc,  &QShortcut::activated, this,
-        [this, jumpTo]{ jumpTo(m_modList ? m_modList->count() - 1 : 0); });
+        [this, jumpTo]{ jumpTo(m_modList ? m_modList->count() - 1 : 0, -1); });
 
     // Ctrl+F: focus the filter bar so the user can start typing immediately.
     auto *findSc = new QShortcut(QKeySequence::Find, this);
