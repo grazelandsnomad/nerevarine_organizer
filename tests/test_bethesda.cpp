@@ -2446,6 +2446,36 @@ static void testGothic3DeploysAsAnOverlay()
 // the folder that holds the .exe, which is dataSubdir "." - so the interesting
 // property is that declaring it turns the Deploy actions on WITHOUT dragging in
 // any of the Plugins.txt / archive-ini machinery.
+// Sekiro, read off a real install on this machine rather than guessed. The
+// two values worth pinning are the ones a guess gets wrong and nothing else
+// catches: the Steam folder is "Sekiro" and not the display name, and the
+// program is lower-case "sekiro.exe" at the root, where every sibling in this
+// family keeps its exe under Game/ or in CamelCase. A wrong app id or folder
+// points the Proton prefix, Start and the deploy at another game entirely.
+static void testSekiroClassification()
+{
+    std::cout << "\n[Sekiro: game-folder overlay, layout read off a real install]\n";
+    const GameAdapter *a = GameAdapterRegistry::find(QStringLiteral("sekiro"));
+    check("adapter exists", a != nullptr);
+    if (!a) return;
+    check("app 814380", a->steamAppId() == QStringLiteral("814380"), a->steamAppId());
+    check("Steam folder is \"Sekiro\"",
+          a->steamLayout().folder == QStringLiteral("Sekiro"),
+          a->steamLayout().folder);
+    check("the program is lower-case sekiro.exe at the root",
+          a->steamLayout().exe == QStringLiteral("sekiro.exe"), a->steamLayout().exe);
+    check("no separate launcher", a->steamLayout().launcher.isEmpty());
+    // The rest is the Souls bargain, inherited rather than restated.
+    check("deploys into the exe's own folder (dataSubdir \".\")",
+          a->dataSubdir() == QStringLiteral("."), a->dataSubdir());
+    check("no plugin list to write", a->loadOrderStyle() == LoadOrderStyle::Unknown);
+    check("no archive ini to configure",
+          a->archiveConfig().style == GameAdapter::ArchiveConfig::Style::None);
+    check("LOOT does not know this game", a->lootSlug().isEmpty(), a->lootSlug());
+    check("no script extender", a->scriptExtenderLoaders().isEmpty());
+    check("stays out of the first-run chooser", !a->builtin());
+}
+
 static void testDarkSouls2Classification()
 {
     std::cout << "\n[Dark Souls II: game-folder overlay, no plugin machinery]\n";
@@ -3107,6 +3137,7 @@ static void run_game_adapters()
     adapters_section::testGothic3DeploysAsAnOverlay();
     adapters_section::testEnderalClassification();
     adapters_section::testDarkSouls2Classification();
+    adapters_section::testSekiroClassification();
     adapters_section::testCyberpunkClassification();
     adapters_section::testMafia3Classification();
     adapters_section::testFarCrySeriesClassification();

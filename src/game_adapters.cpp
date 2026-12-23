@@ -1428,6 +1428,34 @@ public:
     }
 };
 
+// Sekiro is the same engine bargain as the Souls games above: no plugin
+// system, no Data/ folder, content in Data*.bhd/bdt beside the .exe, so a mod
+// is its files overlaid into the folder that holds the program. Everything
+// else is the family's defaults, for the reasons in the comment above it.
+//
+// Read off this machine's own install on 2026-12-23, not guessed: app 814380,
+// Steam folder "Sekiro", and the program is "sekiro.exe" at the root in
+// lower case, which no guess from the display name would have produced. The
+// only other top-level folders are movie/ and sound/.
+class SekiroAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("sekiro"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Sekiro: Shadows Die Twice");
+    }
+    QString steamAppId()  const override { return QStringLiteral("814380"); }
+    // Spelled out, not inherited: the base default is empty, and an empty
+    // dataSubdir means "this game does not deploy" - which is why Dark Souls,
+    // Remastered and III are in the menu but deploy nothing, while only the
+    // two DS2 entries set it. A mod for Sekiro is files in the game folder,
+    // so it says so.
+    QString dataSubdir()  const override { return QStringLiteral("."); }
+    SteamLayout steamLayout() const override {
+        return {"Sekiro", "sekiro.exe", ""};
+    }
+};
+
 // -- Cold Symmetry ------------------------------------------------------
 class MortalShellAdapter : public GameAdapter {
 public:
@@ -1504,6 +1532,7 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<DarkSouls2Adapter>());
         out->push_back(std::make_unique<DarkSouls2SOTFSAdapter>());
         out->push_back(std::make_unique<DarkSouls3Adapter>());
+        out->push_back(std::make_unique<SekiroAdapter>());
         out->push_back(std::make_unique<MortalShellAdapter>());
         out->push_back(std::make_unique<ConanExilesAdapter>());
         out->push_back(std::make_unique<Gta5EnhancedAdapter>());
