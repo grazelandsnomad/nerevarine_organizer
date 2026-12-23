@@ -39,6 +39,16 @@
 
 namespace {
 
+// The VRAM check is about the machine, not the modlist: it is on by default
+// and reports whatever else is holding video memory, so on any box with a
+// GPU and a browser open every confirmLaunchIfWarnings() below would put up
+// a modal nobody can answer and the suite would stop dead. Settings are
+// isolated (QStandardPaths::setTestModeEnabled), so this touches no real
+// config - but QSettings().clear() in a couple of tests wipes it, hence a
+// helper rather than one call in main.
+void quietVramCheck() { Settings::setVramCheckEnabled(false); }
+
+
 void writeFile(const QString &path, const QString &text)
 {
     QDir().mkpath(QFileInfo(path).absolutePath());
@@ -392,6 +402,7 @@ void testDeployHintWaitsForTheInstallProbe()
 {
     std::cout << "testDeployHintWaitsForTheInstallProbe\n";
     QSettings().clear();
+    quietVramCheck();
     FakeShell shell;
     shell.gameId = QStringLiteral("fallout4");
     ModEntry e = ModEntry::named(QStringLiteral("A"));
@@ -413,6 +424,7 @@ void testDeployHintWaitsForTheInstallProbe()
     flow.updateDeployHint();
     check("once settled it runs again", shell.sticky == StickyKind::ViewSort);
     QSettings().clear();
+    quietVramCheck();
 }
 
 // Where Move Mod Library puts the mods for a picked folder: a disk root gets
@@ -527,6 +539,7 @@ void testLibraryFlowAdoptsNewFoldersByItself()
 {
     std::cout << "testLibraryFlowAdoptsNewFoldersByItself\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     const QString mods = tmp.path() + "/mods";
     for (const QString &n : {QStringLiteral("Listed1"), QStringLiteral("Listed2"),
@@ -601,6 +614,7 @@ void testLibraryFlowAdoptsNewFoldersByItself()
     // A modlist that did not parse leaves everything looking unused. Adopting
     // then would write that over the real list.
     QSettings().clear();
+    quietVramCheck();
     FakeShell blind;
     blind.modsDirValue = mods;
     LibraryFlow blindFlow(blind);
@@ -644,6 +658,7 @@ void testLibraryFlowAdoptsNewFoldersByItself()
     settle();
     check("a download in flight stops it too", busy.modelStore.count() == 3);
     QSettings().clear();
+    quietVramCheck();
 }
 
 // Which folders the tidy would rename. The rules are the whole feature: it
@@ -843,6 +858,7 @@ void testDeployFlowWritesThePluginListWhereTheGameSpelledIt()
 {
     std::cout << "testDeployFlowWritesThePluginListWhereTheGameSpelledIt\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     const QString lib  = tmp.path() + "/steamapps";
     const QString game = lib + "/common/Fallout New Vegas";
@@ -909,6 +925,7 @@ void testDeployFlowWritesThePluginListWhereTheGameSpelledIt()
     QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
     QDir(backup).removeRecursively();
     QSettings().clear();
+    quietVramCheck();
 }
 
 // The shape that reported a clean deploy and changed nothing in game: a mod
@@ -925,6 +942,7 @@ void testPreLaunchDeployStandsDownUntilInstallStatusIsMeasured()
 {
     std::cout << "testPreLaunchDeployStandsDownUntilInstallStatusIsMeasured\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     const QString lib  = tmp.path() + "/steamapps";
     const QString game = lib + "/common/Cyberpunk 2077";
@@ -969,6 +987,7 @@ void testDeployFlowRoutesABareCyberpunkArchive()
 {
     std::cout << "testDeployFlowRoutesABareCyberpunkArchive\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     const QString lib  = tmp.path() + "/steamapps";
     const QString game = lib + "/common/Cyberpunk 2077";
@@ -1011,6 +1030,7 @@ void testDeployFlowRoutesABareCyberpunkArchive()
     QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
     QDir(backup).removeRecursively();
     QSettings().clear();
+    quietVramCheck();
 }
 
 // The same overlay for a GOG copy run through Heroic, which is how the game is
@@ -1023,6 +1043,7 @@ void testDeployFlowFindsTheHeroicPrefixForAGogCopy()
 {
     std::cout << "testDeployFlowFindsTheHeroicPrefixForAGogCopy\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     // A throwaway HOME, so heroicConfigDirs() reads our fixture and the two
     // $HOME Steam compatdata fallbacks land on nothing.
@@ -1080,6 +1101,7 @@ void testDeployFlowFindsTheHeroicPrefixForAGogCopy()
     QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
     QDir(backup).removeRecursively();
     QSettings().clear();
+    quietVramCheck();
     if (oldHome.isEmpty()) qunsetenv("HOME"); else qputenv("HOME", oldHome);
 }
 
@@ -1092,6 +1114,7 @@ void testDeployFlowOverlaysCyberpunkIntoItsInstallFolder()
 {
     std::cout << "testDeployFlowOverlaysCyberpunkIntoItsInstallFolder\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     const QString lib  = tmp.path() + "/steamapps";
     const QString game = lib + "/common/Cyberpunk 2077";
@@ -1147,6 +1170,7 @@ void testDeployFlowOverlaysCyberpunkIntoItsInstallFolder()
     QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
     QDir(backup).removeRecursively();
     QSettings().clear();
+    quietVramCheck();
 }
 
 // Reported on NexusMods against 0.77: REDscript mods stopped loading once a
@@ -1159,6 +1183,7 @@ void testDeployFlowKeepsCyberpunkScriptsInTheirFolders()
 {
     std::cout << "testDeployFlowKeepsCyberpunkScriptsInTheirFolders\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     const QString game = tmp.path() + "/steamapps/common/Cyberpunk 2077";
     const QString mods = tmp.path() + "/mods";
@@ -1211,6 +1236,7 @@ void testDeployFlowKeepsCyberpunkScriptsInTheirFolders()
     QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
     QDir(backup).removeRecursively();
     QSettings().clear();
+    quietVramCheck();
 }
 
 // Mafia III: an overlay of the install folder, as Cyberpunk is, with the exe
@@ -1222,6 +1248,7 @@ void testDeployFlowSendsALooseSdsWhereTheGameKeepsIt()
 {
     std::cout << "testDeployFlowSendsALooseSdsWhereTheGameKeepsIt\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     const QString lib  = tmp.path() + "/steamapps";
     const QString game = lib + "/common/Mafia III";
@@ -1305,6 +1332,7 @@ void testDeployFlowSendsALooseSdsWhereTheGameKeepsIt()
     QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
     QDir(backup).removeRecursively();
     QSettings().clear();
+    quietVramCheck();
 }
 
 // Mafia II: Definitive Edition keeps its exe and its .sds under pc/, and mods
@@ -1316,6 +1344,7 @@ void testDeployFlowOverlaysMafia2FromItsInstallRoot()
 {
     std::cout << "testDeployFlowOverlaysMafia2FromItsInstallRoot\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     const QString lib  = tmp.path() + "/steamapps";
     const QString game = lib + "/common/Mafia II Definitive Edition";
@@ -1381,6 +1410,7 @@ void testDeployFlowOverlaysMafia2FromItsInstallRoot()
     QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
     QDir(backup).removeRecursively();
     QSettings().clear();
+    quietVramCheck();
 }
 
 // Far Cry 4 (Dunia): the install folder is overlaid, and a .fat/.dat pair goes
@@ -1393,6 +1423,7 @@ void testDeployFlowSendsFarCry4ArchivesToDataWin32()
 {
     std::cout << "testDeployFlowSendsFarCry4ArchivesToDataWin32\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     const QString lib  = tmp.path() + "/steamapps";
     const QString game = lib + "/common/Far Cry 4";
@@ -1474,6 +1505,7 @@ void testDeployFlowSendsFarCry4ArchivesToDataWin32()
     QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
     QDir(backup).removeRecursively();
     QSettings().clear();
+    quietVramCheck();
 }
 
 // Far Cry New Dawn: the same Dunia shape as Far Cry 4, but its archives live a
@@ -1485,6 +1517,7 @@ void testDeployFlowSendsNewDawnArchivesDeeper()
 {
     std::cout << "testDeployFlowSendsNewDawnArchivesDeeper\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     const QString lib  = tmp.path() + "/steamapps";
     const QString game = lib + "/common/Far Cry New Dawn";
@@ -1546,6 +1579,7 @@ void testDeployFlowSendsNewDawnArchivesDeeper()
     QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
     QDir(backup).removeRecursively();
     QSettings().clear();
+    quietVramCheck();
 }
 
 // Mafia: The Old Country (Unreal): paks go to Content/Paks/~mods from wherever
@@ -1555,6 +1589,7 @@ void testDeployFlowSendsOldCountryPaksToMods()
 {
     std::cout << "testDeployFlowSendsOldCountryPaksToMods\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     const QString game = tmp.path() + "/steamapps/common/Mafia The Old Country";
     const QString paks = game + "/MafiaTheOldCountry/Content/Paks";
@@ -1614,6 +1649,7 @@ void testDeployFlowSendsOldCountryPaksToMods()
     QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
     QDir(backup).removeRecursively();
     QSettings().clear();
+    quietVramCheck();
 }
 
 // Kingdom Come: Deliverance reads one folder per mod under Mods/. Each mod is
@@ -1627,6 +1663,7 @@ void testDeployFlowGivesEachKingdomComeModItsOwnFolder()
 {
     std::cout << "testDeployFlowGivesEachKingdomComeModItsOwnFolder\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     const QString game = tmp.path() + "/steamapps/common/KingdomComeDeliverance";
     const QString mods = tmp.path() + "/mods";
@@ -1719,6 +1756,7 @@ void testDeployFlowGivesEachKingdomComeModItsOwnFolder()
     QDir(backup).removeRecursively();
     QDir(resolveUserStatePath("deploy_generated_modlist")).removeRecursively();
     QSettings().clear();
+    quietVramCheck();
 }
 
 // Kingdom Come: Deliverance II loads only what Mods/mod_order.txt names, Steam
@@ -1731,6 +1769,7 @@ void testDeployFlowWritesKingdomComesLoadOrder()
 {
     std::cout << "testDeployFlowWritesKingdomComesLoadOrder\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     const QString lib  = tmp.path() + "/steamapps";
     const QString game = lib + "/common/KingdomComeDeliverance2";
@@ -1819,6 +1858,7 @@ void testDeployFlowWritesKingdomComesLoadOrder()
     QDir(backup).removeRecursively();
     QDir(staged).removeRecursively();
     QSettings().clear();
+    quietVramCheck();
 }
 
 // Start ScriptHook. Greavesy's launcher hooks a game that is already running,
@@ -1831,6 +1871,7 @@ void testStartScriptHookRunsBesideTheRunningGame()
 {
     std::cout << "testStartScriptHookRunsBesideTheRunningGame\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     // As /proc and the launcher's real path spell it.
     const QString root = QFileInfo(tmp.path()).canonicalFilePath();
@@ -1937,6 +1978,7 @@ void testStartScriptHookRunsBesideTheRunningGame()
               !QFileInfo::exists(ran),
           lastReport(shell));
     QSettings().clear();
+    quietVramCheck();
 }
 
 // Groundcover plugins registered while OpenMW has groundcover switched off,
@@ -1947,6 +1989,7 @@ static void testGroundcoverLeftOffIsOfferedBeforeLaunch()
 {
     std::cout << "\ntestGroundcoverLeftOffIsOfferedBeforeLaunch\n";
     QSettings().clear();
+    quietVramCheck();
     using Answer = DeployFlow::GroundcoverAnswer;
 
     QTemporaryDir dir;
@@ -2020,6 +2063,7 @@ static void testGroundcoverLeftOffIsOfferedBeforeLaunch()
     fifth.offerGroundcover(dir.path());
     check("and holds in the next session", asked == 3);
     QSettings().clear();
+    quietVramCheck();
 
     answer = Answer::TurnOn;
     DeployFlow sixth(shell);
@@ -2036,6 +2080,7 @@ static void testGroundcoverLeftOffIsOfferedBeforeLaunch()
     seventh.offerGroundcover(dir.path());
     check("no groundcover plugins: nothing to ask about", asked == 4);
     QSettings().clear();
+    quietVramCheck();
 }
 
 void testConfirmLaunchRefreshesStaleMissingDeps()
@@ -2075,6 +2120,7 @@ void testStaleDeployConfirmationBeforeLaunch()
 {
     std::cout << "testStaleDeployConfirmationBeforeLaunch\n";
     QSettings().clear();
+    quietVramCheck();
     QTemporaryDir tmp;
     const QString game = tmp.path() + "/game";
     const QString mods = tmp.path() + "/mods";
@@ -2153,6 +2199,7 @@ void testStaleDeployConfirmationBeforeLaunch()
     QFile::remove(fingerprint);
     QDir(backup).removeRecursively();
     QSettings().clear();
+    quietVramCheck();
 }
 
 int main(int argc, char **argv)
@@ -2162,6 +2209,16 @@ int main(int argc, char **argv)
     QCoreApplication::setOrganizationName("nerevarine-test");
     QCoreApplication::setApplicationName("flows-test");
     QStandardPaths::setTestModeEnabled(true); // isolate QSettings access
+
+    // Every test here that reaches confirmLaunchIfWarnings means "nothing
+    // wrong with the MODLIST". The VRAM check is about the machine, not the
+    // list: it is on by default and reports whatever else is holding video
+    // memory, so on any box with a GPU and a browser open it raises a
+    // warning, the launch dialog goes up, and the suite stops dead on a
+    // modal nobody can answer. It cost a day of "51 passed" that was really
+    // 51 of 53 with ctest killed before it could say so. Settings are
+    // isolated by the line above, so this touches no real config.
+    quietVramCheck();
 
     testMO2LinesAndRows();
     testMO2Instance();
