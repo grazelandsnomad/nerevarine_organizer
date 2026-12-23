@@ -666,6 +666,11 @@ void MainWindow::setupToolbar()
     // what gives a way to deploy when nothing has changed, which until now
     // only the stale banner offered, so there were stretches with no visible
     // way to do it at all.
+    //
+    // OFF by default (see registerAction below), so this costs no toolbar
+    // width to anyone who does not ask for it. The toolbar is already wide and
+    // a deploy is not a thing most lists need between changes. View >
+    // Customize toolbar turns it on.
     m_actDeployTb = tb->addAction(T(Tk::toolbar_deploy), m_deployFlow,
                                   &DeployFlow::onDeployBethesda);
     m_deployBtn   = qobject_cast<QToolButton *>(tb->widgetForAction(m_actDeployTb));
@@ -857,7 +862,8 @@ void MainWindow::setupToolbar()
     m_tbCustom->registerAction("generate_lods", m_actGenerateLodsTb,
                                T(Tk::toolbar_generate_lods));
     m_tbCustom->registerAction("pgpatcher", m_actPGPatcherTb, T(Tk::toolbar_pgpatcher));
-    m_tbCustom->registerAction("deploy", m_actDeployTb, T(Tk::toolbar_deploy));
+    m_tbCustom->registerAction("deploy", m_actDeployTb, T(Tk::toolbar_deploy),
+                               /*defaultVisible=*/false);
     m_tbCustom->registerAction("sort_separators",       actSortSeps,              T("toolbar_sort_separators"),      /*defaultVisible=*/false);
     m_tbCustom->registerAction("forbidden_mods",        actForbidden,             T("menu_forbidden_mods"));
     m_tbCustom->registerAction("remove_mod",            actRemove,                T("toolbar_remove"),               /*defaultVisible=*/false);
