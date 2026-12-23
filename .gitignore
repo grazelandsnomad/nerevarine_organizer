@@ -86,3 +86,7 @@ Thumbs.db
 
 # Per-machine Claude Code settings (permission grants etc.), not shared
 .claude/settings.local.json
+
+# The Nexus mod page's own description. Lives here so it is edited in one
+# place and pasted whole, but it is store copy, not part of the project.
+docs/nexus-description.bbcode
