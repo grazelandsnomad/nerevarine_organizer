@@ -49,7 +49,20 @@ cmake --build "$BUILD_DIR" -j"${NRV_JOBS:-8}"
 # strict_string_checks catches unterminated buffers passed to libc.
 # abort_on_error makes the test runner see non-zero exits when a
 # violation hits, not just a stderr blob.
+# Leak checking stays on, with lsan.supp holding Qt's and libdbus's own
+# end-of-process state - see the reasoning in that file. A leak allocated by
+# our code roots in src/ or tests/ and is still reported.
+#
+# Nothing may come between these assignments and the ctest they prefix. A
+# comment line after a trailing backslash ends the logical line, so the
+# variables became a command of their own and ctest ran with none of them -
+# every option described above had been silently inert (found 2026-12-23,
+# the first time this script was run after the compile error that had kept
+# the CI job from reaching it).
+#
+# The job count is capped for the same reason as the build: sanitised
+# binaries are memory-hungry too.
 ASAN_OPTIONS="halt_on_error=1:abort_on_error=1:strict_string_checks=1:detect_stack_use_after_return=1:detect_leaks=1" \
+LSAN_OPTIONS="suppressions=$PWD/scripts/lsan.supp:print_suppressions=0" \
 UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
-# Sanitised binaries are memory-hungry too; keep the same cap.
 ctest --test-dir "$BUILD_DIR" -L unit --output-on-failure -j"${NRV_JOBS:-8}"

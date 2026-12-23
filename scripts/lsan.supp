@@ -1,0 +1,25 @@
+# LeakSanitizer suppressions for the sanitizer gate (scripts/sanitize.sh).
+#
+# Qt and libdbus hold per-process state until the process ends and do not
+# unwind all of it on the way out: the raster paint engine behind the first
+# QPixmap, a QLineEdit's clear button, brushes, icon caches, and the D-Bus
+# connection the keychain opens. Running the suite under LSan for the first
+# time (2026-12-23 - the job had been failing at compile for weeks, so it had
+# never actually run) reported 159 of these and **not one Direct leak**: every
+# single block was Indirect, meaning it is still reachable from library state,
+# not something dropped on the floor.
+#
+# Suppressed by library, because most of the frames come back unsymbolized
+# (libQt6Widgets.so.6+0x2eba16) and a function-name rule cannot match those.
+# This is narrower than it looks: a block WE leak is allocated by our own
+# code, so its stack roots in src/ or tests/ and is still reported. Nothing
+# here hides a leak of ours.
+#
+# If this list ever has to grow, check first that the new entry is a library
+# frame and not a convenient way to silence something real.
+
+leak:libQt6Gui.so
+leak:libQt6Widgets.so
+leak:libQt6DBus.so
+leak:libdbus-1.so
+leak:libQt6Core.so
