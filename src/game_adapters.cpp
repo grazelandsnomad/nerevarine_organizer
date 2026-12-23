@@ -1472,6 +1472,97 @@ public:
     }; }
 };
 
+// -- Unreal games whose mods are .pak files -----------------------------
+//
+// One rule, three games: Unreal reads loose .pak/.ucas/.utoc out of
+// <Project>/Content/Paks/~mods with no loader at all, so a mod is its files
+// dropped there and the deploy is the overlay the engine already expects.
+// Oblivion Remastered and Mafia: The Old Country above do the same thing;
+// what differs per game is only the project folder's name.
+//
+// That name is the one value worth being careful about, because it is NOT
+// the game's name and no guess produces it. Each is taken from the launch
+// entry Steam's own records carry (scratch/steam-appinfo/appinfo.py), read
+// out of this machine's appinfo cache on 2026-12-23:
+//
+//   WUCHANG         app 2277560  dir "Wuchang Fallen Feathers"  Project_Plague.exe
+//   Enotria         app 2102450  dir "Enotria"                  Enotria.exe
+//   Hogwarts Legacy app  990080  dir "Hogwarts Legacy"          HogwartsLegacy.exe
+//                                        and Phoenix-Win64-Test.exe
+//
+// Wuchang ships as Project_Plague and Hogwarts Legacy as Phoenix: the
+// internal codenames, which is what the Paks path is keyed on. A reader who
+// assumed "Wuchang/Content/Paks/~mods" would deploy into a folder the engine
+// never opens, and the deploy would report success.
+//
+// None of the three is installed here. The ids, folders and exes are Steam's
+// own records rather than a guess, but nobody has run a deploy against a real
+// copy, so each stays unpinned - the convention this file already uses for a
+// game that has not been through one ("Unpinned until a real install has been
+// through a deploy"). When the deployProven() flag on the redeploy-button
+// branch lands, these three want it set false.
+class UnrealPakModsAdapter : public GameAdapter {
+public:
+    // The exe sits at the install root, so its own folder IS the game root.
+    QString dataSubdir() const override { return QStringLiteral("."); }
+    bool    overlayDeploy() const override { return true; }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+};
+
+class WuchangAdapter : public UnrealPakModsAdapter {
+public:
+    QString id() const override { return QStringLiteral("wuchangfallenfeathers"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("WUCHANG: Fallen Feathers");
+    }
+    QString     steamAppId() const override { return QStringLiteral("2277560"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Wuchang Fallen Feathers", "Project_Plague.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"wuchang"}; }
+    QString     pakModsSubdir() const override
+    {
+        return QStringLiteral("Project_Plague/Content/Paks/~mods");
+    }
+};
+
+class EnotriaAdapter : public UnrealPakModsAdapter {
+public:
+    QString id() const override { return QStringLiteral("enotria"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Enotria: The Last Song");
+    }
+    QString     steamAppId() const override { return QStringLiteral("2102450"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Enotria", "Enotria.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"enotria"}; }
+    QString     pakModsSubdir() const override
+    {
+        return QStringLiteral("Enotria/Content/Paks/~mods");
+    }
+};
+
+class HogwartsLegacyAdapter : public UnrealPakModsAdapter {
+public:
+    QString id() const override { return QStringLiteral("hogwartslegacy"); }
+    QString displayName() const override { return QStringLiteral("Hogwarts Legacy"); }
+    QString steamAppId()  const override { return QStringLiteral("990080"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Hogwarts Legacy", "HogwartsLegacy.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"hogwarts"}; }
+    QString     pakModsSubdir() const override
+    {
+        return QStringLiteral("Phoenix/Content/Paks/~mods");
+    }
+};
+
 // -- Registry: every game we support ----------------------------------
 // Lazily built to dodge static-init-order issues; callers use the accessors.
 
@@ -1533,6 +1624,9 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<DarkSouls2SOTFSAdapter>());
         out->push_back(std::make_unique<DarkSouls3Adapter>());
         out->push_back(std::make_unique<SekiroAdapter>());
+        out->push_back(std::make_unique<WuchangAdapter>());
+        out->push_back(std::make_unique<EnotriaAdapter>());
+        out->push_back(std::make_unique<HogwartsLegacyAdapter>());
         out->push_back(std::make_unique<MortalShellAdapter>());
         out->push_back(std::make_unique<ConanExilesAdapter>());
         out->push_back(std::make_unique<Gta5EnhancedAdapter>());

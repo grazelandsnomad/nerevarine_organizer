@@ -2476,6 +2476,45 @@ static void testSekiroClassification()
     check("stays out of the first-run chooser", !a->builtin());
 }
 
+// The three Unreal games whose mods are .pak files. What this pins is the
+// project folder in the Paks path, because it is a codename and not the
+// game's name: Wuchang ships as Project_Plague and Hogwarts Legacy as
+// Phoenix. Get it wrong and the deploy writes into a folder the engine never
+// opens, and says it worked.
+static void testUnrealPakModGames()
+{
+    std::cout << "\n[Unreal .pak games: the Paks path is a codename, not the title]\n";
+    struct Want { const char *id, *folder, *exe, *paks, *appid; };
+    static const Want kWant[] = {
+        {"wuchangfallenfeathers", "Wuchang Fallen Feathers", "Project_Plague.exe",
+         "Project_Plague/Content/Paks/~mods", "2277560"},
+        {"enotria", "Enotria", "Enotria.exe",
+         "Enotria/Content/Paks/~mods", "2102450"},
+        {"hogwartslegacy", "Hogwarts Legacy", "HogwartsLegacy.exe",
+         "Phoenix/Content/Paks/~mods", "990080"},
+    };
+    for (const Want &w : kWant) {
+        const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(w.id));
+        check("adapter exists", a != nullptr, QLatin1String(w.id));
+        if (!a) continue;
+        check("Steam app id", a->steamAppId() == QLatin1String(w.appid),
+              a->steamAppId(), QLatin1String(w.appid));
+        check("Steam folder", a->steamLayout().folder == QLatin1String(w.folder),
+              a->steamLayout().folder, QLatin1String(w.folder));
+        check("launch exe", a->steamLayout().exe == QLatin1String(w.exe),
+              a->steamLayout().exe, QLatin1String(w.exe));
+        check("the ~mods path uses the project codename",
+              a->pakModsSubdir() == QLatin1String(w.paks),
+              a->pakModsSubdir(), QLatin1String(w.paks));
+        check("overlays the install root", a->overlayDeploy()
+              && a->dataSubdir() == QStringLiteral("."), a->dataSubdir());
+        check("unpinned, since no real install has been through it",
+              !a->pinned());
+        check("no plugin list", a->loadOrderStyle() == LoadOrderStyle::Unknown);
+        check("stays out of the first-run chooser", !a->builtin());
+    }
+}
+
 static void testDarkSouls2Classification()
 {
     std::cout << "\n[Dark Souls II: game-folder overlay, no plugin machinery]\n";
@@ -3138,6 +3177,7 @@ static void run_game_adapters()
     adapters_section::testEnderalClassification();
     adapters_section::testDarkSouls2Classification();
     adapters_section::testSekiroClassification();
+    adapters_section::testUnrealPakModGames();
     adapters_section::testCyberpunkClassification();
     adapters_section::testMafia3Classification();
     adapters_section::testFarCrySeriesClassification();
