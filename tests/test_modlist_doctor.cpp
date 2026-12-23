@@ -35,7 +35,8 @@ void put32(QByteArray &b, quint32 v)
 }
 
 // A plugin with master Skyrim.esm overriding the given Skyrim records.
-QByteArray plugin(const QList<quint32> &overrides)
+QByteArray plugin(const QList<quint32> &overrides,
+                  const QStringList &masters = {QStringLiteral("Skyrim.esm")})
 {
     QByteArray body;
     for (quint32 id : overrides) {
@@ -52,16 +53,18 @@ QByteArray plugin(const QList<quint32> &overrides)
     put32(grup, 0);
     grup.append(QByteArray(8, '\0'));
     grup.append(body);
-    QByteArray       fields;
-    const QByteArray name = QByteArray("Skyrim.esm") + '\0';
-    fields.append("MAST", 4);
-    fields.append(char(name.size() & 0xff));
-    fields.append(char((name.size() >> 8) & 0xff));
-    fields.append(name);
-    fields.append("DATA", 4);
-    fields.append(char(8));
-    fields.append(char(0));
-    fields.append(QByteArray(8, '\0'));
+    QByteArray fields;
+    for (const QString &m : masters) {
+        const QByteArray name = m.toUtf8() + '\0';
+        fields.append("MAST", 4);
+        fields.append(char(name.size() & 0xff));
+        fields.append(char((name.size() >> 8) & 0xff));
+        fields.append(name);
+        fields.append("DATA", 4);
+        fields.append(char(8));
+        fields.append(char(0));
+        fields.append(QByteArray(8, '\0'));
+    }
     QByteArray out;
     out.append("TES4", 4);
     put32(out, quint32(fields.size()));
@@ -222,11 +225,41 @@ void testSiblingVariants()
     check("the small patch and the single-plugin mod are not",
           count(r, Kind::SiblingVariants) == 1);
 
-    const QList<QPair<QString, QSet<QString>>> few = {
-        {QStringLiteral("a.esp"), {QStringLiteral("s:1"), QStringLiteral("s:2")}},
-        {QStringLiteral("b.esp"), {QStringLiteral("s:1"), QStringLiteral("s:2")}}};
+    const QList<PluginFacts> few = {
+        {QStringLiteral("a.esp"), {QStringLiteral("s:1"), QStringLiteral("s:2")}, {}},
+        {QStringLiteral("b.esp"), {QStringLiteral("s:1"), QStringLiteral("s:2")}, {}}};
     check("a couple of shared records is normal, not a variant",
           siblingVariants(0, few).isEmpty());
+
+    // A plugin that declares the other as a MASTER builds on it and cannot be
+    // an alternative to it: dropping either stops the other loading. Fallout 4
+    // previs patches are the shape - a small plugin that masters a big one and
+    // rewrites its cell records to restore the precombines - and none of them
+    // has the word "patch" in the name, so the name test never saw them.
+    QSet<QString> many;
+    for (int i = 0; i < 40; ++i)
+        many << QStringLiteral("fallout4.esm:%1").arg(i, 0, 16);
+    const QList<PluginFacts> previs = {
+        {QStringLiteral("VehicleOverhaulContinued.esp"), many,
+         {QStringLiteral("Fallout4.esm")}},
+        {QStringLiteral("VehicleOverhaulContinued_Previs.esp"), many,
+         {QStringLiteral("Fallout4.esm"),
+          QStringLiteral("VehicleOverhaulContinued.esp")}}};
+    check("a previs patch that masters its base plugin is not a variant",
+          siblingVariants(0, previs).isEmpty());
+
+    // The master test is one-directional in the data and must be symmetric
+    // here: order of discovery is alphabetical, so the patch can come first.
+    const QList<PluginFacts> swapped = {previs[1], previs[0]};
+    check("and the same pair found the other way round is still not",
+          siblingVariants(0, swapped).isEmpty());
+
+    // Two real alternatives cannot master each other, so they still pair.
+    const QList<PluginFacts> rivals = {
+        {QStringLiteral("Big - Full.esp"), many, {QStringLiteral("Fallout4.esm")}},
+        {QStringLiteral("Big - Lite.esp"), many, {QStringLiteral("Fallout4.esm")}}};
+    check("two plugins that do NOT master each other still pair as variants",
+          siblingVariants(0, rivals).size() == 1);
 
     // A compatibility patch shipped alongside its base plugin rewrites a subset
     // of the same records by design (e.g. True Light - USSEP Patch.esp vs True
@@ -236,6 +269,19 @@ void testSiblingVariants()
     writeFile(tl + QStringLiteral("/True Light.esp"), plugin(range(0x2000, 120)));
     writeFile(tl + QStringLiteral("/True Light - USSEP Patch.esp"),
               plugin(range(0x2000, 40)));
+    // End to end, with the masters read off real files: the Fallout 4 mod
+    // whose previs patch was reported as a rival. Five plugins, four of them
+    // mastering another, and the right answer is silence.
+    const QString voc = tmp.filePath(QStringLiteral("Vehicle Overhaul Continued"));
+    writeFile(voc + QStringLiteral("/VehicleOverhaulContinued.esp"),
+              plugin(range(0x3000, 60), {QStringLiteral("Fallout4.esm")}));
+    writeFile(voc + QStringLiteral("/VehicleOverhaulContinued_Previs.esp"),
+              plugin(range(0x3000, 37), {QStringLiteral("Fallout4.esm"),
+                                         QStringLiteral("VehicleOverhaulContinued.esp")}));
+    const Findings vocRes = evaluate(gather({mod(voc)}, {}, {}, {}));
+    check("a Fallout 4 previs patch is not reported against its own base",
+          count(vocRes, Kind::SiblingVariants) == 0);
+
     const Findings tlRes = evaluate(gather({mod(tl)}, {}, {}, {}));
     check("a USSEP patch beside its base plugin is not a competing variant",
           count(tlRes, Kind::SiblingVariants) == 0);

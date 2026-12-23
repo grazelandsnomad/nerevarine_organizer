@@ -95,10 +95,29 @@ Facts gather(const QList<ModInput> &mods, const QList<TranslationPair> &pairs,
 // Folder under SKSE/Plugins (lower-cased) -> the DLL that reads it (lower-cased).
 const QHash<QString, QString> &frameworkDlls();
 
+// One plugin as this check sees it: its file name, the records it overrides,
+// and the masters it declares.
+struct PluginFacts {
+    QString       file;
+    QSet<QString> overrides;
+    QStringList   masters;      // as declared, in order
+};
+
 // Variants among one mod's plugins: pairs overriding at least `minShared`
 // records and `minRatio` of the smaller set.
+//
+// A pair where one plugin declares the OTHER as a master is never a variant,
+// whatever the overlap. That is not a heuristic: a plugin cannot load without
+// its masters, so the two can never be alternatives to each other, and
+// telling the user to "keep one" would stop the game loading.
+//
+// The name test below catches the pairs that say "patch" out loud; this one
+// catches the far larger set that does not. Fallout 4 previs patches are the
+// case that exposed it - VehicleOverhaulContinued_Previs.esp is 93 KB against
+// its base's 4.7 MB, masters it, rewrites 37 of its records to restore the
+// precombines the base broke, and was reported as a competing variant.
 QList<SiblingVariants>
-siblingVariants(int mod, const QList<QPair<QString, QSet<QString>>> &plugins,
+siblingVariants(int mod, const QList<PluginFacts> &plugins,
                 int minShared = 8, double minRatio = 0.8);
 
 enum class Kind {

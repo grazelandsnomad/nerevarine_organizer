@@ -58,19 +58,32 @@ const QHash<QString, QString> &frameworkDlls()
     return table;
 }
 
+// Does either plugin declare the other as a master? Then one builds on the
+// other and they cannot be alternatives - see the header.
+static bool mastersEachOther(const PluginFacts &a, const PluginFacts &b)
+{
+    const auto names = [](const QStringList &masters, const QString &file) {
+        for (const QString &m : masters)
+            if (m.compare(file, Qt::CaseInsensitive) == 0) return true;
+        return false;
+    };
+    return names(a.masters, b.file) || names(b.masters, a.file);
+}
+
 QList<SiblingVariants>
-siblingVariants(int mod, const QList<QPair<QString, QSet<QString>>> &plugins,
+siblingVariants(int mod, const QList<PluginFacts> &plugins,
                 int minShared, double minRatio)
 {
     QList<SiblingVariants> out;
     for (int i = 0; i < plugins.size(); ++i) {
-        if (plugins[i].second.isEmpty()) continue;
+        if (plugins[i].overrides.isEmpty()) continue;
         for (int j = i + 1; j < plugins.size(); ++j) {
-            if (plugins[j].second.isEmpty()) continue;
-            if (isPatchPlugin(plugins[i].first) != isPatchPlugin(plugins[j].first))
+            if (plugins[j].overrides.isEmpty()) continue;
+            if (mastersEachOther(plugins[i], plugins[j])) continue;
+            if (isPatchPlugin(plugins[i].file) != isPatchPlugin(plugins[j].file))
                 continue;
-            const QSet<QString> &a      = plugins[i].second;
-            const QSet<QString> &b      = plugins[j].second;
+            const QSet<QString> &a      = plugins[i].overrides;
+            const QSet<QString> &b      = plugins[j].overrides;
             const QSet<QString> &small  = a.size() <= b.size() ? a : b;
             const QSet<QString> &large  = a.size() <= b.size() ? b : a;
             int                  shared = 0;
@@ -78,7 +91,7 @@ siblingVariants(int mod, const QList<QPair<QString, QSet<QString>>> &plugins,
                 if (large.contains(k)) ++shared;
             if (shared < minShared) continue;
             if (double(shared) / double(small.size()) < minRatio) continue;
-            out << SiblingVariants{mod, plugins[i].first, plugins[j].first, shared};
+            out << SiblingVariants{mod, plugins[i].file, plugins[j].file, shared};
         }
     }
     return out;
@@ -137,7 +150,7 @@ Facts gather(const QList<ModInput> &mods, const QList<TranslationPair> &pairs,
         if (!inis.isEmpty()) f.featureInis.insert(i, inis);
         if (!plugins.isEmpty()) f.rootPlugins.insert(i, plugins);
         if (plugins.size() >= 2) {
-            QList<QPair<QString, QSet<QString>>> sets;
+            QList<PluginFacts> sets;
             for (const QString &r : rootsOf(m))
                 for (const QString &p :
                      QDir(r).entryList({QStringLiteral("*.esp"), QStringLiteral("*.esm"),
@@ -145,7 +158,9 @@ Facts gather(const QList<ModInput> &mods, const QList<TranslationPair> &pairs,
                                        QDir::Files, QDir::Name)) {
                     const plugin_records::Plugin pl =
                         plugin_records::scan(r + QLatin1Char('/') + p);
-                    if (pl.valid) sets << qMakePair(p, pl.overrides);
+                    // The masters come along: they are what says a plugin is
+                    // a patch of its neighbour rather than a rival to it.
+                    if (pl.valid) sets << PluginFacts{p, pl.overrides, pl.masters};
                 }
             f.variants += siblingVariants(i, sets);
         }
