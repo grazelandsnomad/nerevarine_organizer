@@ -82,12 +82,26 @@ void testRequirementsArriveWhole(NexusClient &client)
           QString::number(total));
     check("and every one of them arrives", nodes == total,
           QStringLiteral("%1 of %2").arg(nodes).arg(total));
-    // The row that made the table worth having: a hard requirement the
-    // description never links.
-    bool baka = false;
+    // Not a named row. This asked for Baka Framework (43627) until the author
+    // dropped it from the table in December 2026, and any other row can go the
+    // same way: which mods a page requires is theirs to change, and the test
+    // went red over their edit rather than over ours.
+    //
+    // What has to hold is that the rows arrive USABLE. parseModRequirements
+    // drops a row with no name, and one with no id that is not an off-Nexus
+    // link, so a reply that still counts 22 nodes can parse to nothing. The
+    // checks above cannot see that: `received` counts raw nodes.
+    check("and each one parses into a row the dialog can show",
+          rows.size() == nodes,
+          QStringLiteral("%1 of %2").arg(rows.size()).arg(nodes));
+    // modId arrives as a GraphQL ID string ("43627"). A server sending it as a
+    // number instead would zero every id - nothing to install, nothing to
+    // link - while the reply stayed the right shape and the right length.
+    int resolvable = 0;
     for (const auto &r : rows)
-        if (r.modId == 43627) baka = true;
-    check("including Baka Framework", baka);
+        if (r.modId > 0) ++resolvable;
+    check("with their Nexus ids intact", resolvable > rows.size() / 2,
+          QStringLiteral("%1 of %2 rows").arg(resolvable).arg(rows.size()));
 }
 
 // 158 ids - the size of the deps dialog that exposed the name truncation.
