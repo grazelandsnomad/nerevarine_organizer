@@ -61,6 +61,16 @@ jobs:
           fi
           test -f "docs/release-notes/$proj.md" \
             || { echo "::error::docs/release-notes/$proj.md is missing"; exit 1; }
+          # That file IS the release body, and it starts life with an "_In
+          # development._" lead explaining itself to whoever edits it. 0.78
+          # published with that lead still in place, so the public release
+          # announced itself as unreleased and then explained release.yml to
+          # the reader. On a tag the lead must have become "Released <date>."
+          if [ "$GITHUB_REF_TYPE" = tag ] \
+             && grep -q '^_In development\._' "docs/release-notes/$proj.md"; then
+            echo "::error::docs/release-notes/$proj.md still has its '_In development._' lead; replace it with 'Released <date>.' before tagging"
+            exit 1
+          fi
           echo "ver=$proj" >> "$GITHUB_OUTPUT"
 
       - name: Smoke-test the Release build (headless launch)
