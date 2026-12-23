@@ -582,6 +582,47 @@ MainWindow::MainWindow(QWidget *parent)
                         tintText(m_lodsBtn, QColor(QStringLiteral("#c0392b")), filled);
                 }
             });
+    // The Deploy button follows the same signal, and says the same two things
+    // the orange banner says - except that it is also there when there is
+    // nothing to say, which is the whole reason it exists. A redeploy you can
+    // only reach while something is already wrong is not a redeploy you can
+    // reach. Clickable in both states: deploying an unchanged list moves no
+    // files now, so the quiet case costs a confirmation and nothing else.
+    connect(m_deployFlow, &DeployFlow::deployStateChanged, this, [this] {
+        if (!m_actDeployTb) return;
+        const bool behind = !m_deployFlow->everDeployed() || m_deployFlow->deployIsStale();
+        // On change only: this fires on every save and every profile switch,
+        // and the LODs button next to it logs its state the same way. It is
+        // also the only way to see what the button says from a headless run,
+        // since nothing builds a MainWindow in the tests.
+        const int now = behind ? (m_deployFlow->everDeployed() ? 1 : 2) : 0;
+        if (now != m_lastDeployBtnState)
+            qCInfo(logging::lcTools).nospace()
+                << "deploy: button=" << (now == 0 ? "current" : now == 1 ? "stale" : "never");
+        m_lastDeployBtnState = now;
+        if (behind) {
+            const int n = deployableModCount(m_model.all());
+            m_actDeployTb->setText(n > 0 ? T(Tk::toolbar_deploy_count).arg(n)
+                                         : T(Tk::toolbar_deploy));
+            m_actDeployTb->setToolTip(m_deployFlow->everDeployed()
+                                          ? T(Tk::toolbar_deploy_tip_stale)
+                                          : T(Tk::toolbar_deploy_tip_never));
+        } else {
+            m_actDeployTb->setText(T(Tk::toolbar_deploy_current));
+            m_actDeployTb->setToolTip(T(Tk::toolbar_deploy_tip_current));
+        }
+        if (m_deployBtn) {
+            static const QString filled = QStringLiteral(
+                "QToolButton { background-color: %1; color: white;"
+                "  font-weight: bold; border-radius: 4px; padding: 3px 10px; }"
+                "QToolButton:hover   { background-color: #d9473a; }"
+                "QToolButton:pressed { background-color: #962d22; }");
+            if (behind)
+                tintText(m_deployBtn, QColor(QStringLiteral("#c0392b")), filled);
+            else
+                tintText(m_deployBtn, QColor(QStringLiteral("#1a6fa8")));
+        }
+    });
     // PG Patcher follows the list too, but as presence rather than staleness:
     // the button is there when the list provides the tool and gone when it
     // does not, since a button whose only possible action is "ask me where

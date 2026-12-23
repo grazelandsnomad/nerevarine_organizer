@@ -1203,6 +1203,7 @@ private:
     QAction               *m_actWatchDownloads        = nullptr;  // Settings menu; manual-download games only  // Mirror of m_actSortLoot under Mods menu (same profile gating)
     QAction               *m_actVramCheck             = nullptr;  // Settings menu; pre-launch VRAM holders (vram_check.h)
     QAction               *m_actDeployBethesda        = nullptr;  // "Deploy to game" - Bethesda titles only (Mods menu)
+    QAction               *m_actRepairDeployment      = nullptr;  // "Repair deployment" - relinks every file (Mods menu)
     QAction               *m_actUndeployBethesda      = nullptr;  // "Remove deployed mods" - Bethesda titles only (Mods menu)
     QAction               *m_actInspectDeployment     = nullptr;  // "Inspect deployment" diagnostics - Bethesda titles only
     QAction               *m_actAddFromBethesdaNet    = nullptr;  // "Add from Bethesda.net" - games the Creations site serves
@@ -1219,6 +1220,18 @@ private:
     bool m_pgPatcherPresent = false;
     QAction *m_actGenerateLodsTb =
         nullptr; // the toolbar twin, right of "+ Separator"; grey when the LODs are current
+    // "▼ Deploy mods" on the toolbar, for any game that deploys. Before this
+    // the only thing on screen offering a deploy was the orange banner, which
+    // shows only when the list is stale or has never been deployed - so
+    // between changes there was no visible way to deploy again, and a Nexus
+    // report said exactly that. Like the LODs button it carries its state in
+    // its words and colour and stays clickable either way, because "nothing
+    // has changed" is an answer the user is allowed to ask for.
+    QAction     *m_actDeployTb = nullptr;
+    QToolButton *m_deployBtn   = nullptr;
+    // Last state the button was put into (-1 none yet, 0 current, 1 stale,
+    // 2 never), so the log line fires on a change rather than on every save.
+    int m_lastDeployBtnState = -1;
 
     // User-customizable toolbar actions - registry/visibility/customize-dialog
     // logic in ToolbarCustomization.

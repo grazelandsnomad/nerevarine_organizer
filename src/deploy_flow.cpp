@@ -206,7 +206,8 @@ static DeployOutcome  bethesdaApplyDeploy(
      const QList<bethesda_deploy::DeploySource> &sources,
      const QList<bethesda_deploy::DeploySource> &rootSources, const QString &modlistFile,
      const QStringList &loadOrder, const QString &fingerprint,
-     const bethesda_deploy::ProgressFn &progress, const QString &movedFrom);
+     const bethesda_deploy::ProgressFn &progress, const QString &movedFrom,
+     bool repair = false);
 static QString     bethesdaApplyUndeploy(const QString &id, const GameAdapter *adapter,
                                          const QString &dataDir, const QString &modlistFile,
                                          int *removedOut = nullptr);
@@ -1491,7 +1492,8 @@ bethesdaApplyDeploy(const QString &id, const GameAdapter *adapter, const QString
                     const QList<bethesda_deploy::DeploySource> &rootSources,
                     const QString &modlistFile, const QStringList &loadOrder,
                     const QString                     &fingerprint,
-                    const bethesda_deploy::ProgressFn &progress, const QString &movedFrom)
+                    const bethesda_deploy::ProgressFn &progress, const QString &movedFrom,
+                    bool repair)
 {
     QString manifestPath, backupDir;
     bethesdaStatePaths(modlistFile, manifestPath, backupDir);
@@ -1543,6 +1545,16 @@ bethesdaApplyDeploy(const QString &id, const GameAdapter *adapter, const QString
         prev = bethesda_deploy::manifestFromJson(QString::fromUtf8(prevFile.readAll()));
         prevFile.close();
     }
+    // A repair asks for all of it. Rather than a second path through apply(),
+    // this says what a repair actually means in apply()'s own terms: an entry
+    // whose recorded source is empty is UNKNOWN, never "still right", so every
+    // one of them is relinked (see DeployedFile::source). Blanking the source
+    // and nothing else is what keeps the rest honest - displacedVanilla
+    // survives, so the game's own file underneath is not backed up a second
+    // time over our link, and a path the plan no longer has is still removed
+    // and its original restored.
+    if (repair)
+        for (bethesda_deploy::DeployedFile &f : prev.files) f.source.clear();
     // Three of the generators below decide where files go by reading the
     // game's own tree - Mafia III's name route, Kingdom Come's manifests,
     // GTA V's pack list - and each has to see that tree WITHOUT our files in
@@ -2083,15 +2095,22 @@ void DeployFlow::updateDeployHint()
                        QStringLiteral("#8a4a12"));
 }
 
-// Experimental: deploy the enabled mods of a Bethesda profile into the game's
-// Data/ folder.  Bethesda engines only load content physically present there
-// (unlike OpenMW's data= paths), so a Skyrim/Oblivion mod list does nothing
-// until its files are linked in.  The heavy lifting - hardlink/symlink/copy,
-// full vanilla backup, reversible manifest - lives in bethesda_deploy; this
-// resolves the paths, gathers the load-ordered mod roots, and reports the
-// outcome.  Activation (Plugins.txt + load order) is a later phase; this only
-// places the files.
-void DeployFlow::onDeployBethesda()
+// Deploy the enabled mods of a Bethesda profile into the game's Data/ folder.
+// Bethesda engines only load content physically present there (unlike OpenMW's
+// data= paths), so a Skyrim/Oblivion mod list does nothing until its files are
+// linked in.  The heavy lifting - hardlink/symlink/copy, full vanilla backup,
+// reversible manifest - lives in bethesda_deploy; this resolves the paths,
+// gathers the load-ordered mod roots, and reports the outcome.  Activation
+// (Plugins.txt + load order) is a later phase; this only places the files.
+//
+// Both entry points are the same run. Deploy asks apply() for the difference
+// and a repair asks it for everything; the only thing that differs downstream
+// is whether the previous manifest is handed over as it was recorded or with
+// its sources blanked. See the `repair` block in bethesdaApplyDeploy.
+void DeployFlow::onDeployBethesda() { startDeploy(/*repair=*/false); }
+void DeployFlow::onRepairDeployment() { startDeploy(/*repair=*/true); }
+
+void DeployFlow::startDeploy(bool repair)
 {
     if (!m_shell.hasProfile()) return;
     if (refuseWhileToolRuns()) return;
@@ -2148,15 +2167,23 @@ void DeployFlow::onDeployBethesda()
         if (!a.reinstall) ++folders;
     }
     QString confirmText = deployText(adapter, "deploy_confirm").arg(folders).arg(dataDir);
+    // A repair is the expensive one and the user has to know that before
+    // starting it: a normal deploy on a long list moves a handful of files,
+    // this one moves every one of them.
+    if (repair)
+        confirmText = T("repair_confirm").arg(dataDir);
     if (!plan.adopt.isEmpty()) {
         confirmText += QStringLiteral("\n\n") +
                        T("deploy_confirm_creations").arg(namesAndMore(names, 3));
     }
-    if (!ui::confirm(m_shell.dialogParent(), T("deploy_title"), confirmText)) return;
+    if (!ui::confirm(m_shell.dialogParent(),
+                     repair ? T("repair_title") : T("deploy_title"), confirmText))
+        return;
 
     adoptCreations(paths, plan, /*modal=*/false,
-                   [this, id, adapter, dataDir](const AdoptionReport &adopted) {
-                       deployAfterAdoption(id, adapter, dataDir, adopted);
+                   [this, id, adapter, dataDir, repair](const AdoptionReport &adopted) {
+                       deployAfterAdoption(id, adapter, dataDir, adopted,
+                                           /*quiet=*/false, {}, repair);
                    });
 }
 
@@ -2199,7 +2226,8 @@ void DeployFlow::deployNow(bool quiet, std::function<void(const DeployReport &)>
 void DeployFlow::deployAfterAdoption(const QString &id, const GameAdapter *adapter,
                                      const QString        &dataDir,
                                      const AdoptionReport &adopted, bool quiet,
-                                     std::function<void(const DeployReport &)> then)
+                                     std::function<void(const DeployReport &)> then,
+                                     bool                                      repair)
 {
     // Gathered again: the downloads taken over just now are installed rows.
     const QList<int> order = m_shell.rowOrderForPersist();
@@ -2267,7 +2295,7 @@ void DeployFlow::deployAfterAdoption(const QString &id, const GameAdapter *adapt
     async::guarded(
         this,
         [id, adapter, dataDir, sources, rootSources, modlistFile, loadOrder, fingerprint,
-         progressCell, movedFrom](DeployFlow *) -> DeployOutcome {
+         progressCell, movedFrom, repair](DeployFlow *) -> DeployOutcome {
             return bethesdaApplyDeploy(
                 id, adapter, dataDir, sources, rootSources, modlistFile, loadOrder,
                 fingerprint,
@@ -2275,7 +2303,7 @@ void DeployFlow::deployAfterAdoption(const QString &id, const GameAdapter *adapt
                     progressCell->store((qint64(done) << 32) | quint32(total),
                                         std::memory_order_relaxed);
                 },
-                movedFrom);
+                movedFrom, repair);
         },
         [adopted, quiet, then](DeployFlow *self, const DeployOutcome &out) {
             if (self->m_deployProgressTimer) self->m_deployProgressTimer->stop();

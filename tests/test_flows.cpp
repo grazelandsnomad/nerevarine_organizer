@@ -260,6 +260,20 @@ void testDeployFlowFingerprintAndQuietPaths()
     shell.modelStore.setRole(1, Qt::CheckStateRole, int(Qt::Checked));
     check("ticking a mod changes it", flow.deployFingerprint() != expected);
 
+    // The toolbar's Deploy button has no state of its own: it recomputes from
+    // everDeployed()/deployIsStale() every time this fires, so the signal has
+    // to fire on the quiet paths too. It is emitted ahead of updateDeployHint's
+    // own early returns for exactly that reason, and a button that stops being
+    // told would just keep whatever words it last had.
+    int states = 0;
+    QObject::connect(&flow, &DeployFlow::deployStateChanged, &flow,
+                     [&states] { ++states; });
+    flow.updateDeployHint();
+    check("a re-evaluation reports the deploy state", states == 1,
+          QString::number(states));
+    check("nothing is deployed, so the button has something to offer",
+          !flow.everDeployed() && !flow.deployIsStale());
+
     // Nothing to say and nowhere to say it: no banner, no profile, no rows
     // (an installed mod whose folder is missing IS a launch warning, and the
     // dialog it opens has no one to answer it here).
@@ -268,6 +282,8 @@ void testDeployFlowFingerprintAndQuietPaths()
     flow.updateDeployHint();
     flow.scheduleDeployHint();
     check("without a profile the hint is quiet", shell.sticky == StickyKind::ViewSort);
+    check("but the state is still reported, so the button keeps up", states == 2,
+          QString::number(states));
     check("and a launch with nothing to warn about goes ahead", flow.confirmLaunchIfWarnings());
     check("the runtime probe of no profile is empty", !flow.gameRuntimeProbe().game.valid);
 }
