@@ -2481,6 +2481,49 @@ static void testSekiroClassification()
 // game's name: Wuchang ships as Project_Plague and Hogwarts Legacy as
 // Phoenix. Get it wrong and the deploy writes into a folder the engine never
 // opens, and says it worked.
+// Elden Ring and the RE Engine games: one family each, both overlaying the
+// folder that holds the program. The values pinned here are the ones a guess
+// gets wrong - Capcom's folder names in particular, where Resident Evil 4
+// installs to a name carrying TWO spaces and Resident Evil 3 to plain "RE3".
+static void testOverlayGameFolders()
+{
+    std::cout << "\n[Elden Ring and RE Engine: overlay the exe's own folder]\n";
+    struct Want { const char *id, *folder, *exe, *appid; };
+    static const Want kWant[] = {
+        {"eldenring",     "ELDEN RING",                      "Game/eldenring.exe", "1245620"},
+        {"residentevil2", "RESIDENT EVIL 2  BIOHAZARD RE2",  "re2.exe",            "883710"},
+        {"residentevil3", "RE3",                             "re3.exe",            "952060"},
+        {"residentevil4", "RESIDENT EVIL 4  BIOHAZARD RE4",  "re4.exe",            "2050650"},
+        {"devilmaycry5",  "Devil May Cry 5",                 "DevilMayCry5.exe",   "601150"},
+    };
+    for (const Want &w : kWant) {
+        const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(w.id));
+        check("adapter exists", a != nullptr, QLatin1String(w.id));
+        if (!a) continue;
+        check("Steam app id", a->steamAppId() == QLatin1String(w.appid),
+              a->steamAppId(), QLatin1String(w.appid));
+        check("Steam folder, exactly as Steam spells it",
+              a->steamLayout().folder == QLatin1String(w.folder),
+              a->steamLayout().folder, QLatin1String(w.folder));
+        check("launch exe", a->steamLayout().exe == QLatin1String(w.exe),
+              a->steamLayout().exe, QLatin1String(w.exe));
+        check("deploys into the exe's own folder, and overlays it",
+              a->dataSubdir() == QStringLiteral(".") && a->overlayDeploy(),
+              a->dataSubdir());
+        check("no plugin list", a->loadOrderStyle() == LoadOrderStyle::Unknown);
+        check("no archive ini",
+              a->archiveConfig().style == GameAdapter::ArchiveConfig::Style::None);
+    }
+    // Capcom's two spaces are a real thing and easy to "tidy" away by hand.
+    const GameAdapter *re4 = GameAdapterRegistry::find(QStringLiteral("residentevil4"));
+    check("RE4's folder really does carry a double space",
+          re4 && re4->steamLayout().folder.contains(QStringLiteral("4  BIOHAZARD")));
+    // Elden Ring deliberately does NOT launch the anti-cheat wrapper.
+    const GameAdapter *er = GameAdapterRegistry::find(QStringLiteral("eldenring"));
+    check("Elden Ring starts the game, not start_protected_game.exe",
+          er && !er->steamLayout().exe.contains(QStringLiteral("protected")));
+}
+
 static void testUnrealPakModGames()
 {
     std::cout << "\n[Unreal .pak games: the Paks path is a codename, not the title]\n";
@@ -3177,6 +3220,7 @@ static void run_game_adapters()
     adapters_section::testEnderalClassification();
     adapters_section::testDarkSouls2Classification();
     adapters_section::testSekiroClassification();
+    adapters_section::testOverlayGameFolders();
     adapters_section::testUnrealPakModGames();
     adapters_section::testCyberpunkClassification();
     adapters_section::testMafia3Classification();

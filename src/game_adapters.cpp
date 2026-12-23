@@ -1456,6 +1456,96 @@ public:
     }
 };
 
+// Elden Ring, read off this machine's install on 2026-12-23. Same bargain as
+// the Souls games: no plugin system, content in Data0-3.bhd/bdt beside the
+// program, so a mod is its files overlaid into that folder. dataSubdir is
+// relative to the folder holding the exe, and everything here lives one level
+// down in Game/, so "." lands in Game/ exactly as it should.
+//
+// The exe is the decision worth explaining. Steam's own records launch
+// Game/start_protected_game.exe, which starts EasyAntiCheat and then the
+// game, and both files are really there. A modded Elden Ring must not go
+// through EAC: it refuses modified game files, and playing online with mods
+// risks the account. Every mod setup for this game, Mod Engine 2 included,
+// runs the game binary directly, so Start does too.
+class EldenRingAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("eldenring"); }
+    QString displayName() const override { return QStringLiteral("Elden Ring"); }
+    QString steamAppId()  const override { return QStringLiteral("1245620"); }
+    QString dataSubdir()  const override { return QStringLiteral("."); }
+    SteamLayout steamLayout() const override {
+        return {"ELDEN RING", "Game/eldenring.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"elden", "ring"}; }
+};
+
+// -- Capcom RE Engine ---------------------------------------------------
+//
+// One shape for all four: the engine reads its content from .pak files beside
+// the program, and a mod is another .pak named so it sorts after the game's
+// own (re_chunk_000.pak.patch_001.pak and up). REFramework, which most script
+// mods want, is a dinput8.dll and a reframework/ folder in the same place. So
+// the mod's top level IS the game folder's top level and the deploy overlays
+// it, the same as the Souls games above.
+//
+// Ids, folders and exes are Steam's own records, read from this machine's
+// appinfo cache on 2026-12-23 (scratch/steam-appinfo/appinfo.py). Two of the
+// folders are worth seeing before believing:
+//
+//   RESIDENT EVIL 4  BIOHAZARD RE4     <- two spaces, not one
+//   RE3                                <- not "Resident Evil 3"
+//
+// None is installed here, so all four stay unpinned.
+class ReEngineAdapter : public GameAdapter {
+public:
+    QString dataSubdir() const override { return QStringLiteral("."); }
+};
+
+class ResidentEvil2Adapter : public ReEngineAdapter {
+public:
+    QString id()          const override { return QStringLiteral("residentevil2"); }
+    QString displayName() const override { return QStringLiteral("Resident Evil 2 (2019)"); }
+    QString steamAppId()  const override { return QStringLiteral("883710"); }
+    SteamLayout steamLayout() const override {
+        return {"RESIDENT EVIL 2  BIOHAZARD RE2", "re2.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"resident", "evil", "2"}; }
+};
+
+class ResidentEvil3Adapter : public ReEngineAdapter {
+public:
+    QString id()          const override { return QStringLiteral("residentevil3"); }
+    QString displayName() const override { return QStringLiteral("Resident Evil 3 (2020)"); }
+    QString steamAppId()  const override { return QStringLiteral("952060"); }
+    SteamLayout steamLayout() const override {
+        return {"RE3", "re3.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"resident", "evil", "3"}; }
+};
+
+class ResidentEvil4Adapter : public ReEngineAdapter {
+public:
+    QString id()          const override { return QStringLiteral("residentevil4"); }
+    QString displayName() const override { return QStringLiteral("Resident Evil 4 (2023)"); }
+    QString steamAppId()  const override { return QStringLiteral("2050650"); }
+    SteamLayout steamLayout() const override {
+        return {"RESIDENT EVIL 4  BIOHAZARD RE4", "re4.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"resident", "evil", "4"}; }
+};
+
+class DevilMayCry5Adapter : public ReEngineAdapter {
+public:
+    QString id()          const override { return QStringLiteral("devilmaycry5"); }
+    QString displayName() const override { return QStringLiteral("Devil May Cry 5"); }
+    QString steamAppId()  const override { return QStringLiteral("601150"); }
+    SteamLayout steamLayout() const override {
+        return {"Devil May Cry 5", "DevilMayCry5.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"devil", "may", "cry"}; }
+};
+
 // -- Cold Symmetry ------------------------------------------------------
 class MortalShellAdapter : public GameAdapter {
 public:
@@ -1624,6 +1714,11 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<DarkSouls2SOTFSAdapter>());
         out->push_back(std::make_unique<DarkSouls3Adapter>());
         out->push_back(std::make_unique<SekiroAdapter>());
+        out->push_back(std::make_unique<EldenRingAdapter>());
+        out->push_back(std::make_unique<ResidentEvil2Adapter>());
+        out->push_back(std::make_unique<ResidentEvil3Adapter>());
+        out->push_back(std::make_unique<ResidentEvil4Adapter>());
+        out->push_back(std::make_unique<DevilMayCry5Adapter>());
         out->push_back(std::make_unique<WuchangAdapter>());
         out->push_back(std::make_unique<EnotriaAdapter>());
         out->push_back(std::make_unique<HogwartsLegacyAdapter>());
