@@ -7,6 +7,7 @@
 #include "separator_theme.h"
 #include <QPainter>
 #include <QApplication>
+#include <QLineEdit>
 #include <QAbstractItemView>
 #include <QDateTime>
 #include <QEvent>
@@ -1301,4 +1302,67 @@ QSize ModListDelegate::sizeHint(const QStyleOptionViewItem &option,
     if (mod_row::isInstalling(index))
         return QSize(0, h + 16); // room for progress bar
     return QSize(0, h + 8);
+}
+
+// --- Inline rename (F2) ------------------------------------------------
+
+int ModListDelegate::statusLeft(const QStyleOptionViewItem &option) const
+{
+    // Same walk right-to-left paint() does; see the column block there.
+    const int videoW   = m_colVis.videoReview ? m_colVis.wVideoReview : 0;
+    const int sizeW    = m_colVis.size    ? m_colVis.wSize    : 0;
+    const int annotW   = m_colVis.annot   ? m_colVis.wAnnot   : 0;
+    const int relTimeW = m_colVis.relTime ? m_colVis.wRelTime : 0;
+    const int dateW    = m_colVis.date    ? m_colVis.wDate    : 0;
+    const int statusW  = m_colVis.status  ? m_colVis.wStatus  : 0;
+    return option.rect.right()
+           - (videoW + sizeW + annotW + relTimeW + dateW + statusW);
+}
+
+QRect ModListDelegate::nameRect(const QStyleOptionViewItem &option,
+                                const QModelIndex &index) const
+{
+    QRect r = option.rect;
+    r.setRight(qMax(statusLeft(option), r.left() + 40));
+
+    if (mod_row::isSeparator(index)) {
+        // Past the +/- toggle, or past the section's update arrow when it
+        // has one, with the same 8 px gap the title is drawn with.
+        const bool sectionUpdate = index.data(ModRole::SepHasUpdate).toBool();
+        const int from = sectionUpdate ? separatorUpdateRect(option).right()
+                                       : separatorCollapseRect(option).right();
+        r.setLeft(from + 8);
+        return r;
+    }
+
+    // A mod: ask the style where it puts the label, so the editor clears the
+    // checkbox exactly as the text does, indent and all.
+    QStyleOptionViewItem nameOpt = option;
+    nameOpt.rect = r;
+    if (index.data(ModRole::HasInListDependency).toBool())
+        nameOpt.rect.setLeft(nameOpt.rect.left() + kDepIndentPx);
+    nameOpt.features |= QStyleOptionViewItem::HasCheckIndicator;
+    const QWidget *w = option.widget;
+    const QRect text = (w ? w->style() : QApplication::style())
+        ->subElementRect(QStyle::SE_ItemViewItemText, &nameOpt, w);
+    r.setLeft(text.isValid() ? text.left() : nameOpt.rect.left());
+    return r;
+}
+
+void ModListDelegate::updateEditorGeometry(QWidget *editor,
+                                           const QStyleOptionViewItem &option,
+                                           const QModelIndex &index) const
+{
+    editor->setGeometry(nameRect(option, index));
+}
+
+void ModListDelegate::setModelData(QWidget *editor, QAbstractItemModel *model,
+                                   const QModelIndex &index) const
+{
+    // Deliberately not QStyledItemDelegate::setModelData: writing EditRole
+    // sets the display name alone. The window owns what a name means.
+    Q_UNUSED(model);
+    if (auto *line = qobject_cast<QLineEdit *>(editor))
+        emit const_cast<ModListDelegate *>(this)
+            ->renameCommitted(index, line->text());
 }

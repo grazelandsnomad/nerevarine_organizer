@@ -40,7 +40,10 @@ Qt::ItemFlags ModlistModel::flags(const QModelIndex &index) const
     const ModEntry &e = m_entries[index.row()];
     Qt::ItemFlags f = e.itemFlags;
     if (e.isSeparator()) f &= ~Qt::ItemIsUserCheckable;
-    return f;
+    // Every row can be renamed in place (F2). The view keeps its edit
+    // triggers at None, so nothing opens an editor by accident - a
+    // double-click still belongs to the edit dialog.
+    return f | Qt::ItemIsEditable;
 }
 
 Qt::DropActions ModlistModel::supportedDropActions() const { return Qt::MoveAction; }

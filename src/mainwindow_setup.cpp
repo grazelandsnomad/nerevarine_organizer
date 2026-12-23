@@ -1134,6 +1134,11 @@ void MainWindow::setupCentralWidget()
     m_modList->setDragDropMode(QAbstractItemView::InternalMove);
     m_modList->setDefaultDropAction(Qt::MoveAction);
     m_modList->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    // Rows are editable (F2 renames in place), so the triggers have to say
+    // None explicitly: Qt's default is DoubleClicked | EditKeyPressed, and a
+    // double-click already belongs to the edit dialog. F2 and the context
+    // menu call edit(index), which opens an editor whatever the triggers say.
+    m_modList->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_modList->setContextMenuPolicy(Qt::CustomContextMenu);
     m_modList->setSpacing(1);
     m_modList->setAlternatingRowColors(true);
@@ -1145,6 +1150,11 @@ void MainWindow::setupCentralWidget()
             this, &MainWindow::onItemDoubleClicked);
     connect(m_modList, &ModListView::currentItemChanged,
             this, &MainWindow::onCurrentModChanged);
+
+    connect(m_delegate, &ModListDelegate::renameCommitted, this,
+            [this](const QModelIndex &idx, const QString &text) {
+        applyRowRename(m_modList->itemFromIndex(idx), text);
+    });
 
     connect(m_delegate, &ModListDelegate::separatorCollapseToggleClicked, this,
             [this](const QModelIndex &idx){

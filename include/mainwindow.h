@@ -518,6 +518,11 @@ private:
         dataFoldersOf(const QString &modPath) const;
     void chooseDataFolders(const QString &modPath);
     void onEditSeparator(ModRow item);
+    // F2, and the context menu's Rename: open the in-place editor on a row.
+    void beginInlineRename(ModRow item);
+    // Commit one: what the typed name means comes from mod_row::renameFor,
+    // so the inline editor and the two dialogs agree.
+    void applyRowRename(ModRow item, const QString &typed);
 
     // (installLocalArchive is public: so the inline ModListWidget drop handler
     // can queue-dispatch to it without a friend.)

@@ -26,6 +26,7 @@
 #include <QStringList>
 #include <QAction>
 #include <QLineEdit>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QStyle>
 #include <QStyleOptionViewItem>
@@ -247,8 +248,13 @@ void testRowHandlesAndTheView()
     check("so does a check state", !m.at(0).checked && a->checkState() == Qt::Unchecked);
     a->setToolTip(QStringLiteral("tip"));
     a->setFlags(Qt::ItemIsEnabled);
+    // The model adds ItemIsEditable to every row (F2 renames in place), so
+    // what comes back is what was set plus that. Deliberately not done by
+    // changing the default flags: five places build entries with explicit
+    // itemFlags - placeholders, imports and both separator builders - and
+    // the separators are exactly the rows F2 has to reach.
     check("tool tip and flags too", a->toolTip() == QStringLiteral("tip")
-                                    && a->flags() == Qt::ItemIsEnabled
+                                    && a->flags() == (Qt::ItemIsEnabled | Qt::ItemIsEditable)
                                     && m.index(0).data(Qt::ToolTipRole).toString() == QStringLiteral("tip"));
 
     a->setHidden(true);
@@ -651,6 +657,145 @@ void testMoveCollapsedSections()
 
 } // namespace
 
+// What F2 does with the name you type, and the one rule the two dialogs
+// share with it.
+void testRenameRule()
+{
+    std::cout << "\ntestRenameRule\n";
+
+    ModEntry m = mod(QStringLiteral("Immersive Armors"));
+    m.modPath = QStringLiteral("/mnt/mods/Immersive Armors");
+
+    auto r = mod_row::renameFor(m, QStringLiteral("Armaduras inmersivas"));
+    check("a new name is stored as the custom name",
+          r.apply && r.display == QStringLiteral("Armaduras inmersivas")
+          && r.customName.toString() == QStringLiteral("Armaduras inmersivas"));
+
+    r = mod_row::renameFor(m, QStringLiteral("  Armaduras  "));
+    check("and it is trimmed",
+          r.display == QStringLiteral("Armaduras"));
+
+    r = mod_row::renameFor(m, QStringLiteral("Immersive Armors"));
+    check("typing the folder's own name clears the custom name",
+          r.apply && r.display == QStringLiteral("Immersive Armors")
+          && !r.customName.isValid());
+
+    r = mod_row::renameFor(m, QString());
+    check("and so does clearing the field, which restores the folder",
+          r.apply && r.display == QStringLiteral("Immersive Armors")
+          && !r.customName.isValid());
+
+    ModEntry s = sep(QStringLiteral("F4SE mods"));
+    r = mod_row::renameFor(s, QStringLiteral("Mods de F4SE"));
+    check("a separator takes the title as given",
+          r.apply && r.display == QStringLiteral("Mods de F4SE"));
+    check("and never carries a custom name", !r.customName.isValid());
+
+    r = mod_row::renameFor(s, QStringLiteral("   "));
+    check("an empty separator title is refused, not applied",
+          !r.apply && r.display == QStringLiteral("F4SE mods"));
+
+    // A separator has no folder to fall back to; a mod with no folder yet
+    // (a failed or queued install) must not be handed an empty name either.
+    ModEntry pending = mod(QStringLiteral("Downloading..."));
+    r = mod_row::renameFor(pending, QString());
+    check("a mod with no folder clears to an empty display, not a crash",
+          r.apply && r.display.isEmpty() && !r.customName.isValid());
+}
+
+// The edit pipeline itself: F2 calls edit(index), and what comes back is a
+// line edit over the name column that reports the typed text instead of
+// writing it.
+void testInlineRenameEditor()
+{
+    std::cout << "\ntestInlineRenameEditor\n";
+    ModlistModel model;
+    model.append(mod(QStringLiteral("Immersive Armors")));
+
+    ModListView view;
+    view.setModel(&model);
+    ModListDelegate delegate(&view);
+    view.setItemDelegate(&delegate);
+    view.setEditTriggers(QAbstractItemView::NoEditTriggers);
+    view.resize(600, 80);
+
+    QString got;
+    QObject::connect(&delegate, &ModListDelegate::renameCommitted,
+                     [&](const QModelIndex &, const QString &t) { got = t; });
+
+    const QModelIndex idx = model.index(0);
+    check("a double-click trigger is off, so the dialog keeps it",
+          !(view.editTriggers() & QAbstractItemView::DoubleClicked));
+
+    view.edit(idx);
+    auto *line = view.viewport()->findChild<QLineEdit *>();
+    check("edit(index) opens a line edit", line != nullptr);
+    if (!line) return;
+    check("prefilled with the name on the row",
+          line->text() == QStringLiteral("Immersive Armors"), line->text());
+
+    // It must sit over the name, not over the columns on the right.
+    QStyleOptionViewItem opt;
+    opt.rect   = QRect(0, 0, 600, 26);
+    opt.widget = &view;
+    opt.features = QStyleOptionViewItem::HasCheckIndicator
+                 | QStyleOptionViewItem::HasDisplay;
+    delegate.updateEditorGeometry(line, opt, idx);
+    const QRect box = line->geometry();
+    const QRect check_ =
+        view.style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator,
+                                     &opt, &view);
+    check("the editor clears the checkbox", box.left() >= check_.right(),
+          QString::number(box.left()));
+    check("and stops before the right-hand columns",
+          box.right() < opt.rect.right(), QString::number(box.right()));
+
+    // Enter commits - but Qt does it through a QUEUED call, and the
+    // delegate's filter returns false, so the key carries on up to the
+    // list. That is why the window must ask isEditing() before reading a
+    // Return as "open the mod's dialog"; without it, confirming a rename
+    // opened the dialog instead.
+    check("the view reports itself as editing", view.isEditing());
+    line->setText(QStringLiteral("Armaduras inmersivas"));
+    QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    QApplication::sendEvent(line, &enter);
+    check("nothing has committed yet: Qt queues it", got.isEmpty(), got);
+    QCoreApplication::processEvents();
+    check("and once the queue runs, Return commits the typed name",
+          got == QStringLiteral("Armaduras inmersivas"), got);
+    check("the editor is closed afterwards", !view.isEditing());
+
+    got.clear();
+    view.edit(idx);
+    line = view.viewport()->findChild<QLineEdit *>();
+    if (!line) return;
+    line->setText(QStringLiteral("Armaduras inmersivas"));
+    delegate.setModelData(line, &model, idx);
+    check("committing reports the typed name", got == QStringLiteral("Armaduras inmersivas"), got);
+    check("and does NOT write it to the model itself - the window decides "
+          "what a name means",
+          model.at(0).displayName == QStringLiteral("Immersive Armors"));
+    check("so the custom name is untouched here", model.at(0).customName.isEmpty());
+}
+
+// The rows have to be editable for any of the above to be reachable.
+void testRowsAreEditable()
+{
+    std::cout << "\ntestRowsAreEditable\n";
+    ModlistModel model;
+    model.append(mod(QStringLiteral("A Mod")));
+    model.append(sep(QStringLiteral("A Separator")));
+
+    const Qt::ItemFlags fm = model.flags(model.index(0));
+    const Qt::ItemFlags fs = model.flags(model.index(1));
+    check("a mod is editable", fm & Qt::ItemIsEditable);
+    check("a separator is editable too", fs & Qt::ItemIsEditable);
+    check("a mod is still checkable", fm & Qt::ItemIsUserCheckable);
+    check("a separator is still not", !(fs & Qt::ItemIsUserCheckable));
+    check("and nothing outside the rows became editable",
+          !(model.flags(QModelIndex()) & Qt::ItemIsEditable));
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", QByteArray("offscreen"));
@@ -666,6 +811,9 @@ int main(int argc, char **argv)
     testFilterBarCountsTheStarAsAFilterAndClearsBoth();
     testIndentedModCheckboxTogglesOnLeftClick();
     testMoveCollapsedSections();
+    testRenameRule();
+    testRowsAreEditable();
+    testInlineRenameEditor();
 
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;

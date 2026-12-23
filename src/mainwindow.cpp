@@ -880,6 +880,15 @@ MainWindow::MainWindow(QWidget *parent)
 
 bool MainWindow::eventFilter(QObject *obj, QEvent *event)
 {
+    // While a name is being edited in place, every key belongs to the
+    // editor. A QLineEdit does not accept Return, so it bubbles up to the
+    // list and this filter read it as "open the mod's dialog": pressing
+    // Enter to confirm a rename opened the dialog instead (2026-12-23).
+    // Delete would have reached onRemoveSelected the same way.
+    if ((obj == m_modList || obj == m_modList->viewport())
+        && event->type() == QEvent::KeyPress && m_modList->isEditing())
+        return QMainWindow::eventFilter(obj, event);
+
     if (obj == m_modList && event->type() == QEvent::KeyPress) {
         auto *ke = static_cast<QKeyEvent *>(event);
         if (ke->key() == Qt::Key_Delete && !m_modList->selectedItems().isEmpty()) {
@@ -890,6 +899,15 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *event)
                 && !m_modList->selectedItems().isEmpty()) {
             onItemDoubleClicked(m_modList->selectedItems().first());
             return true;
+        }
+        // Rename in place. Handled here rather than through Qt's
+        // EditKeyPressed trigger, which is Return on macOS - and Return is
+        // the dialog, right above.
+        if (ke->key() == Qt::Key_F2) {
+            if (ModRow cur = m_modList->currentItem()) {
+                beginInlineRename(cur);
+                return true;
+            }
         }
         // A Bethesda.net Creation page on the clipboard becomes a row; any
         // other paste is nobody's here and goes on untouched.

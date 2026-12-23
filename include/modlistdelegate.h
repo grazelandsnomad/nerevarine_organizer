@@ -21,6 +21,16 @@ public:
                const QModelIndex &index) const override;
     QSize sizeHint(const QStyleOptionViewItem &option,
                    const QModelIndex &index) const override;
+    // F2 renames in place. The editor is put over the name only - the
+    // columns to its right keep showing - and the typed name is reported
+    // rather than written: a plain EditRole write would set the display
+    // name and leave CustomName behind, so the rename would be gone on the
+    // next load, with no undo step and no save.
+    void updateEditorGeometry(QWidget *editor,
+                              const QStyleOptionViewItem &option,
+                              const QModelIndex &index) const override;
+    void setModelData(QWidget *editor, QAbstractItemModel *model,
+                      const QModelIndex &index) const override;
     bool helpEvent(QHelpEvent *event, QAbstractItemView *view,
                    const QStyleOptionViewItem &option,
                    const QModelIndex &index) override;
@@ -49,6 +59,9 @@ signals:
     void videoReviewClicked(const QString &url);
     // The amber superseded-file mark: opens the row's Nexus page.
     void supersededMarkClicked(const QString &nexusUrl);
+    // An inline rename was committed. The window decides what the name
+    // means (mod_row::renameFor), takes the undo step and saves.
+    void renameCommitted(const QModelIndex &index, const QString &text);
 
 protected:
     bool editorEvent(QEvent *event, QAbstractItemModel *model,
@@ -56,6 +69,15 @@ protected:
                      const QModelIndex &index) override;
 
 private:
+    // The strip the name is drawn in: from the text's left edge (past the
+    // checkbox, past the dependency indent) or past a separator's toggle,
+    // to where the status column starts. The rename editor is placed here,
+    // so it cannot drift from the text it replaces.
+    QRect nameRect(const QStyleOptionViewItem &option,
+                   const QModelIndex &index) const;
+    // Where the columns on the right begin, measured from m_colVis.
+    int statusLeft(const QStyleOptionViewItem &option) const;
+
     // Icon rects in the name zone (slots measured from the left edge of the status column).
     // Slot 0 (rightmost): update-available arrow.
     // Slot 1: conflict warning triangle.

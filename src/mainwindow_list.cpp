@@ -398,12 +398,41 @@ void MainWindow::onEditSeparator(ModRow item)
                 item->data(ModRole::BgColor).value<QColor>(),
                 item->data(ModRole::FgColor).value<QColor>());
     if (dlg.exec() != QDialog::Accepted) return;
-    QString name = dlg.separatorName().trimmed();
-    if (name.isEmpty()) return;
+    // The name follows the shared rule (an empty title is refused); the
+    // colours are this dialog's own.
+    const mod_row::Rename rn =
+        mod_row::renameFor(item.entry(), dlg.separatorName());
+    if (!rn.apply) return;
     m_undoStack->pushUndo();
-    item->setText(name);
+    item->setText(rn.display);
     item->setData(ModRole::BgColor, dlg.backgroundColor());
     item->setData(ModRole::FgColor, dlg.fontColor());
+    m_modList->update(m_modList->indexFromItem(item));
+    saveModList();
+}
+
+void MainWindow::beginInlineRename(ModRow item)
+{
+    if (!item) return;
+    m_modList->setCurrentItem(item);
+    m_modList->edit(m_modList->indexFromItem(item));
+}
+
+void MainWindow::applyRowRename(ModRow item, const QString &typed)
+{
+    if (!item) return;
+    const mod_row::Rename r = mod_row::renameFor(item.entry(), typed);
+    if (!r.apply) return;
+    // Nothing changed: no undo step for an F2 the user pressed Enter on
+    // without typing.
+    if (r.display == item->text()
+        && r.customName == item->data(ModRole::CustomName))
+        return;
+
+    m_undoStack->pushUndo();
+    item->setText(r.display);
+    if (mod_row::isMod(item))
+        item->setData(ModRole::CustomName, r.customName);
     m_modList->update(m_modList->indexFromItem(item));
     saveModList();
 }
@@ -1163,6 +1192,16 @@ void MainWindow::onContextMenu(const QPoint &pos)
 
     if (item) {
         bool isSep = mod_row::isSeparator(item);
+        // Rename, on both kinds of row. The shortcut is shown, not bound:
+        // this menu is built fresh on every right-click and thrown away
+        // after, so its actions never reach the window and cannot race the
+        // F2 in eventFilter.
+        {
+            auto *ren = menu.addAction(T("ctx_rename"), this,
+                                       [this, item]{ beginInlineRename(item); });
+            ren->setShortcut(QKeySequence(Qt::Key_F2));
+            ren->setShortcutVisibleInContextMenu(true);
+        }
         if (isSep) {
             menu.addAction(T("ctx_edit_separator"), this,
                 [this, item]{ onEditSeparator(item); });
@@ -2234,13 +2273,13 @@ void MainWindow::onItemDoubleClicked(ModRow item)
         if (!videoUrl.isEmpty() && !QUrl(videoUrl).isValid())
             videoUrl.clear();
 
-        if (newName.isEmpty() || newName == fi.fileName()) {
-            item->setText(fi.fileName());
-            item->setData(ModRole::CustomName, QVariant());
-        } else {
-            item->setText(newName);
-            item->setData(ModRole::CustomName, newName);
-        }
+        // Same rule F2 uses: empty, or the folder's own name, is a reset.
+        // This dialog keeps its own undo step (it writes the annotation and
+        // the URLs in the same breath) so it does not go through
+        // applyRowRename - only the meaning is shared.
+        const mod_row::Rename rn = mod_row::renameFor(item.entry(), newName);
+        item->setText(rn.display);
+        item->setData(ModRole::CustomName, rn.customName);
         item->setData(ModRole::Annotation, annot);
         if (!videoUrl.isEmpty())
             item->setData(ModRole::VideoUrl, videoUrl);

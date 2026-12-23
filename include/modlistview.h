@@ -48,6 +48,12 @@ public:
     [[nodiscard]] QList<ModRow> selectedItems() const;
     void setRowSelected(const ModRow &row, bool selected);
 
+    // An inline rename is open. QAbstractItemView::state() is protected, and
+    // the window needs the answer: a QLineEdit does not accept Return, so
+    // the key bubbles up to this widget, where the window's filter would
+    // read it as "open the mod's dialog" instead of "commit the name".
+    [[nodiscard]] bool isEditing() const { return state() == EditingState; }
+
     [[nodiscard]] ModRow      itemAt(const QPoint &p) const;
     [[nodiscard]] QRect       visualItemRect(const ModRow &row) const;
     [[nodiscard]] QModelIndex indexFromItem(const ModRow &row) const;

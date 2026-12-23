@@ -12,6 +12,7 @@
 #include "modroles.h"
 #include "modrow.h"
 
+#include <QFileInfo>
 #include <QLatin1String>
 #include <QModelIndex>
 #include <QUuid>
@@ -71,6 +72,32 @@ inline InstallStatus installStatusOf(const ModEntry &e) { return InstallStatus(e
 inline void setInstallStatus(ModEntry &e, InstallStatus status) { e.installStatus = int(status); }
 inline bool isInstalled(const ModEntry &e)  { return e.isInstalled(); }
 inline bool isInstalling(const ModEntry &e) { return e.isInstalling(); }
+
+// What a typed name means for a row - the one definition, shared by the
+// edit dialog, the separator dialog and F2 in the list.
+//
+// A mod shows its folder name until it is given a custom one, so a name
+// equal to the folder (or an empty one) is not a rename but a reset: it
+// clears CustomName and the row goes back to showing the folder. A
+// separator has no folder to fall back to, so an empty title is refused
+// and the row is left as it was.
+struct Rename {
+    QString  display;      // what the row should show
+    QVariant customName;   // CustomName to store; invalid clears it
+    bool     apply;        // false: the typed name means "leave it alone"
+};
+
+inline Rename renameFor(const ModEntry &e, const QString &typed)
+{
+    const QString name = typed.trimmed();
+    if (isSeparator(e))
+        return {name.isEmpty() ? e.displayName : name, QVariant(),
+                !name.isEmpty()};
+    const QString folder = QFileInfo(e.modPath).fileName();
+    if (name.isEmpty() || name == folder)
+        return {folder, QVariant(), true};
+    return {name, name, true};
+}
 
 // And of a model index, for the delegate, which paints from the index.
 inline bool isMod(const QModelIndex &index)
