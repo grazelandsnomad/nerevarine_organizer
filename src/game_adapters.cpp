@@ -1546,6 +1546,27 @@ public:
     QStringList lutrisTokens() const override { return {"devil", "may", "cry"}; }
 };
 
+// -- Ryu Ga Gotoku ------------------------------------------------------
+// Read off this machine's install on 2026-12-23, and the layout is the whole
+// reason this needed reading: the game is not at the top of its own folder.
+// Steam's installdir is "Yakuza Kiwami R", and inside it everything lives
+// under runtime/media/ - yakuzakiwami_r.exe, startup.exe and the data beside
+// them. dataSubdir is relative to the folder holding the exe, so "." puts a
+// mod in runtime/media/, which is where the engine and Ryu Mod Manager both
+// look. Guessing "Yakuza Kiwami" for the folder, or an exe at the root,
+// would have missed on both counts.
+class YakuzaKiwamiAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("yakuzakiwami"); }
+    QString displayName() const override { return QStringLiteral("Yakuza Kiwami"); }
+    QString steamAppId()  const override { return QStringLiteral("3717330"); }
+    QString dataSubdir()  const override { return QStringLiteral("."); }
+    SteamLayout steamLayout() const override {
+        return {"Yakuza Kiwami R", "runtime/media/yakuzakiwami_r.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"yakuza", "kiwami"}; }
+};
+
 // -- Cold Symmetry ------------------------------------------------------
 class MortalShellAdapter : public GameAdapter {
 public:
@@ -1637,6 +1658,23 @@ public:
     }
 };
 
+// The one in this family that did not need Steam's records taken on faith:
+// it is installed here, and SHf/Content/Paks is really on disk, so the
+// codename is observed rather than inferred from the exe's name.
+class SilentHillFAdapter : public UnrealPakModsAdapter {
+public:
+    QString id()          const override { return QStringLiteral("silenthillf"); }
+    QString displayName() const override { return QStringLiteral("Silent Hill f"); }
+    QString steamAppId()  const override { return QStringLiteral("2947440"); }
+    SteamLayout steamLayout() const override {
+        return {"SILENT HILL f", "SHf.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"silent", "hill"}; }
+    QString     pakModsSubdir() const override {
+        return QStringLiteral("SHf/Content/Paks/~mods");
+    }
+};
+
 class HogwartsLegacyAdapter : public UnrealPakModsAdapter {
 public:
     QString id() const override { return QStringLiteral("hogwartslegacy"); }
@@ -1719,8 +1757,10 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<ResidentEvil3Adapter>());
         out->push_back(std::make_unique<ResidentEvil4Adapter>());
         out->push_back(std::make_unique<DevilMayCry5Adapter>());
+        out->push_back(std::make_unique<YakuzaKiwamiAdapter>());
         out->push_back(std::make_unique<WuchangAdapter>());
         out->push_back(std::make_unique<EnotriaAdapter>());
+        out->push_back(std::make_unique<SilentHillFAdapter>());
         out->push_back(std::make_unique<HogwartsLegacyAdapter>());
         out->push_back(std::make_unique<MortalShellAdapter>());
         out->push_back(std::make_unique<ConanExilesAdapter>());

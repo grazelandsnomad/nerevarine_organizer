@@ -2495,6 +2495,9 @@ static void testOverlayGameFolders()
         {"residentevil3", "RE3",                             "re3.exe",            "952060"},
         {"residentevil4", "RESIDENT EVIL 4  BIOHAZARD RE4",  "re4.exe",            "2050650"},
         {"devilmaycry5",  "Devil May Cry 5",                 "DevilMayCry5.exe",   "601150"},
+        // Not at the top of its own folder: everything is under runtime/media.
+        {"yakuzakiwami",  "Yakuza Kiwami R",
+         "runtime/media/yakuzakiwami_r.exe", "3717330"},
     };
     for (const Want &w : kWant) {
         const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(w.id));
@@ -2535,6 +2538,9 @@ static void testUnrealPakModGames()
          "Enotria/Content/Paks/~mods", "2102450"},
         {"hogwartslegacy", "Hogwarts Legacy", "HogwartsLegacy.exe",
          "Phoenix/Content/Paks/~mods", "990080"},
+        // Installed here, so SHf/Content/Paks was seen on disk, not inferred.
+        {"silenthillf", "SILENT HILL f", "SHf.exe",
+         "SHf/Content/Paks/~mods", "2947440"},
     };
     for (const Want &w : kWant) {
         const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(w.id));
