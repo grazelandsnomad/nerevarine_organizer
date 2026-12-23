@@ -32,7 +32,7 @@ QString dataWith(QTemporaryDir &dir, const QStringList &files)
     QDir().mkpath(data);
     for (const QString &f : files) {
         QFile out(QDir(data).filePath(f));
-        out.open(QIODevice::WriteOnly);
+        if (!out.open(QIODevice::WriteOnly)) continue;
         out.write("[General]\n");
     }
     return data;
@@ -106,7 +106,7 @@ void testWhatMustNotFire()
         QDir().mkpath(folder);
         for (const QString &f : kReported) {
             QFile out(QDir(folder).filePath(f));
-            out.open(QIODevice::WriteOnly);
+            if (!out.open(QIODevice::WriteOnly)) continue;
             out.write("[General]\n");
         }
         const auto f = kid_check::evaluate(
@@ -142,14 +142,14 @@ void testTheShapeADeployLeaves()
     QDir().mkpath(lib);
 
     const QString real = QDir(lib).filePath(QStringLiteral("Linked_KID.ini"));
-    { QFile f(real); f.open(QIODevice::WriteOnly); f.write("[General]\n"); }
+    { QFile f(real); if (f.open(QIODevice::WriteOnly)) f.write("[General]\n"); }
     QFile::link(real, QDir(data).filePath(QStringLiteral("Linked_KID.ini")));
 
     // And one whose target is gone - the state between moving a file in the
     // library and the deploy that catches up. The game cannot read it either,
     // so neither does this.
     const QString gone = QDir(lib).filePath(QStringLiteral("Gone_KID.ini"));
-    { QFile f(gone); f.open(QIODevice::WriteOnly); f.write("[General]\n"); }
+    { QFile f(gone); if (f.open(QIODevice::WriteOnly)) f.write("[General]\n"); }
     QFile::link(gone, QDir(data).filePath(QStringLiteral("Gone_KID.ini")));
     QFile::remove(gone);
 

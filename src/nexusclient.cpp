@@ -97,7 +97,12 @@ NexusRateLimit NexusClient::parseRateLimit(const QHash<QByteArray, QByteArray> &
         }
         bool ok = false;
         const qint64 secs = raw.toLongLong(&ok);
-        if (ok && secs > 0) return QDateTime::fromSecsSinceEpoch(secs, Qt::UTC);
+        // Not fromSecsSinceEpoch(secs, Qt::UTC): that overload is deprecated
+        // from Qt 6.5, and the QTimeZone one that replaces it does not exist
+        // in the 6.4 the CI gate and the AppImage build against. Epoch
+        // seconds are an instant, so building it in local time and asking
+        // for UTC names the same moment, in every version.
+        if (ok && secs > 0) return QDateTime::fromSecsSinceEpoch(secs).toUTC();
         return QDateTime();
     };
     rl.hourlyLimit     = num("X-RL-Hourly-Limit");
