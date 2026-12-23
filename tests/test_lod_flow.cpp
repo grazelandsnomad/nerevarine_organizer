@@ -74,7 +74,7 @@ QString fakeProton(const QString &dir, const QString &ranFile, Mood mood)
     const QString path = dir + QStringLiteral("/proton");
     QString       body =
         QStringLiteral("#!/bin/sh\n"
-                       "echo \"$* | $STEAM_COMPAT_DATA_PATH | $SteamAppId\" >> '%1'\n"
+                       "printf '%s\\n' \"$* | $STEAM_COMPAT_DATA_PATH | $SteamAppId\" >> '%1'\n"
                        "exedir=$(dirname \"$2\")\n"
                        "out=\n"
                        "for a in \"$@\"; do case \"$a\" in -o:Z:*) out=$(printf '%s' "
@@ -764,7 +764,7 @@ QString fakeProtonForBoth(const QString &dir, const QString &templatePlugin,
         path,
         QStringLiteral(
             "#!/bin/sh\n"
-            "echo \"$*\" >> '%1'\n"
+            "printf '%s\\n' \"$*\" >> '%1'\n"
             "exedir=$(dirname \"$2\")\n"
             "out=\n"
             "data=\n"
@@ -1163,7 +1163,7 @@ QString fakeProtonForXEdit(const QString &dir, const QString &ranFile,
     writeFile(path,
               QStringLiteral(
                   "#!/bin/sh\n"
-                  "echo \"$*\" >> '%1'\n"
+                  "printf '%s\\n' \"$*\" >> '%1'\n"
                   "exedir=$(dirname \"$2\")\n"
                   "for a in \"$@\"; do last=\"$a\"; done\n"
                   "cp '%2' '%3'/\"$last\"\n"
