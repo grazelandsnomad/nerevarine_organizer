@@ -2,15 +2,15 @@
 
 A native Linux mod manager for OpenMW and other games, like Fallout 4, Skyrim, Cyberpunk 2077, etc.
 
-## 0.78 - in development
+## 0.79 - in development
 
 The next release, built from `main`. Its notes grow in
-[`docs/release-notes/0.78.md`](docs/release-notes/0.78.md) as changes land.
+[`docs/release-notes/0.79.md`](docs/release-notes/0.79.md) as changes land.
 
-### Latest release: 0.77
+### Latest release: 0.78
 
 Download: [AppImage or plain Linux
-binary](https://github.com/grazelandsnomad/nerevarine_organizer/releases/tag/v0.77).
+binary](https://github.com/grazelandsnomad/nerevarine_organizer/releases/tag/v0.78).
 The AppImage is portable and runs on most distros, Steam Deck included. It
 needs FUSE 2 (`libfuse2t64` or `libfuse2` on Ubuntu and Debian, `fuse2` on
 Arch); without it, start it with `--appimage-extract-and-run`. The plain
@@ -21,27 +21,34 @@ take `modlist_*.txt`, `loadorder_*.txt`, `forbidden_mods_*.txt` and
 
 It brings, among the rest:
 
-- **The list appears straight away and switching profile is fast**, even on a
-  library kept on a spinning disk: a switch that froze the window for 10 to 70
-  seconds now takes a fraction of one, and the folder scan is written down
-  between runs instead of redone on every start.
-- **Update All asks which file instead of quietly doing nothing**, and the
-  update check is paced, remembers each mod's last check, and reads what
-  NexusMods says about your remaining allowance instead of blaming the API
-  key when it refuses.
-- **Cyberpunk 2077 through Heroic starts from Start** and shows its own
-  launcher from Launcher, and the log says what was tried either way.
-- **The Launcher button says Launching…** and refuses clicks while the
-  launcher is up, as Start does with Running.
-- **Switching game and back no longer claims your mod list changed** and asks
-  you to deploy again.
+- **LODs for Skyrim SE/AE are generated from the organizer.** Tools runs
+  TexGen and DynDOLOD in the game's own Proton prefix with the arguments
+  filled in, makes each output a row and deploys it, and activates the three
+  plugins at the end. A pre-flight checks what has to be true first, every
+  finding offering its fix, and a **▲ LODs** toolbar button goes grey while
+  the LODs still match the list they were built from.
+- **A modlist health check** finds four things no file-conflict view shows: a
+  standalone feature whose INI the framework now bundles, a voices-only
+  translation, two variants of one mod both active, and configs left behind by
+  a framework that is not installed.
+- **Any Windows tool can be run in the game's Proton prefix** from the Tools
+  menu, with a streaming log; the masters DynDOLOD stops on are cleaned with
+  xEdit's QuickAutoClean, one at a time, originals kept.
+- **FSR upscaling and per-game environment variables**, with a warning when a
+  preset asks for a resolution your display does not have.
+- **A long run of installer fixes**: the builds an installer names are read
+  rather than guessed, an invisible step stays invisible, a language group is
+  offered your modlist's language, and it no longer recommends "None" over the
+  very mod you are installing.
+- **F2 renames a mod or a separator in place**, instead of opening the whole
+  mod screen to change one word.
 
-Guides: [mod conflicts and how to fix each kind](docs/conflicts.md), [the Far Cry games](docs/far-cry.md),
-[Grand Theft Auto V Enhanced](docs/gta-v.md).
+Guides: [mod conflicts and how to fix each kind](docs/conflicts.md), [LOD generation](docs/lod-generation.md),
+[the Far Cry games](docs/far-cry.md), [Grand Theft Auto V Enhanced](docs/gta-v.md).
 
-Full notes: [`docs/release-notes/0.77.md`](docs/release-notes/0.77.md)
-(prior: [0.76](docs/release-notes/0.76.md), [0.75](docs/release-notes/0.75.md),
-[0.74](docs/release-notes/0.74.md))
+Full notes: [`docs/release-notes/0.78.md`](docs/release-notes/0.78.md)
+(prior: [0.77](docs/release-notes/0.77.md), [0.76](docs/release-notes/0.76.md),
+[0.75](docs/release-notes/0.75.md))
 
 # Tech Stack
 C++23 and Qt6.
