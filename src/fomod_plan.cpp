@@ -1973,6 +1973,43 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
         }
     }
 
+    // Pass I2: the installer says Recommended, with nothing to check it
+    // against.
+    //
+    // Pass I only badges a verdict that came from facts, because its note
+    // names the evidence ("you have X", "your game is version Y"). A plain
+    // <type name="Recommended"/> has no evidence - but it is still the
+    // author telling you which option to take, and the wizard has already
+    // acted on it by ticking that option. Extra Icons for FIS offers "ESP
+    // Plugin (Recommended)" and the wizard ticked it, yet the option sat
+    // there with no tick while other installers' picks wore one: the user
+    // read that as the badge going missing (2026-12-22, reported with a
+    // screenshot).
+    //
+    // Only the ticked option, only an untouched label, and the note says who
+    // is recommending it - the installer, not us. When the author already
+    // wrote the word into the option's own name, the tick goes on alone
+    // rather than making it "(Recommended) \u2705 Recommended".
+    for (int si = 0; si < steps.size(); ++si) {
+        for (int gi = 0; gi < steps[si].groups.size(); ++gi) {
+            GroupPlan &gp = plan[si][gi];
+            for (int pi = 0; pi < gp.options.size(); ++pi) {
+                const TypeVerdict &v = verdicts[si][gi][pi];
+                OptionPlan        &o = gp.options[pi];
+                if (v.fromFacts || v.type != QLatin1String("Recommended"))
+                    continue;
+                if (!o.checked || o.text.contains(QChar(0x2705)))
+                    continue;
+                o.text += o.text.contains(QStringLiteral("recommend"),
+                                          Qt::CaseInsensitive)
+                              ? QStringLiteral(" \u2705")
+                              : QStringLiteral(" \u2705 Recommended");
+                o.notes << QStringLiteral("The installer recommends this "
+                                          "option.");
+            }
+        }
+    }
+
     // Pass K: a group of rebuilt DLLs for a mod you already run.
     //
     // Valhalla A Combat Survival Accord asks "Valhalla Combat - pick the one

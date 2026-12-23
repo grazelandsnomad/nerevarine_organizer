@@ -5384,6 +5384,58 @@ static void plan_testGroupWhereEveryOptionNeedsAMissingMod()
               !p[0][0].options[2].text.contains(QStringLiteral("✅ Recommended")),
               p[0][0].options[2].text);
     }
+
+    {   // Extra Icons for FIS: a plain <type name="Recommended"/>, nothing to
+        // check it against, and the wizard ticks it anyway. It wears the tick
+        // too - and because the author already wrote the word into the name,
+        // only the tick is added.
+        FomodGroup g;
+        g.name = "Choose"; g.type = "SelectExactlyOne";
+        g.plugins = {mk("ESP Plugin (Recommended)"), mk("Complex Item Sorter")};
+        g.plugins[0].type = "Recommended";
+        FomodStep st; st.name = "Choose"; st.groups = {g};
+        const fomod::Plan p = fomod::planSelections({st}, fomod::PlanContext{});
+        const fomod::GroupPlan &gp = p[0][0];
+        check("the installer's pick is ticked", gp.options[0].checked);
+        check("and it wears the badge",
+              gp.options[0].text.contains(QChar(0x2705)), gp.options[0].text);
+        check("without saying Recommended twice",
+              !gp.options[0].text.contains(QStringLiteral("✅ Recommended")),
+              gp.options[0].text);
+        check("and the note names who recommends it",
+              gp.options[0].notes.join(QChar('|'))
+                  .contains(QStringLiteral("The installer recommends")),
+              gp.options[0].notes.join(QChar('|')));
+        check("the other option gets nothing",
+              !gp.options[1].text.contains(QChar(0x2705)), gp.options[1].text);
+    }
+    {   // The same, with the word only in the type: the full badge then.
+        FomodGroup g;
+        g.name = "Choose"; g.type = "SelectExactlyOne";
+        g.plugins = {mk("ESP Plugin"), mk("Complex Item Sorter")};
+        g.plugins[0].type = "Recommended";
+        FomodStep st; st.name = "Choose"; st.groups = {g};
+        const fomod::Plan p = fomod::planSelections({st}, fomod::PlanContext{});
+        check("the badge spells it out",
+              p[0][0].options[0].text.contains(QStringLiteral("✅ Recommended")),
+              p[0][0].options[0].text);
+    }
+    {   // The guard: a Recommended option the wizard did NOT pick stays bare,
+        // or the page would show a tick next to an option it is not taking.
+        FomodGroup g;
+        g.name = "Body"; g.type = "SelectExactlyOne";
+        g.plugins = {mk("CBBE"), mk("UNP")};
+        g.plugins[1].type = "Recommended";
+        FomodStep st; st.name = "Body"; st.groups = {g};
+        fomod::PlanContext ctx;
+        ctx.installedModNames = {QStringLiteral("CBBE")};
+        const fomod::Plan p = fomod::planSelections({st}, ctx);
+        const fomod::GroupPlan &gp = p[0][0];
+        if (!gp.options[1].checked)
+            check("an unpicked Recommended wears no tick",
+                  !gp.options[1].text.contains(QChar(0x2705)),
+                  gp.options[1].text);
+    }
 }
 
 // The builds an option name states, and the pick that follows from them.
