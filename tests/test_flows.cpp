@@ -2225,6 +2225,10 @@ int main(int argc, char **argv)
     QCoreApplication::setOrganizationName("nerevarine-test");
     QCoreApplication::setApplicationName("flows-test");
     QStandardPaths::setTestModeEnabled(true); // isolate QSettings access
+    // ...and the state files: manifests and fingerprints would otherwise land
+    // beside the binary, where test_lod_flow reads them (user_state_paths.h).
+    QTemporaryDir userState;
+    overrideUserStateDir(userState.path());
 
     // Every test here that reaches confirmLaunchIfWarnings means "nothing
     // wrong with the MODLIST". The VRAM check is about the machine, not the

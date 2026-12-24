@@ -17,3 +17,11 @@
 #include <QString>
 
 QString resolveUserStatePath(const QString &filename);
+
+// Tests only: every state file resolves under dir instead, so that a test
+// binary has state of its own. Without it, every binary in one build folder
+// shares the folder beside it, and under `ctest -j` two suites that deploy
+// read each other's deploy_manifest_modlist.json and .fingerprint: a
+// pre-flight that was clean on its own came back "stale" in parallel
+// (2026-12-24). An empty dir puts the rule above back.
+void overrideUserStateDir(const QString &dir);

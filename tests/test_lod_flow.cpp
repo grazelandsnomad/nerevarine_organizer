@@ -1413,6 +1413,10 @@ int main(int argc, char **argv)
     QCoreApplication::setOrganizationName("nerevarine-test");
     QCoreApplication::setApplicationName("lod-flow-test");
     QStandardPaths::setTestModeEnabled(true);
+    // The deployed marker goes in a folder of this test's own, not beside the
+    // binary where test_flows writes its manifests (user_state_paths.h).
+    QTemporaryDir userState;
+    overrideUserStateDir(userState.path());
     // English when the translations are where a build puts them (one
     // directory up from the tests); the report checks allow for bare keys.
     Translator::init(QStringLiteral("english"));

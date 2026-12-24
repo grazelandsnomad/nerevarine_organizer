@@ -6,8 +6,19 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 
+namespace {
+QString s_overrideDir;
+}
+
+void overrideUserStateDir(const QString &dir) { s_overrideDir = dir; }
+
 QString resolveUserStatePath(const QString &filename)
 {
+    if (!s_overrideDir.isEmpty()) {
+        QDir().mkpath(s_overrideDir);
+        return QDir(s_overrideDir).absoluteFilePath(filename);
+    }
+
     // The AppImage runtime sets $APPIMAGE; under it the app dir is read-only.
     const bool inAppImage = !qEnvironmentVariableIsEmpty("APPIMAGE");
     const QString data = QStandardPaths::writableLocation(
