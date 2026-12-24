@@ -290,10 +290,12 @@ public:
                                   // bInvalidateOlderFiles + empty SInvalidationFile
             ModernCustomIni,      // FO4/Starfield: bInvalidateOlderFiles +
                                   // empty sResourceDataDirsFinal
+            PlainLineList,        // F.E.A.R. 1/2: Default.archcfg, one archive
+                                  // per line, later lines win (fear_archcfg.h)
         };
         Style   style = Style::None;
         QString iniName;         // "Oblivion.ini", "Fallout4Custom.ini", ...
-        QString archiveSuffix;   // ".bsa" or ".ba2"
+        QString archiveSuffix;   // ".bsa", ".ba2", ".Arch00", ".Arch01"
         // Gamebryo only, and only used when the ini has no SArchiveList at all
         // (a launcher normally writes one). Empty means "we do not know this
         // game's vanilla archives" - then we never invent a list, because a
@@ -303,6 +305,10 @@ public:
         // they have to be created. A missing Oblivion.ini/Fallout.ini instead
         // means we resolved the wrong directory and must not invent one.
         bool createIfMissing = false;
+        // The list sits in the game folder, beside the exe, rather than in a
+        // prefix's My Games: F.E.A.R.'s Default.archcfg. resolveBethesdaIniDir
+        // then answers with the deploy root itself and skips the prefix probe.
+        bool listInGameDir = false;
     };
     virtual ArchiveConfig archiveConfig() const { return {}; }
 

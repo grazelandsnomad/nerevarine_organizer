@@ -25,6 +25,7 @@
 #include "bethesda_loadorder.h"
 #include "bethesda_archives.h"
 #include "bethesda_custom_ini.h"
+#include "fear_archcfg.h"
 #include "gtav_mods.h"
 #include "kcd_mods.h"
 #include "opengothic.h"
@@ -218,7 +219,8 @@ static QString     bethesdaGameRoot(const GameAdapter *adapter, const QString &d
 static QStringList bethesdaConfigureArchives(const QString                   &id,
                                              const GameAdapter               *adapter,
                                              const QString                   &dataDir,
-                                             const bethesda_deploy::Manifest &manifest);
+                                             const bethesda_deploy::Manifest &manifest,
+                                             const bethesda_deploy::Manifest &previous);
 static QStringList bethesdaPrefixUserDirs(const GameAdapter *adapter,
                                           const QString     &dataDir);
 static QString     bethesdaResolveDataDir(QWidget *parent, const QString &id,
@@ -696,6 +698,11 @@ static QString resolveBethesdaPluginsTxt(const QString &id, const GameAdapter *a
 static QString resolveBethesdaIniDir(const QString &id, const GameAdapter *adapter,
                                      const QString &dataDir)
 {
+    // The list lives beside the exe (F.E.A.R.'s Default.archcfg): the deploy
+    // root IS the config's folder, and there is no prefix My Games to probe
+    // and no remembered directory that could be more right than that.
+    if (adapter && adapter->archiveConfig().listInGameDir) return dataDir;
+
     // A native engine with Documents of its own (nv-rs's manager profile): the
     // ini it reads is there, not in any prefix, and the prefix-ownership check
     // below would only ever throw a remembered path there away. A choice of
@@ -1009,10 +1016,22 @@ static QString bethesdaApplyUndeploy(const QString &id, const GameAdapter *adapt
     dropPluginsTxtTwin(id);
     const QString pluginsTxt = resolveBethesdaPluginsTxt(id, adapter, dataDir);
     if (!pluginsTxt.isEmpty()) restoreNerevarineBak(pluginsTxt);
-    if (id == QLatin1String("oblivion")) {
-        const QString iniDir = resolveBethesdaIniDir(id, adapter, dataDir);
-        if (!iniDir.isEmpty())
-            restoreNerevarineBak(QDir(iniDir).filePath("Oblivion.ini"));
+    // Put back the archive list the deploy rewrote, from the .nerevarine-bak
+    // the first rewrite took. Oblivion.ini always was; F.E.A.R.'s archcfg
+    // joins it, or it keeps naming archives that were just taken out and the
+    // engine fails to open them at boot. Not the other Gamebryo inis or the
+    // *Custom.ini pair: the bak is the file as it stood before the first
+    // deploy, and an ini the player or the game has edited since would lose
+    // those edits to it. An archcfg nothing else writes has no such edits.
+    if (adapter) {
+        const GameAdapter::ArchiveConfig cfg = adapter->archiveConfig();
+        const bool restores = cfg.style == GameAdapter::ArchiveConfig::Style::PlainLineList ||
+                              id == QLatin1String("oblivion");
+        if (restores && !cfg.iniName.isEmpty()) {
+            const QString iniDir = resolveBethesdaIniDir(id, adapter, dataDir);
+            if (!iniDir.isEmpty())
+                restoreNerevarineBak(QDir(iniDir).filePath(cfg.iniName));
+        }
     }
     QFile::remove(manifestPath);
     QFile::remove(bethesdaFingerprintPath(modlistFile));
@@ -1380,7 +1399,8 @@ static bool rewriteGameIni(const QString &iniPath, bool createIfMissing,
 static QStringList bethesdaConfigureArchives(const QString                   &id,
                                              const GameAdapter               *adapter,
                                              const QString                   &dataDir,
-                                             const bethesda_deploy::Manifest &manifest)
+                                             const bethesda_deploy::Manifest &manifest,
+                                             const bethesda_deploy::Manifest &previous)
 {
     if (!adapter) return {};
     // Driven entirely by adapter data. It used to be `if (id != "oblivion")
@@ -1416,6 +1436,27 @@ static QStringList bethesdaConfigureArchives(const QString                   &id
             iniPath, cfg.createIfMissing, [&archives, &cfg](const QString &t) {
                 return bethesda_archives::configureArchives(t, archives, cfg.vanillaSeed);
             });
+    } else if (cfg.style == Style::PlainLineList) {
+        // F.E.A.R.: the engine opens only the archives named in
+        // Default.archcfg, so every .Arch0x this deploy placed is listed
+        // there, and one the previous deploy listed that is no longer placed
+        // comes off it, or the engine fails on the missing file at boot. Only
+        // with nothing on disk behind the name: a mod that replaced a vanilla
+        // archive leaves the restored original behind, and that line stays.
+        // Never created: a missing list means the wrong folder, and a list
+        // holding only the mod's archive would unload the game's own.
+        QStringList gone;
+        for (const auto &f : previous.files) {
+            if (f.rel.contains('/') || !f.rel.endsWith(cfg.archiveSuffix, Qt::CaseInsensitive))
+                continue;
+            if (!archives.contains(f.rel, Qt::CaseInsensitive) &&
+                !QFileInfo::exists(QDir(dataDir).filePath(f.rel)))
+                gone << f.rel;
+        }
+        wrote = rewriteGameIni(iniPath, /*createIfMissing=*/false,
+                               [&archives, &gone](const QString &t) {
+                                   return fear_archcfg::configure(t, archives, gone);
+                               });
     } else {
         // Report archives the engine will not auto-load rather than registering
         // them: the archive-list keys replace the base value, so writing one
@@ -1661,7 +1702,7 @@ bethesdaApplyDeploy(const QString &id, const GameAdapter *adapter, const QString
     const ActivateResult act =
         bethesdaActivate(id, adapter, dataDir, res.manifest, loadOrder);
     const QStringList stray =
-        bethesdaConfigureArchives(id, adapter, dataDir, res.manifest);
+        bethesdaConfigureArchives(id, adapter, dataDir, res.manifest, prev);
     const QString gothicNote = opengothicActivate(adapter, dataDir, res.manifest);
 
     QString     summary = writesPluginList(adapter) ? T("deploy_done")

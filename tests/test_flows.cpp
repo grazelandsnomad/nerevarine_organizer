@@ -944,6 +944,91 @@ void testDeployFlowWritesThePluginListWhereTheGameSpelledIt()
     quietVramCheck();
 }
 
+// F.E.A.R. 2 opens an archive only when default.archcfg names it. The deploy
+// puts the mod's .Arch01 beside FEAR2.exe and writes the line, after the
+// game's own archives, keeping the original beside it as the backup the
+// undeploy restores; a second re-sync adds nothing twice.
+void testDeployFlowRegistersAFearArchive()
+{
+    std::cout << "testDeployFlowRegistersAFearArchive\n";
+    QSettings().clear();
+    quietVramCheck();
+    QTemporaryDir tmp;
+    const QString game    = tmp.path() + "/FEAR2";
+    const QString mods    = tmp.path() + "/mods";
+    const QString vanilla = QStringLiteral("Game\r\nLayer17.Arch01\r\nLayerA_DLC03.Arch01\r\n");
+    writeFile(game + "/FEAR2.exe", "MZ");
+    writeFile(game + "/default.archcfg", vanilla);
+    writeFile(mods + "/Coop/Coop.Arch01", "LTAR");
+    writeFile(mods + "/Other/Other.Arch01", "LTAR");
+
+    FakeShell shell;
+    shell.gameId       = QStringLiteral("fear2");
+    shell.modsDirValue = mods;
+    for (const char *name : {"Coop", "Other"}) {
+        ModEntry e      = ModEntry::named(QLatin1String(name));
+        e.modPath       = mods + "/" + QLatin1String(name);
+        e.installStatus = 1;
+        e.checked       = true;
+        shell.modelStore.append(e);
+    }
+    Settings::setDataDir(shell.gameId, game);
+
+    const QString manifest = resolveUserStatePath("deploy_manifest_modlist.json");
+    const QString backup   = resolveUserStatePath("deploy_backup_modlist");
+    writeFile(manifest, "{}");
+
+    DeployFlow flow(shell);
+    const auto  sync = [&] {
+        bool ran = false;
+        flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; });
+        return ran;
+    };
+    const auto read = [](const QString &p) {
+        QFile f(p);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+    // The lines after the game's own, in whichever order the manifest holds them.
+    const auto added = [&] {
+        const QString t = read(game + "/default.archcfg");
+        return t.startsWith(vanilla) ? t.mid(vanilla.size()).split("\r\n", Qt::SkipEmptyParts)
+                                     : QStringList{t};
+    };
+    check("the re-sync ran through to its continuation", sync());
+    check("the archives sit beside the exe",
+          QFileInfo::exists(game + "/Coop.Arch01") && QFileInfo::exists(game + "/Other.Arch01"));
+    check("and default.archcfg names both after the game's own, once each",
+          added().size() == 2 && added().contains("Coop.Arch01") && added().contains("Other.Arch01"),
+          added().join(','));
+    check("the game's own list was backed up beside it",
+          read(game + "/default.archcfg.nerevarine-bak") == vanilla);
+    const QString listed = read(game + "/default.archcfg");
+    check("a second re-sync adds nothing twice",
+          sync() && read(game + "/default.archcfg") == listed);
+
+    // Unticked, an archive leaves the folder and the list both, the other
+    // stays, and the game's own backup waits for the undeploy. (With nothing
+    // ticked at all the pre-launch re-sync stands down, so one stays ticked.)
+    flow.setStaleDeployQuestion([](const QString &) {
+        return DeployFlow::StaleDeployAnswer::DeployAndLaunch;
+    });
+    shell.modelStore.setRole(0, Qt::CheckStateRole, int(Qt::Unchecked));
+    check("unticked, the re-sync still ran", sync());
+    check("the archive is gone from beside the exe, the other is not",
+          !QFileInfo::exists(game + "/Coop.Arch01") && QFileInfo::exists(game + "/Other.Arch01"));
+    check("and off the list, which names the other alone",
+          read(game + "/default.archcfg") == vanilla + QStringLiteral("Other.Arch01\r\n"),
+          read(game + "/default.archcfg"));
+    check("the backup stays for the undeploy",
+          read(game + "/default.archcfg.nerevarine-bak") == vanilla);
+
+    QFile::remove(manifest);
+    QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
+    QDir(backup).removeRecursively();
+    QSettings().clear();
+    quietVramCheck();
+}
+
 // The shape that reported a clean deploy and changed nothing in game: a mod
 // that is ONE bare .archive, no folders at all, which is how most single-file
 // Cyberpunk mods ship. Mirrored where it sat, it landed at the install root,
@@ -2256,6 +2341,7 @@ int main(int argc, char **argv)
     testLibraryFlowPlansFolderRenames();
     testDeployFlowAdoptsCreationsFromTheGamesDownloads();
     testDeployFlowWritesThePluginListWhereTheGameSpelledIt();
+    testDeployFlowRegistersAFearArchive();
     testDeployFlowOverlaysCyberpunkIntoItsInstallFolder();
     testPreLaunchDeployStandsDownUntilInstallStatusIsMeasured();
     testDeployFlowRoutesABareCyberpunkArchive();

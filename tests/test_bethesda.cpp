@@ -2,6 +2,7 @@
 #include "bethesda_loadorder.h"
 #include "bethesda_archives.h"
 #include "bethesda_custom_ini.h"
+#include "fear_archcfg.h"
 #include "deployment_report.h"
 #include "proton_paths.h"
 #include "dll_overrides.h"
@@ -17,6 +18,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -1698,6 +1700,203 @@ static void testIdempotent()
           count(twice, "\r\n\r\n", Qt::CaseSensitive) == 0, twice);
 }
 } // namespace archives_section
+
+// === fear_archcfg::configure ===
+//
+// Every fixture below is the shape of a file read off an installed game on
+// 2026-12-24, trimmed only in length. Four files, four shapes, which is the
+// whole reason this is tested per shape rather than once.
+namespace fear_archcfg_section {
+
+using fear_archcfg::configure;
+using fear_archcfg::entries;
+
+// FEAR2/default.archcfg: Game FIRST, trailing newline, patches after bases.
+const QString kFear2 = QStringLiteral(
+    "Game\r\nLayer17.Arch01\r\nLayer01.Arch01\r\nLayerA.Arch01\r\n"
+    "Layer01_v101.Arch01\r\nDLC01.Arch01\r\nLayerA_DLC03.Arch01\r\n");
+
+// FEAR/Default.archcfg: no Game line, no comments, and NO trailing newline.
+const QString kFearRoot = QStringLiteral(
+    "FEAR.Arch00\r\nFEARA.Arch00\r\nFEAR_8.Arch00\r\nFEARE_8.Arch00");
+
+// FEARXP/Default.archcfg: comments, a blank line, ../ into the parent, and
+// Game LAST so loose files beat every archive.
+const QString kFearXP = QStringLiteral(
+    "; ORIGINAL FEAR ARCHIVES\r\n../FEAR.Arch00\r\n../FEARA.Arch00\r\n\r\n"
+    "; FEAR XP ARCHIVES\r\nFEAR_XP.Arch00\r\nFEARA_XP.Arch00\r\nGame\r\n");
+
+static QStringList linesOf(const QString &t)
+{
+    QStringList out = t.split(QStringLiteral("\r\n"));
+    if (!out.isEmpty() && out.last().isEmpty()) out.removeLast();
+    return out;
+}
+
+static void testFear2GameFirstAppendsAtEnd()
+{
+    std::cout << "\n[archcfg: F.E.A.R. 2 - Game first, mod goes last]\n";
+    const QString out = configure(kFear2, {"MyMod.Arch01"});
+    const QStringList ls = linesOf(out);
+    check("Game is still the first line", ls.first() == "Game", ls.first());
+    check("the mod is the last line", ls.last() == "MyMod.Arch01", ls.last());
+    check("every vanilla line kept, in order, and nothing else added",
+          ls.size() == 8 && ls[1] == "Layer17.Arch01" && ls[6] == "LayerA_DLC03.Arch01",
+          QString::number(ls.size()));
+    check("CRLF throughout", out.count("\r\n") == 8 && !out.contains(QRegularExpression("[^\r]\n")));
+    check("ends with a newline", out.endsWith("\r\n"));
+}
+
+static void testFearRootNoTrailingNewline()
+{
+    std::cout << "\n[archcfg: F.E.A.R. root - no Game, no final newline]\n";
+    const QString out = configure(kFearRoot, {"hard.Arch00"});
+    const QStringList ls = linesOf(out);
+    check("the last vanilla line is not glued to the mod",
+          ls.contains("FEARE_8.Arch00") && ls.contains("hard.Arch00")
+              && !out.contains("FEARE_8.Arch00hard"), out);
+    check("the mod is last", ls.last() == "hard.Arch00", ls.last());
+    check("the file now ends with a newline", out.endsWith("\r\n"));
+    check("no stray blank line was introduced", !out.contains("\r\n\r\n"));
+}
+
+static void testFearXPGameLastIsKeptLast()
+{
+    std::cout << "\n[archcfg: expansions - Game stays LAST, mod goes before it]\n";
+    const QString out = configure(kFearXP, {"Coop.Arch00"});
+    const QStringList ls = linesOf(out);
+    check("Game is still the last line", ls.last() == "Game", ls.last());
+    check("the mod sits right before Game",
+          ls.size() >= 2 && ls[ls.size() - 2] == "Coop.Arch00", ls[ls.size() - 2]);
+    check("comment lines preserved verbatim",
+          out.contains("; ORIGINAL FEAR ARCHIVES\r\n") && out.contains("; FEAR XP ARCHIVES\r\n"));
+    check("the blank line preserved", out.contains("../FEARA.Arch00\r\n\r\n; FEAR XP"));
+    check("../ entries preserved", out.contains("../FEAR.Arch00\r\n"));
+}
+
+static void testIdempotentAndCaseInsensitive()
+{
+    std::cout << "\n[archcfg: once is enough, and case does not make a second copy]\n";
+    const QString once  = configure(kFear2, {"MyMod.Arch01"});
+    const QString twice = configure(once, {"MyMod.Arch01"});
+    check("a second run changes nothing", twice == once);
+    // FEARXP2 lists FEARM_XP.Arch00 while the file on disk is FEARM_XP.arch00:
+    // the game runs on a case-insensitive view, so so does the match.
+    const QString lower = configure(once, {"mymod.arch01"});
+    check("a different-case spelling is the same archive", lower == once);
+    check("an entry that is already vanilla is not re-added",
+          configure(kFear2, {"Layer01.Arch01"}) == kFear2);
+    // A bare name never collides with a parent-folder entry's path, but it is
+    // the same FILE NAME, and listing it would make the engine open it twice.
+    const QString xp = configure(kFearXP, {"FEAR.Arch00"});
+    check("a mod named like a ../ vanilla archive is not listed twice", xp == kFearXP);
+}
+
+static void testRefusesToInventAList()
+{
+    std::cout << "\n[archcfg: an empty file means the wrong folder]\n";
+    check("empty input comes back empty", configure(QString(), {"X.Arch00"}).isEmpty());
+    check("whitespace-only likewise",
+          configure(QStringLiteral(" \r\n"), {"X.Arch00"}) == QStringLiteral(" \r\n"));
+    check("no archives to add leaves a newline-terminated file byte-identical",
+          configure(kFear2, {}) == kFear2);
+}
+
+static void testEntries()
+{
+    std::cout << "\n[archcfg: reading the list back]\n";
+    const QStringList e = entries(kFearXP);
+    check("comments, blank and Game are not entries",
+          e == QStringList{"../FEAR.Arch00", "../FEARA.Arch00", "FEAR_XP.Arch00", "FEARA_XP.Arch00"},
+          e.join(','));
+    check("the root list reads whole without a final newline",
+          entries(kFearRoot).size() == 4);
+}
+
+static void testRemovals()
+{
+    std::cout << "\n[archcfg: an archive no longer deployed comes off the list]\n";
+    const QString listed = configure(kFear2, {"MyMod.Arch01"});
+    check("dropping it gives the vanilla file back, byte for byte",
+          configure(listed, {}, {"MyMod.Arch01"}) == kFear2);
+    check("case does not matter for the drop either",
+          configure(listed, {}, {"MYMOD.arch01"}) == kFear2);
+    check("a name that is not listed changes nothing",
+          configure(kFear2, {}, {"Gone.Arch01"}) == kFear2);
+    const QString xp = configure(kFearXP, {"Coop.Arch00"});
+    check("dropped from before a trailing Game, the expansion's file is its own again",
+          configure(xp, {}, {"Coop.Arch00"}) == kFearXP);
+    check("dropping one while placing another lists exactly the other",
+          linesOf(configure(listed, {"Other.Arch01"}, {"MyMod.Arch01"})) ==
+              linesOf(kFear2) + QStringList{"Other.Arch01"});
+}
+
+// The five adapters, pinned the way Sekiro's and RE4's are: the values a
+// guess gets wrong.
+static void testFearAdapters()
+{
+    std::cout << "\n[F.E.A.R.: five games, one shared folder, three mechanisms]\n";
+    using Style = GameAdapter::ArchiveConfig::Style;
+    struct Want { const char *id, *folder, *exe, *appid, *cfg, *suffix; };
+    static const Want kWant[] = {
+        {"fear",                "FEAR Ultimate Shooter Edition", "FEAR.exe",            "21090", "Default.archcfg", ".Arch00"},
+        {"fearextractionpoint", "FEAR Ultimate Shooter Edition", "FEARXP/FEARXP.exe",   "21110", "Default.archcfg", ".Arch00"},
+        {"fearperseusmandate",  "FEAR Ultimate Shooter Edition", "FEARXP2/FEARXP2.exe", "21120", "Default.archcfg", ".Arch00"},
+        {"fear2",               "FEAR2",                         "FEAR2.exe",           "16450", "default.archcfg", ".Arch01"},
+    };
+    for (const Want &w : kWant) {
+        const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(w.id));
+        check("adapter exists", a != nullptr, QLatin1String(w.id));
+        if (!a) continue;
+        check("Steam app id", a->steamAppId() == QLatin1String(w.appid), a->steamAppId());
+        check("Steam folder", a->steamLayout().folder == QLatin1String(w.folder), a->steamLayout().folder);
+        check("exe", a->steamLayout().exe == QLatin1String(w.exe), a->steamLayout().exe);
+        const auto cfg = a->archiveConfig();
+        check("writes a plain line list", cfg.style == Style::PlainLineList);
+        check("to the file as it is spelled on disk", cfg.iniName == QLatin1String(w.cfg), cfg.iniName);
+        check("for the right archive suffix", cfg.archiveSuffix == QLatin1String(w.suffix), cfg.archiveSuffix);
+        check("the list lives beside the exe", cfg.listInGameDir);
+        check("never invents the list", !cfg.createIfMissing);
+        check("overlays the exe's own folder", a->dataSubdir() == "." && a->overlayDeploy());
+        check("Game/ is the loose folder", a->gameFolders() == QStringList{"Game"});
+        // scratch/fear-probe, 2026-12-24: deploy, untick, re-deploy and undeploy
+        // on every one of the five installs here, each archcfg byte for byte
+        // afterwards.
+        check("proven on a real install", a->deployProven());
+    }
+    // Three apps, one folder, three exes: that is the shape, not a mistake.
+    const GameAdapter *f = GameAdapterRegistry::find("fear"), *xp = GameAdapterRegistry::find("fearextractionpoint"),
+                      *xp2 = GameAdapterRegistry::find("fearperseusmandate");
+    check("the trio shares one Steam folder",
+          f && xp && xp2 && f->steamLayout().folder == xp->steamLayout().folder
+              && xp->steamLayout().folder == xp2->steamLayout().folder);
+    check("and has three different exes",
+          f && xp && xp2 && f->steamLayout().exe != xp->steamLayout().exe
+              && xp->steamLayout().exe != xp2->steamLayout().exe);
+    // F.E.A.R. 3 is another engine: loose overlay, nothing written.
+    const GameAdapter *f3 = GameAdapterRegistry::find("fear3");
+    check("F.E.A.R. 3 exists", f3 != nullptr);
+    if (f3) {
+        check("its exe keeps the dots and the space", f3->steamLayout().exe == "F.E.A.R. 3.exe", f3->steamLayout().exe);
+        check("it writes no archive list", f3->archiveConfig().style == Style::None);
+        check("resources/ is its game folder", f3->gameFolders() == QStringList{"resources"});
+    }
+}
+
+} // namespace fear_archcfg_section
+
+static void run_fear_archcfg()
+{
+    std::cout << "=== F.E.A.R. archcfg tests ===\n";
+    fear_archcfg_section::testFear2GameFirstAppendsAtEnd();
+    fear_archcfg_section::testFearRootNoTrailingNewline();
+    fear_archcfg_section::testFearXPGameLastIsKeptLast();
+    fear_archcfg_section::testIdempotentAndCaseInsensitive();
+    fear_archcfg_section::testRefusesToInventAList();
+    fear_archcfg_section::testEntries();
+    fear_archcfg_section::testRemovals();
+    fear_archcfg_section::testFearAdapters();
+}
 
 static void run_bethesda_archives()
 {
@@ -3593,6 +3792,7 @@ int main(int argc, char **argv)
     run_bethesda_loadorder();
     run_root_routes();
     run_bethesda_archives();
+    run_fear_archcfg();
     run_bethesda_custom_ini();
     run_deployment_report();
     run_proton_paths();

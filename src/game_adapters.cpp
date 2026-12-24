@@ -1436,6 +1436,134 @@ public:
     }
 };
 
+// -- Monolith Lithtech: the F.E.A.R. games -----------------------------
+//
+// Every id, folder and exe below is Steam's own record, read from this
+// machine's appinfo cache, and every one of the five was then checked
+// against the installed game. Nothing is from memory.
+//
+// Three Steam apps share one folder: F.E.A.R., Extraction Point and Perseus
+// Mandate all install to "FEAR Ultimate Shooter Edition", the expansions as
+// FEARXP\ and FEARXP2\ inside it, each with its own exe and its own
+// Default.archcfg. dataSubdir is relative to the folder holding the exe, so
+// "." gives each of the three its own deploy root, and gamesSharingDataDir
+// compares resolved roots, so they do not warn about one another.
+//
+// The engine opens only the archives named in that list, one per line, later
+// lines winning. A mod ships an .Arch00 (.Arch01 for F.E.A.R. 2) for the exe's
+// folder, and the deploy lists it through ArchiveConfig::Style::PlainLineList
+// (fear_archcfg.h), takes it off again once it is no longer deployed, and the
+// undeploy restores the list. The file's case differs between the games and matters on this
+// filesystem: Default.archcfg for F.E.A.R. 1 and both expansions,
+// default.archcfg for F.E.A.R. 2 - both read off disk.
+//
+// gameFolders names "Game", the loose-files folder the list refers to, so a
+// mod that ships Game/... is left where it is. Bare asset folders at a mod's
+// top level are NOT routed under Game/: there is no default-loose hook, mods
+// for these games ship .Arch0x almost without exception, and inventing a
+// route is how files land where nothing reads them.
+//
+// Proven on all five installs here (scratch/fear-probe, 2026-12-24): deploy,
+// a change of list, re-deploy and undeploy, every archcfg byte for byte after.
+class FearLithtechAdapter : public GameAdapter {
+public:
+    QString     dataSubdir() const override { return QStringLiteral("."); }
+    bool        overlayDeploy() const override { return true; }
+    QStringList gameFolders() const override { return {QStringLiteral("Game")}; }
+    QStringList lutrisTokens() const override { return {"fear"}; }
+};
+
+class FearAdapter : public FearLithtechAdapter {
+public:
+    QString id()          const override { return QStringLiteral("fear"); }
+    QString displayName() const override { return QStringLiteral("F.E.A.R."); }
+    QString steamAppId()  const override { return QStringLiteral("21090"); }
+    SteamLayout steamLayout() const override {
+        return {"FEAR Ultimate Shooter Edition", "FEAR.exe", ""};
+    }
+    ArchiveConfig archiveConfig() const override {
+        return { ArchiveConfig::Style::PlainLineList,
+                 QStringLiteral("Default.archcfg"), QStringLiteral(".Arch00"),
+                 {}, /*createIfMissing=*/false, /*listInGameDir=*/true };
+    }
+};
+
+class FearExtractionPointAdapter : public FearLithtechAdapter {
+public:
+    QString id()          const override { return QStringLiteral("fearextractionpoint"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("F.E.A.R.: Extraction Point");
+    }
+    QString steamAppId()  const override { return QStringLiteral("21110"); }
+    SteamLayout steamLayout() const override {
+        return {"FEAR Ultimate Shooter Edition", "FEARXP/FEARXP.exe", ""};
+    }
+    ArchiveConfig archiveConfig() const override {
+        return { ArchiveConfig::Style::PlainLineList,
+                 QStringLiteral("Default.archcfg"), QStringLiteral(".Arch00"),
+                 {}, /*createIfMissing=*/false, /*listInGameDir=*/true };
+    }
+};
+
+class FearPerseusMandateAdapter : public FearLithtechAdapter {
+public:
+    QString id()          const override { return QStringLiteral("fearperseusmandate"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("F.E.A.R.: Perseus Mandate");
+    }
+    QString steamAppId()  const override { return QStringLiteral("21120"); }
+    SteamLayout steamLayout() const override {
+        return {"FEAR Ultimate Shooter Edition", "FEARXP2/FEARXP2.exe", ""};
+    }
+    ArchiveConfig archiveConfig() const override {
+        return { ArchiveConfig::Style::PlainLineList,
+                 QStringLiteral("Default.archcfg"), QStringLiteral(".Arch00"),
+                 {}, /*createIfMissing=*/false, /*listInGameDir=*/true };
+    }
+};
+
+// F.E.A.R. 2: Reborn (Steam 16465) is a DLC, not a game. It has no install
+// folder of its own and is already on disk as DLC01..DLC03_*.Arch01 inside
+// FEAR2/, so this profile covers it and it gets no entry.
+class Fear2Adapter : public FearLithtechAdapter {
+public:
+    QString id()          const override { return QStringLiteral("fear2"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("F.E.A.R. 2: Project Origin");
+    }
+    QString steamAppId()  const override { return QStringLiteral("16450"); }
+    SteamLayout steamLayout() const override {
+        return {"FEAR2", "FEAR2.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"fear", "2"}; }
+    ArchiveConfig archiveConfig() const override {
+        // lower-case on disk, unlike the first game's
+        return { ArchiveConfig::Style::PlainLineList,
+                 QStringLiteral("default.archcfg"), QStringLiteral(".Arch01"),
+                 {}, /*createIfMissing=*/false, /*listInGameDir=*/true };
+    }
+};
+
+// F.E.A.R. 3 is Day 1 Studios, not Monolith: .dsPack archives under
+// resources/, no archcfg, and its few mods are loose drops into the root or
+// resources/. Plain overlay, nothing to write - so the base class's archive
+// config is put back to None here.
+class Fear3Adapter : public FearLithtechAdapter {
+public:
+    QString id()          const override { return QStringLiteral("fear3"); }
+    QString displayName() const override { return QStringLiteral("F.E.A.R. 3"); }
+    QString steamAppId()  const override { return QStringLiteral("21100"); }
+    SteamLayout steamLayout() const override {
+        return {"F.E.A.R. 3", "F.E.A.R. 3.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"fear", "3"}; }
+    QStringList gameFolders() const override { return {QStringLiteral("resources")}; }
+    ArchiveConfig archiveConfig() const override { return {}; }
+};
+
 // -- Cold Symmetry ------------------------------------------------------
 class MortalShellAdapter : public GameAdapter {
 public:
@@ -1512,6 +1640,11 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<DarkSouls2Adapter>());
         out->push_back(std::make_unique<DarkSouls2SOTFSAdapter>());
         out->push_back(std::make_unique<DarkSouls3Adapter>());
+        out->push_back(std::make_unique<FearAdapter>());
+        out->push_back(std::make_unique<FearExtractionPointAdapter>());
+        out->push_back(std::make_unique<FearPerseusMandateAdapter>());
+        out->push_back(std::make_unique<Fear2Adapter>());
+        out->push_back(std::make_unique<Fear3Adapter>());
         out->push_back(std::make_unique<MortalShellAdapter>());
         out->push_back(std::make_unique<ConanExilesAdapter>());
         out->push_back(std::make_unique<Gta5EnhancedAdapter>());
