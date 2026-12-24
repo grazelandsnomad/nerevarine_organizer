@@ -30,6 +30,11 @@ public slots:
     // row per remaining data= path, load order from content=/groundcover= in
     // file order.
     void onImportFromOpenMWConfig();
+    // Install the mods umo has already downloaded for a Modding-OpenMW
+    // modlist, out of its archive-cache, instead of fetching them again
+    // (GitHub issue #4). Offers a new modlist profile first, so a list can be
+    // tried without touching the one you play. umo_cache does the parsing.
+    void onImportFromUmo();
 
 public:
     // A dropped .txt or .wabbajack, routed by what it holds.

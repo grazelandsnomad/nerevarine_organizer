@@ -133,6 +133,7 @@ set(UNIT_TESTS
     test_modlist_doctor
     test_launch_env
     test_ini_doc
+    test_umo_cache
 )
 foreach(t IN LISTS UNIT_TESTS)
     nrv_test(${t})

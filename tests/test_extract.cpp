@@ -89,6 +89,30 @@ static void testBareUuidRarRegression()
     check("RAR is recognized as an archive", archive_magic::looksLikeArchive(rarBytes));
 }
 
+// The ".archive" suffix now counts as installable, because that is what umo
+// names every mod it downloads for a Modding-OpenMW list (issue #4). The
+// suffix is NOT what decides how a file is handled - the sniff is - and this
+// pins the half that matters: Cyberpunk 2077's own mods are also ".archive",
+// and they are REDengine data files rather than containers. Reading one as an
+// archive would hand 7z a game file; being Unknown is what sends it down the
+// place-it-loose path, which is where a bare .archive for that game belongs.
+static void testCyberpunkArchiveIsNotAContainer()
+{
+    std::cout << "\n[.archive: umo's are containers, Cyberpunk's are not]\n";
+    // REDengine archives start with "RDAR".
+    const QByteArray redEngine = hdr({0x52, 0x44, 0x41, 0x52, 0x01, 0x00, 0x00, 0x00});
+    check("a REDengine .archive does not sniff as an archive",
+          !archive_magic::looksLikeArchive(redEngine));
+    check("and has no container format", archive_magic::sniff(redEngine) == Format::Unknown);
+    // umo's .archive files really are 7z/zip/rar underneath, so the same
+    // sniff sends them to the right extractor despite the shared extension.
+    const QByteArray sevenZip = hdr({0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0x00, 0x04});
+    check("a 7z-in-.archive sniffs as 7z",
+          archive_magic::sniff(sevenZip) == Format::SevenZip);
+    const QByteArray zip = hdr({0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00});
+    check("a zip-in-.archive sniffs as zip", archive_magic::sniff(zip) == Format::Zip);
+}
+
 // === extract_errors::failureKey ===
 
 static void testFailureKey()
@@ -576,6 +600,7 @@ int main(int argc, char **argv)
     testSniff();
     testLooksLikeArchiveConsistency();
     testBareUuidRarRegression();
+    testCyberpunkArchiveIsNotAContainer();
     testExtensionFor();
     testArchiveFileName();
 

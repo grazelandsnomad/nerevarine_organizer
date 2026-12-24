@@ -32,6 +32,8 @@ public:
                  configSyncs = 0, masterScans = 0, depScans = 0, repaints = 0;
     QStringList  statuses;
     QStringList  installedFolders;
+    QStringList  installedArchives;      // umo import: paths, in the order given
+    QStringList  installedArchiveUrls;   // the mod page sent with each
     QList<QPair<QString, QString>> reports;     // title, body
     QString      loadedPath, loadedRemapFrom, loadedRemapTo;
     StickyKind   sticky = StickyKind::ViewSort;
@@ -101,6 +103,15 @@ public:
         e.installStatus = 1;
         e.checked = true;
         modelStore.append(e);
+    }
+    // Records rather than installs: the umo import is judged by WHICH
+    // archives it hands over and in WHAT ORDER, which is the whole point of
+    // importing a curated list.
+    void installArchiveAsMod(const QString &archivePath,
+                             const QString &modPageUrl) override
+    {
+        installedArchives << archivePath;
+        installedArchiveUrls << modPageUrl;
     }
     bool downloadsIdle() const override { return idle; }
     int  checkUpdatesForMods(const QStringList &labels) override { return labels.size(); }

@@ -135,6 +135,13 @@ public:
     // --- The install side ------------------------------------------------
     // A folder on disk becomes a row (addModFromPath without a placeholder).
     virtual void installFolderAsMod(const QString &dirPath) = 0;
+    // An archive on disk becomes a row, as dropping it on the window does.
+    // The archive is COPIED, never consumed, so handing over a file from
+    // another tool's cache (umo's archive-cache) leaves that cache intact.
+    // `modPageUrl` is attached to the row when it is a real page, so the mod
+    // keeps being update-checked; empty is fine.
+    virtual void installArchiveAsMod(const QString &archivePath,
+                                     const QString &modPageUrl) = 0;
     virtual bool downloadsIdle() const = 0;
     virtual int  checkUpdatesForMods(const QStringList &labels) = 0;
 

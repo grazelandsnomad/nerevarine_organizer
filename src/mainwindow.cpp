@@ -229,6 +229,14 @@ void MainWindow::installFolderAsMod(const QString &dirPath)
     addModFromPath(dirPath, nullptr, /*adoptInPlace=*/true);
 }
 
+void MainWindow::installArchiveAsMod(const QString &archivePath,
+                                     const QString &modPageUrl)
+{
+    // Exactly what dropping the archive on the window does, including the
+    // copy-into-the-mods-dir that leaves the caller's file where it was.
+    installLocalArchive(archivePath, modPageUrl);
+}
+
 void MainWindow::setRowChecked(const QUuid &row, bool on)
 {
     const int r = m_model.findByRowId(row);
@@ -3127,8 +3135,18 @@ bool isInstallableArchiveSuffix(const QString &path)
     // A Source mod is often one bare .vpk; the installer does not open it
     // (archive_magic knows no VPK) and places it as a one-file mod, which the
     // deploy then routes into hl2/custom/.
+    //
+    // "archive" is umo's: every mod it downloads is saved as <name>.archive
+    // whatever the container really is, so accepting the suffix is what lets
+    // one be dragged in or picked from Install from Archive. Safe because
+    // nothing downstream trusts the extension - InstallController sniffs the
+    // leading bytes and routes on that. It is also Cyberpunk's own mod
+    // format, and those are REDengine files rather than containers; the same
+    // sniff sends them down the place-it-loose path, which is where a bare
+    // .archive for that game belongs anyway.
     return s == "7z" || s == "zip" || s == "rar" || s == "fomod"
-        || s == "tar" || s == "gz"  || s == "bz2" || s == "xz" || s == "vpk";
+        || s == "tar" || s == "gz"  || s == "bz2" || s == "xz" || s == "vpk"
+        || s == "archive";
 }
 
 bool isImportFileSuffix(const QString &path)

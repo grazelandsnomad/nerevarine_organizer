@@ -44,6 +44,7 @@ constexpr auto kDownloadsWatch       = "downloads/watch_folder";
 constexpr auto kLootBannerDisabled  = "loot/banner_disabled";
 constexpr auto kGroundcoverNeverAsk = "openmw/groundcover_never_ask";
 constexpr auto kGtavLooseOverrideProven = "gta5enhanced/loose_override_proven";
+constexpr auto kUmoLastModlist      = "umo/last_modlist";
 constexpr auto kBackupMirrorNotice  = "backups/mirror_notice_shown_for";
 constexpr auto kQueueVisible        = "queue/visible";
 constexpr auto kSeparatorsHidden    = "separators/hidden_presets";
@@ -736,6 +737,16 @@ bool Settings::gtavLooseOverrideProven()
 void Settings::setGtavLooseOverrideProven(bool proven)
 {
     QSettings().setValue(kGtavLooseOverrideProven, proven);
+}
+
+QString Settings::umoLastModlist()
+{
+    return QSettings().value(kUmoLastModlist).toString();
+}
+
+void Settings::setUmoLastModlist(const QString &name)
+{
+    QSettings().setValue(kUmoLastModlist, name);
 }
 
 QString Settings::backupMirrorNoticeShownFor()

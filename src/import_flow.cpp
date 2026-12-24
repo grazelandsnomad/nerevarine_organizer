@@ -8,8 +8,10 @@
 #include "openmwconfigwriter.h"
 #include "openmw_paths.h"
 #include "prompts.h"
+#include "settings.h"
 #include "subprocess.h"
 #include "translator.h"
+#include "umo_cache.h"
 #include "undo_stack.h"
 #include "window_shell.h"
 
@@ -21,9 +23,11 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QInputDialog>
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QProcess>
@@ -653,4 +657,206 @@ void ImportFlow::doImportOpenMWConfig(const QString &cfgPath)
                 .arg(QFileInfo(cfgPath).fileName()),
             6000);
     }
+}
+
+// ---------------------------------------------------------------------------
+// umo: install what Modding-OpenMW's downloader already fetched (issue #4)
+// ---------------------------------------------------------------------------
+//
+// umo is how a momw modlist is normally installed, and it leaves every mod
+// sitting in an archive-cache. Downloading the same hundred files again, by
+// hand, to put them in here is the thing the issue asks us to stop requiring.
+//
+// umo is asked rather than its cache.db read: the database is sqlite holding
+// JSON documents and reading it would mean a Qt6::Sql dependency in the
+// AppImage and in every packaging target, to parse a schema umo calls
+// internal. Anyone who has an archive-cache has umo. The parsing is
+// umo_cache, which is pure; this part runs the program and does the asking.
+
+namespace {
+
+// Run umo and give back stdout, or empty with `why` set. Short timeouts: both
+// commands are local and `info` does no network work.
+QString runUmo(const QStringList &args, QString *why)
+{
+    QProcess proc;
+    subprocess::applyEnv(proc);   // never QProcess bare: see subprocess.h
+    proc.start(QStringLiteral("umo"), args);
+    if (!proc.waitForStarted(5000)) {
+        if (why) *why = T("umo_not_found");
+        return {};
+    }
+    if (!proc.waitForFinished(60000)) {
+        proc.kill();
+        proc.waitForFinished(2000);
+        if (why) *why = T("umo_timed_out");
+        return {};
+    }
+    if (why) why->clear();
+    return QString::fromUtf8(proc.readAllStandardOutput());
+}
+
+// The archive on disk for one of a mod's downloads, or empty.
+//
+// umo writes either <base>.archive or <base>_<version>.archive and the dump
+// does not say which, so the versioned form is looked for too rather than
+// reporting a mod as missing when it is right there under a longer name.
+QString findArchive(const QString &archiveCacheDir, const QString &relPath)
+{
+    const QString exact = QDir(archiveCacheDir).filePath(relPath);
+    if (QFileInfo::exists(exact)) return exact;
+
+    const QFileInfo fi(exact);
+    const QDir      dir(fi.path());
+    if (!dir.exists()) return {};
+    const QString base = fi.completeBaseName();   // without ".archive"
+    const QStringList hits =
+        dir.entryList({base + QStringLiteral("_*.archive")}, QDir::Files, QDir::Name);
+    return hits.isEmpty() ? QString() : dir.filePath(hits.last());
+}
+
+} // namespace
+
+void ImportFlow::onImportFromUmo()
+{
+    QWidget *parent = m_shell.dialogParent();
+
+    // 1. Where umo keeps things. If umo cannot be run we carry on with its
+    //    documented default rather than stopping: the cache may well be
+    //    there even when the program is not on PATH (an AppImage install).
+    QString why;
+    const QString infoOut = runUmo({QStringLiteral("info")}, &why);
+    umo_cache::Paths paths = umo_cache::parseInfo(infoOut);
+    bool askedUmo = paths.isValid();
+    if (!askedUmo) paths.cacheDir = umo_cache::defaultCacheDir();
+
+    const QString archiveCache = paths.archiveCacheDir();
+    if (archiveCache.isEmpty() || !QDir(archiveCache).exists()) {
+        ui::warn(parent, T("umo_title"),
+                 T("umo_no_cache").arg(QDir::toNativeSeparators(archiveCache),
+                                       why.isEmpty() ? T("umo_not_found") : why));
+        return;
+    }
+
+    // 2. Which modlist. umo exposes its local list names only to shell
+    //    completion, not as a command, so this asks rather than guesses at a
+    //    listing CLI that may not exist.
+    bool ok = false;
+    const QString last = Settings::umoLastModlist();
+    const QString modlist = QInputDialog::getText(
+        parent, T("umo_title"), T("umo_which_list"), QLineEdit::Normal, last, &ok)
+                                .trimmed();
+    if (!ok || modlist.isEmpty()) return;
+    Settings::setUmoLastModlist(modlist);
+
+    // 3. What is in it.
+    const QString dumpOut =
+        runUmo({QStringLiteral("cache"), QStringLiteral("dump"), modlist}, &why);
+    if (!why.isEmpty()) {
+        ui::warn(parent, T("umo_title"), why);
+        return;
+    }
+    QString parseErr;
+    const QList<umo_cache::Mod> mods =
+        umo_cache::parseDump(dumpOut.toUtf8(), &parseErr);
+    if (!parseErr.isEmpty()) {
+        ui::warn(parent, T("umo_title"), T("umo_bad_dump").arg(parseErr));
+        return;
+    }
+    if (mods.isEmpty()) {
+        // umo prints nothing for a name it has not synced. That is a typo or
+        // an un-synced list, not a broken install, and it says which.
+        ui::info(parent, T("umo_title"), T("umo_no_such_list").arg(modlist));
+        return;
+    }
+
+    // 4. Match them against the cache. A momw list carries instructions as
+    //    well as mods ("Buy and Install Morrowind"); those have no archive
+    //    and are not offered.
+    const QList<umo_cache::Pick> picks =
+        umo_cache::resolve(mods, [&archiveCache](const QString &rel) {
+            return findArchive(archiveCache, rel);
+        });
+    int missing = 0;
+    for (const umo_cache::Pick &p : picks)
+        if (!p.complete) ++missing;
+    if (picks.isEmpty()) {
+        ui::info(parent, T("umo_title"), T("umo_nothing_downloadable").arg(modlist));
+        return;
+    }
+
+    // 5. Where it should land. Offered the same way the Wabbajack import
+    //    offers it, and for the same reason: trying a list should not cost
+    //    you the list you play. A new profile is the default.
+    {
+        QMessageBox box(parent);
+        box.setWindowTitle(T("umo_title"));
+        box.setIcon(QMessageBox::Question);
+        box.setText(T("umo_route_body").arg(modlist));
+        auto *newBtn = box.addButton(T("import_wabbajack_btn_new_profile"),
+                                     QMessageBox::ActionRole);
+        auto *replaceBtn = box.addButton(T("import_wabbajack_btn_replace"),
+                                         QMessageBox::DestructiveRole);
+        box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(newBtn);
+        box.exec();
+        if (box.clickedButton() == newBtn) {
+            const int idx = m_shell.createNewModlistProfile(modlist);
+            if (idx < 0) return;
+            m_shell.switchToModlistProfile(idx);
+        } else if (box.clickedButton() == replaceBtn) {
+            if (!m_shell.confirmReplaceModList()) return;
+        } else {
+            return;
+        }
+    }
+    if (!m_shell.ensureModsDirForActiveProfile()) return;
+
+    // 6. Which of them. Everything present is ticked; anything umo has not
+    //    downloaded is shown greyed and unticked rather than hidden, so the
+    //    list the user sees is the list momw published.
+    QDialog dlg(parent);
+    dlg.setWindowTitle(T("umo_title"));
+    auto *lay = new QVBoxLayout(&dlg);
+    lay->addWidget(new QLabel(T("umo_pick_header").arg(modlist), &dlg));
+    auto *list = new QListWidget(&dlg);
+    for (const umo_cache::Pick &p : picks) {
+        const bool have = p.complete;
+        auto *it = new QListWidgetItem(
+            have ? p.mod.name
+                 : T("umo_pick_missing").arg(p.mod.name), list);
+        it->setFlags(have ? (it->flags() | Qt::ItemIsUserCheckable)
+                          : (it->flags() & ~Qt::ItemIsEnabled));
+        it->setCheckState(have ? Qt::Checked : Qt::Unchecked);
+        if (!p.mod.category.isEmpty()) it->setToolTip(p.mod.category);
+    }
+    lay->addWidget(list, 1);
+    if (missing > 0)
+        lay->addWidget(new QLabel(T("umo_pick_missing_note").arg(missing), &dlg));
+    if (!askedUmo)
+        lay->addWidget(new QLabel(T("umo_guessed_cache"), &dlg));
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
+                                    &dlg);
+    QObject::connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    lay->addWidget(bb);
+    if (dlg.exec() != QDialog::Accepted) return;
+
+    // 7. Hand them over IN LIST ORDER. The order is most of why a curated
+    //    modlist is worth using, and rebuilding it by hand afterwards is the
+    //    work this is supposed to save. installArchiveAsMod copies, so umo's
+    //    cache is left exactly as it was.
+    m_shell.undo()->pushUndo();
+    int sent = 0;
+    for (int i = 0; i < picks.size(); ++i) {
+        if (list->item(i)->checkState() != Qt::Checked) continue;
+        const umo_cache::Pick &p = picks[i];
+        const QString page =
+            umo_cache::isUsableModPageUrl(p.mod.url) ? p.mod.url : QString();
+        for (const QString &path : p.paths) {
+            m_shell.installArchiveAsMod(path, page);
+            ++sent;
+        }
+    }
+    m_shell.showStatus(T("umo_status_done").arg(sent).arg(modlist), 8000);
 }

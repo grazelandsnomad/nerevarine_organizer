@@ -232,6 +232,10 @@ void MainWindow::setupMenuBar()
     fileMenu->addAction(T("menu_import_mo2_profile"), m_importFlow, &ImportFlow::onImportMO2Profile);
     fileMenu->addAction(T("menu_import_mo2"), m_importFlow, &ImportFlow::onImportMO2ModList);
     fileMenu->addAction(T("menu_import_wabbajack"), m_importFlow, &ImportFlow::onImportWabbajack);
+    // Beside the other imports because it is one: a momw modlist out of the
+    // archives umo already downloaded (umo_cache.h).
+    m_actImportUmo = fileMenu->addAction(T("menu_import_umo"), m_importFlow,
+                                         &ImportFlow::onImportFromUmo);
     fileMenu->addSeparator();
     fileMenu->addAction(T("menu_quit"), QKeySequence::Quit, qApp, &QApplication::quit);
 
@@ -2203,6 +2207,10 @@ void MainWindow::updateGameButton()
     // mod-manager download for, so both follow the same adapter flag.
     if (m_actWatchDownloads)
         m_actWatchDownloads->setVisible(adapter && adapter->manualDownloadsOnly());
+    // umo downloads Modding-OpenMW modlists and nothing else, so the import
+    // is offered to OpenMW and to no other game.
+    if (m_actImportUmo)
+        m_actImportUmo->setVisible(adapter && adapter->isMorrowind());
     updateDownloadWatch();
     // Bethesda Data/ deployment: only for classified non-OpenMW titles
     // (those with a Data subdir).  Hidden for OpenMW/Morrowind.

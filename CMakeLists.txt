@@ -159,6 +159,7 @@ set(CORE_SOURCES
     src/import_flow.cpp
     src/library_flow.cpp
     src/import_formats.cpp
+    src/umo_cache.cpp
     src/modlist_model.cpp
     src/modlistview.cpp
     src/modrow.cpp
