@@ -13,6 +13,7 @@
 #include "enb_detect.h"
 #include "fomod_plan.h"
 #include "fomod_facts.h"
+#include "game_dlc.h"
 #include "fs_progress.h"
 #include "install_job.h"
 #include "bain.h"
@@ -4624,6 +4625,130 @@ static void plan_testFallout4BuildWithoutWidgets()
           q[0][0].options[1].checked && !q[0][0].options[0].checked);
 }
 
+// Which add-on a piece of installer text is about, with no plan around it.
+static void dlc_testNamedIn()
+{
+    std::cout << "\n[game_dlc: the add-on an option names]\n";
+    const auto named = [](const QString &text, const QString &game,
+                          const QString &context = {}) {
+        QStringList out;
+        for (const game_dlc::Dlc &d : game_dlc::namedIn(text, context, game))
+            out << d.plugin;
+        return out;
+    };
+
+    // The report: True Storms: Wasteland Edition, Fallout 4.
+    check("Far Harbor is DLCCoast.esm",
+          named("Far Harbor DLC (optional)", "fallout4") == QStringList{"DLCCoast.esm"});
+    check("the hyphen in Nuka-World does not matter",
+          named("Nuka World DLC (optional)", "fallout4") == QStringList{"DLCNukaWorld.esm"});
+    check("nor does shouting it in a description",
+          named("Brings True Storms to the deserts of Nuka-World. "
+                "NUKA-WORLD DLC REQUIRED.", "fallout4")
+              == QStringList{"DLCNukaWorld.esm"});
+    check("an option for two needs both",
+          named("Far Harbor and Nuka-World patch", "fallout4").size() == 2);
+    check("an ordinary option names nothing",
+          named("Main Files", "fallout4").isEmpty());
+
+    // An option FOR players without the add-on is the opposite of one that
+    // needs it, and ticking it on the strength of the name installs the
+    // wrong half.
+    check("a negated name is not a name",
+          named("No Far Harbor version", "fallout4").isEmpty());
+    check("and neither is \"without\"",
+          named("Patch without Nuka-World", "fallout4").isEmpty());
+
+    // Skyrim's three are a faction, a month and the player, so they count
+    // only where the wording says add-on.
+    check("a bare Dragonborn option is left alone",
+          named("Dragonborn Shouts", "skyrimspecialedition").isEmpty());
+    check("the word DLC in the option is enough",
+          named("Dragonborn DLC patch", "skyrimspecialedition")
+              == QStringList{"Dragonborn.esm"});
+    check("so is the group it sits in",
+          named("Dawnguard", "skyrimspecialedition", "DLC patches")
+              == QStringList{"Dawnguard.esm"});
+    check("Hearthfires, however the installer spells it",
+          named("Hearthfires add-on patch", "skyrimanniversaryedition")
+              == QStringList{"HearthFires.esm"});
+
+    // Whole words only, and a game with no table says nothing.
+    check("a name inside a longer word is not a match",
+          named("Zetagear retexture", "fallout3").isEmpty());
+    check("Mothership Zeta itself is",
+          named("Mothership Zeta", "fallout3") == QStringList{"Zeta.esm"});
+    check("Old World Blues", named("Old World Blues patch", "falloutnewvegas")
+              == QStringList{"OldWorldBlues.esm"});
+    check("a game with no table gets no verdict",
+          named("Shivering Isles", "oblivion").isEmpty());
+    check("nor does an empty game id", named("Far Harbor", "").isEmpty());
+}
+
+// The pass: an option named after an add-on, against a game folder that has
+// it and one that does not.
+static void plan_testDlcOptionsWithoutWidgets()
+{
+    std::cout << "\n[planSelections: the add-ons the game folder actually has]\n";
+    auto mk = [](const QString &name, const QString &desc = {}) {
+        FomodPlugin p;
+        p.name = name;
+        p.type = QStringLiteral("Optional");
+        p.description = desc;
+        return p;
+    };
+    FomodGroup main;
+    main.name = "Main Files"; main.type = "SelectAny";
+    main.plugins = {mk("True Storms (required)"),
+                    mk("Far Harbor DLC (optional)",
+                       "Brings True Storms to Far Harbor. FAR HARBOR DLC REQUIRED."),
+                    mk("Nuka-World DLC (optional)",
+                       "Brings the True Storms experience to the deserts of "
+                       "Nuka-World. NUKA-WORLD DLC REQUIRED.")};
+    FomodStep st;
+    st.name = "Page 1 - Main and DLC"; st.groups = {main};
+
+    fomod::PlanContext ctx;
+    ctx.gameId = "fallout4";
+
+    // Nothing known about the game folder: the installer's own defaults stand.
+    const fomod::Plan blind = fomod::planSelections({st}, ctx);
+    check("with no view of the game folder, nothing is said",
+          blind[0][0].options[1].text == "Far Harbor DLC (optional)"
+              && blind[0][0].options[2].text == "Nuka-World DLC (optional)");
+
+    // Far Harbor installed, Nuka-World not.
+    ctx.fileState = [](const QString &path) -> std::optional<fomod::FileState> {
+        if (path.compare("DLCCoast.esm", Qt::CaseInsensitive) == 0)
+            return fomod::FileState::Active;
+        if (path.compare("DLCNukaWorld.esm", Qt::CaseInsensitive) == 0)
+            return fomod::FileState::Missing;
+        return std::nullopt;
+    };
+    const fomod::Plan p = fomod::planSelections({st}, ctx);
+    const fomod::OptionPlan &fh = p[0][0].options[1];
+    const fomod::OptionPlan &nw = p[0][0].options[2];
+    check("the add-on you have is ticked and says so",
+          fh.checked && fh.text.contains("✅") && fh.text.contains("Far Harbor"),
+          fh.text);
+    check("with the reason in its tooltip",
+          fh.toolTip.contains("You have Far Harbor"), fh.toolTip);
+    check("the one you lack is unticked",
+          !nw.checked && nw.text.contains("⚠") && nw.text.contains("Nuka-World"),
+          nw.text);
+    check("and told the plugin would be missing its master",
+          nw.toolTip.contains("not installed"), nw.toolTip);
+    check("the option that is about no add-on is untouched",
+          p[0][0].options[0].text == "True Storms (required)");
+
+    // A pick stored from an install made when the add-on was there does not
+    // bring it back: what the game folder holds is a fact, not a preference.
+    fomod::PlanContext again = ctx;
+    again.priorChoices = fomod_choices::encode({st}, {fomod_choices::key(0, 0, 2)});
+    check("nor does a stored pick from a different set of add-ons",
+          !fomod::planSelections({st}, again)[0][0].options[2].checked);
+}
+
 // What a name announces about its language, with no group around it.
 static void plan_testLanguageNames()
 {
@@ -6268,6 +6393,8 @@ static void run_fomod_wizard_ui()
     plan_testRadioRulesWithoutWidgets();
     plan_testRequirementWithoutWidgets();
     plan_testFallout4BuildWithoutWidgets();
+    dlc_testNamedIn();
+    plan_testDlcOptionsWithoutWidgets();
     plan_testLanguageNames();
     plan_testInstallersOwnNameIsNotAMissingMod();
     plan_testGroupWhereEveryOptionNeedsAMissingMod();

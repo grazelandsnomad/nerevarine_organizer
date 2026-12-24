@@ -2,6 +2,7 @@
 
 #include "fomod_choices.h"
 #include "fomod_hint.h"
+#include "game_dlc.h"
 #include "mod_aliases.h"
 #include "mod_match.h"
 #include "nxmurl.h"
@@ -2165,6 +2166,102 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                 gp.noneToolTip = why;
             }
             settledGroups.insert(gkey);
+        }
+    }
+
+    // Pass J: options named after one of the game's own add-ons.
+    //
+    // True Storms: Wasteland Edition opens on "Far Harbor DLC (optional)" and
+    // "Nuka-World DLC (optional)", both ticked, the second described "NUKA-
+    // WORLD DLC REQUIRED" - and the manager already knows the answer, because
+    // the add-on's plugin is in the game's Data folder or it is not. Ticked
+    // without it, that option installs a plugin whose master is missing and
+    // the game stops at launch; with it, the option is simply right and
+    // saying so saves the user checking their library (asked for 2026-12-25).
+    //
+    // Last of the passes, so the installer's own <fileDependency> (Pass I)
+    // and every name-matched verdict above have already spoken - and
+    // registered as settled, so a pick stored from an install made on a
+    // different set of add-ons does not come back. What the game has is a
+    // fact about this machine, not a preference.
+    //
+    // Only where fileState can answer: an empty one means the manager cannot
+    // see the game's Data folder, and nothing is said rather than guessed.
+    if (ctx.fileState) {
+        for (int si = 0; si < steps.size(); ++si) {
+            const FomodStep &step = steps[si];
+            for (int gi = 0; gi < step.groups.size() && gi < buttons[si].size(); ++gi) {
+                const FomodGroup &group = step.groups[gi];
+                // As Pass F: in an exclusive group unticking means picking
+                // something else, which is not ours to decide, so those are
+                // annotated only.
+                const bool tickable = group.type == QLatin1String("SelectAny")
+                                   || group.type == QLatin1String("SelectAtLeastOne");
+                const QString context = step.name + QLatin1Char(' ') + group.name;
+
+                for (int pi = 0; pi < group.plugins.size()
+                                 && pi < buttons[si][gi].size(); ++pi) {
+                    if (decidedOption(si, gi, pi)) continue;   // the installer said it
+                    const FomodPlugin &plugin = group.plugins[pi];
+                    const QList<game_dlc::Dlc> named = game_dlc::namedIn(
+                        plugin.name + QLatin1Char(' ') + plugin.description,
+                        context, ctx.gameId);
+                    if (named.isEmpty()) continue;
+
+                    // Missing beats installed: an option naming two add-ons
+                    // needs both, and the one you lack is what decides it.
+                    QStringList have, lack;
+                    bool unknown = false;
+                    for (const game_dlc::Dlc &dlc : named) {
+                        const std::optional<FileState> st = ctx.fileState(dlc.plugin);
+                        if (!st)                          unknown = true;
+                        else if (*st == FileState::Missing) lack << dlc.name;
+                        else                                have << dlc.name;
+                    }
+                    if (lack.isEmpty() && (unknown || have.isEmpty())) continue;
+
+                    Option *btn = buttons[si][gi][pi];
+                    if (!btn || !btn->isEnabled()) continue;
+                    // An earlier pass reaching the same verdict said it once
+                    // already; a second badge adds nothing (Pass F's rule).
+                    const QString already = btn->text();
+                    if (lack.isEmpty() && already.contains(QStringLiteral("✅"))) continue;
+                    if (!lack.isEmpty() && already.contains(QStringLiteral("⚠"))) continue;
+
+                    const quint64 key = fomod_choices::key(si, gi, pi);
+                    const QString tip = btn->toolTip();
+                    if (lack.isEmpty()) {
+                        if (tickable) {
+                            btn->setChecked(true);
+                            modlistSettledPlugins.insert(key, true);
+                        }
+                        btn->setText(btn->text()
+                            + QStringLiteral(" ✅ %1 ✓").arg(have.join(", ")));
+                        btn->setToolTip(
+                            (tip.isEmpty() ? QString() : tip + QStringLiteral("\n\n"))
+                            + QStringLiteral("You have %1, so this option works.")
+                                  .arg(have.join(QStringLiteral(" and "))));
+                    } else {
+                        // Unticked, not just warned about: this is the one
+                        // missing-dependency case the manager can be sure of,
+                        // and the plugin it would install has that add-on as
+                        // a master - the game will not load without it.
+                        if (tickable) {
+                            btn->setChecked(false);
+                            modlistSettledPlugins.insert(key, false);
+                        }
+                        btn->setText(btn->text()
+                            + QStringLiteral(" ⚠️ needs %1").arg(lack.join(", ")));
+                        btn->setToolTip(
+                            (tip.isEmpty() ? QString() : tip + QStringLiteral("\n\n"))
+                            + QStringLiteral("%1 %2 not installed, and this option's "
+                                             "files need it.")
+                                  .arg(lack.join(QStringLiteral(" and ")),
+                                       lack.size() == 1 ? QStringLiteral("is")
+                                                        : QStringLiteral("are")));
+                    }
+                }
+            }
         }
     }
 

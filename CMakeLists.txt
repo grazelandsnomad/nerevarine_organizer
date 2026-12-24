@@ -121,6 +121,7 @@ set(CORE_SOURCES
     src/pe_info.cpp
     src/game_runtime.cpp
     src/game_detect.cpp
+    src/game_dlc.cpp
     src/skse_check.cpp
     src/kid_check.cpp
     src/vram_check.cpp

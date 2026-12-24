@@ -30,6 +30,8 @@
 //       that mod is in the list, "None" when it is not
 //   H   one mod with and without a framework - the half that works
 //   F   options whose description names a mod they require
+//   J   options named after one of the game's own add-ons - whether the
+//       game folder has it (game_dlc.h)
 //   I   the installer's own conditions, said out loud: a tick on what they
 //       recommend, the file it needs under what they hold back
 //   then the picks stored from a previous install, where nothing above settled
