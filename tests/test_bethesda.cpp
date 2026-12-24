@@ -2053,7 +2053,25 @@ static void testDeployProvenMarksOnlyTheUntriedGames()
         "mafiatheoldcountry", "conanexiles", "gta5enhanced",
         "farcry4", "farcry5", "farcry6", "farcryprimal", "farcrynewdawn",
         "kingdomcomedeliverance", "kingdomcomedeliverance2",
+        // Added with Steam's records but no copy on the machine to try.
+        "wuchangfallenfeathers", "enotria", "hogwartslegacy",
+        "residentevil2", "residentevil3", "residentevil4", "devilmaycry5",
+        "subnautica", "subnauticabelowzero",
     };
+    // The counterpart: added in the same batch, but installed here, so their
+    // layout was read off disk rather than taken from a record.
+    static const char *kReadOffDisk[] = {
+        "sekiro", "eldenring", "silenthillf", "silenthill2", "ghostrunner2",
+        "horizonzerodawn", "yakuzakiwami", "starcrawlers",
+        "starcrawlerschimera", "massEffectandromeda",
+    };
+    QStringList notRead;
+    for (const char *id : kReadOffDisk) {
+        const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(id));
+        if (!a || !a->deployProven()) notRead << QLatin1String(id);
+    }
+    check("the ones read off a real install are not called experimental",
+          notRead.isEmpty(), notRead.join(QStringLiteral(", ")));
     QStringList missing, wrong;
     for (const char *id : kUntried) {
         const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(id));

@@ -1507,6 +1507,7 @@ public:
 // None is installed here, so all four stay unpinned.
 class ReEngineAdapter : public GameAdapter {
 public:
+    bool    deployProven() const override { return false; }
     QString dataSubdir() const override { return QStringLiteral("."); }
 };
 
@@ -1596,6 +1597,7 @@ public:
 
 class SubnauticaAdapter : public BepInExUnityAdapter {
 public:
+    bool    deployProven() const override { return false; }
     QString id()          const override { return QStringLiteral("subnautica"); }
     QString displayName() const override { return QStringLiteral("Subnautica"); }
     QString steamAppId()  const override { return QStringLiteral("264710"); }
@@ -1607,6 +1609,7 @@ public:
 
 class SubnauticaBelowZeroAdapter : public BepInExUnityAdapter {
 public:
+    bool    deployProven() const override { return false; }
     QString id()          const override { return QStringLiteral("subnauticabelowzero"); }
     QString displayName() const override
     {
@@ -1744,10 +1747,9 @@ public:
 //
 // None of the three is installed here. The ids, folders and exes are Steam's
 // own records rather than a guess, but nobody has run a deploy against a real
-// copy, so each stays unpinned - the convention this file already uses for a
-// game that has not been through one ("Unpinned until a real install has been
-// through a deploy"). When the deployProven() flag on the redeploy-button
-// branch lands, these three want it set false.
+// copy, so each sets deployProven false and stays unpinned. Silent Hill f,
+// Silent Hill 2 and Ghostrunner 2, further down, are installed here and had
+// their Paks folder read off disk, so they do not.
 class UnrealPakModsAdapter : public GameAdapter {
 public:
     // The exe sits at the install root, so its own folder IS the game root.
@@ -1758,6 +1760,7 @@ public:
 
 class WuchangAdapter : public UnrealPakModsAdapter {
 public:
+    bool    deployProven() const override { return false; }
     QString id() const override { return QStringLiteral("wuchangfallenfeathers"); }
     QString displayName() const override
     {
@@ -1777,6 +1780,7 @@ public:
 
 class EnotriaAdapter : public UnrealPakModsAdapter {
 public:
+    bool    deployProven() const override { return false; }
     QString id() const override { return QStringLiteral("enotria"); }
     QString displayName() const override
     {
@@ -1854,6 +1858,7 @@ public:
 
 class HogwartsLegacyAdapter : public UnrealPakModsAdapter {
 public:
+    bool    deployProven() const override { return false; }
     QString id() const override { return QStringLiteral("hogwartslegacy"); }
     QString displayName() const override { return QStringLiteral("Hogwarts Legacy"); }
     QString steamAppId()  const override { return QStringLiteral("990080"); }
