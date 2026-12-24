@@ -1546,6 +1546,134 @@ public:
     QStringList lutrisTokens() const override { return {"devil", "may", "cry"}; }
 };
 
+// -- Guerrilla Decima ---------------------------------------------------
+// Horizon Zero Dawn, read off the GOG copy installed here. Its mods are .bin
+// patch archives and the engine reads them from Packed_DX12/, which is a
+// real folder in the install - so unlike the overlay games above, the deploy
+// root is that subfolder and not the exe's own. Steam's records give the
+// same folder name for its build, so both stores are listed.
+class HorizonZeroDawnAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("horizonzerodawn"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Horizon Zero Dawn");
+    }
+    QString steamAppId()  const override { return QStringLiteral("1151640"); }
+    QString dataSubdir()  const override { return QStringLiteral("Packed_DX12"); }
+    bool    overlayDeploy() const override { return true; }
+    SteamLayout steamLayout() const override {
+        return {"Horizon Zero Dawn", "HorizonZeroDawn.exe", ""};
+    }
+    QList<GogLayout> gogLayouts() const override { return {
+        {"Horizon Zero Dawn", "HorizonZeroDawn.exe", ""},
+    }; }
+    QStringList lutrisTokens() const override { return {"horizon", "zero", "dawn"}; }
+};
+
+// -- Unity games modded through BepInEx ---------------------------------
+// Subnautica, Below Zero and the StarCrawlers pair. BepInEx is a loader, not
+// part of the game: it drops a winhttp.dll beside the program and reads mods
+// from BepInEx/plugins/. Because a mod's archive already carries that path,
+// the deploy overlays the folder holding the exe and the files land where the
+// loader looks.
+//
+// What this cannot do is install BepInEx itself, and without it none of these
+// mods load. That is the same bargain as Grand Theft Auto V's loader stack,
+// which the app also declines to install.
+class BepInExUnityAdapter : public GameAdapter {
+public:
+    QString dataSubdir() const override { return QStringLiteral("."); }
+};
+
+class SubnauticaAdapter : public BepInExUnityAdapter {
+public:
+    QString id()          const override { return QStringLiteral("subnautica"); }
+    QString displayName() const override { return QStringLiteral("Subnautica"); }
+    QString steamAppId()  const override { return QStringLiteral("264710"); }
+    SteamLayout steamLayout() const override {
+        return {"Subnautica", "Subnautica.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"subnautica"}; }
+};
+
+class SubnauticaBelowZeroAdapter : public BepInExUnityAdapter {
+public:
+    QString id()          const override { return QStringLiteral("subnauticabelowzero"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Subnautica: Below Zero");
+    }
+    QString steamAppId()  const override { return QStringLiteral("848450"); }
+    SteamLayout steamLayout() const override {
+        return {"SubnauticaZero", "SubnauticaZero.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"subnautica", "below"}; }
+};
+
+// The GOG build installed here is the NATIVE LINUX one: no .exe anywhere,
+// the game is game/starcrawlers.x86_64 with its Data folder beside it. The
+// Steam build is the Windows one at the install root. Both are named, and
+// "." resolves against whichever folder actually holds the program.
+class StarCrawlersAdapter : public BepInExUnityAdapter {
+public:
+    QString id()          const override { return QStringLiteral("starcrawlers"); }
+    QString displayName() const override { return QStringLiteral("StarCrawlers"); }
+    QString steamAppId()  const override { return QStringLiteral("318970"); }
+    SteamLayout steamLayout() const override {
+        return {"StarCrawlers", "StarCrawlers_x86_64.exe", ""};
+    }
+    QList<GogLayout> gogLayouts() const override { return {
+        {"StarCrawlers", "game/starcrawlers.x86_64", ""},
+    }; }
+    QStringList lutrisTokens() const override { return {"starcrawlers"}; }
+};
+
+class StarCrawlersChimeraAdapter : public BepInExUnityAdapter {
+public:
+    QString id()          const override { return QStringLiteral("starcrawlerschimera"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("StarCrawlers Chimera");
+    }
+    QList<GogLayout> gogLayouts() const override { return {
+        {"StarCrawlers Chimera", "StarCrawlers Chimera.exe", ""},
+    }; }
+    QStringList lutrisTokens() const override { return {"starcrawlers", "chimera"}; }
+};
+
+// -- Frostbite ----------------------------------------------------------
+// Mass Effect: Andromeda, read off the install here. Listed because it was
+// asked for, and Start and the prefix work, but what a deploy can do for it
+// is narrow and saying so is the point.
+//
+// The install is Frostbite: Data/layout.toc, Data/Win32, initfs_Win32, with
+// Patch/ and Update/ beside them. The engine loads its content from those
+// archives and reads no loose file, so a .fbmod - which is what every mod for
+// this game ships as - does nothing whatsoever when deployed. Frosty Mod
+// Manager applies them by building a ModData/ tree and launching the game
+// against it, and this app cannot run Frosty.
+//
+// So the honest scope: deploy is useful here for the loose things that DO
+// get read, a DLL beside the exe and config, and useless for .fbmod. The
+// same caution the Far Cry installer warning spells out applies - a tool that
+// rewrites the game's own archives and a deploy that restores what it backed
+// up will undo each other.
+class MassEffectAndromedaAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("massEffectandromeda"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Mass Effect: Andromeda");
+    }
+    QString steamAppId()  const override { return QStringLiteral("1238000"); }
+    QString dataSubdir()  const override { return QStringLiteral("."); }
+    SteamLayout steamLayout() const override {
+        return {"Mass Effect Andromeda", "MassEffectAndromeda.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"mass", "effect", "andromeda"}; }
+};
+
 // -- Ryu Ga Gotoku ------------------------------------------------------
 // Read off this machine's install on 2026-12-23, and the layout is the whole
 // reason this needed reading: the game is not at the top of its own folder.
@@ -1675,6 +1803,47 @@ public:
     }
 };
 
+// Silent Hill 2 (2024) and Ghostrunner 2, both read off the GOG copies
+// installed here rather than from Steam. Two more codenames seen on disk:
+// Silent Hill 2 ships as SHProto and Ghostrunner 2 as Ghostrunner2, and the
+// Paks folder is really there under each.
+class SilentHill2RemakeAdapter : public UnrealPakModsAdapter {
+public:
+    QString id()          const override { return QStringLiteral("silenthill2"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Silent Hill 2 (2024)");
+    }
+    // GOG only, deliberately. The copy here is GOG and its folder and exe
+    // were read off it; this game is not in Steam's cache on this machine, so
+    // there is no source for its app id or Steam folder and neither is
+    // invented. Browse it once in the client and the appinfo reader will have
+    // both.
+    QList<GogLayout> gogLayouts() const override { return {
+        {"Silent Hill 2", "SHProto.exe", ""},
+    }; }
+    QStringList lutrisTokens() const override { return {"silent", "hill", "2"}; }
+    QString     pakModsSubdir() const override {
+        return QStringLiteral("SHProto/Content/Paks/~mods");
+    }
+};
+
+class Ghostrunner2Adapter : public UnrealPakModsAdapter {
+public:
+    QString id()          const override { return QStringLiteral("ghostrunner2"); }
+    QString displayName() const override { return QStringLiteral("Ghostrunner 2"); }
+    // GOG only, for the same reason as Silent Hill 2 above: the copy here is
+    // GOG, and Steam's cache on this machine has never heard of this game,
+    // so its app id would be a recollection rather than a record.
+    QList<GogLayout> gogLayouts() const override { return {
+        {"Ghostrunner 2", "Ghostrunner2.exe", ""},
+    }; }
+    QStringList lutrisTokens() const override { return {"ghostrunner"}; }
+    QString     pakModsSubdir() const override {
+        return QStringLiteral("Ghostrunner2/Content/Paks/~mods");
+    }
+};
+
 class HogwartsLegacyAdapter : public UnrealPakModsAdapter {
 public:
     QString id() const override { return QStringLiteral("hogwartslegacy"); }
@@ -1758,9 +1927,17 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<ResidentEvil4Adapter>());
         out->push_back(std::make_unique<DevilMayCry5Adapter>());
         out->push_back(std::make_unique<YakuzaKiwamiAdapter>());
+        out->push_back(std::make_unique<HorizonZeroDawnAdapter>());
+        out->push_back(std::make_unique<SubnauticaAdapter>());
+        out->push_back(std::make_unique<SubnauticaBelowZeroAdapter>());
+        out->push_back(std::make_unique<StarCrawlersAdapter>());
+        out->push_back(std::make_unique<StarCrawlersChimeraAdapter>());
+        out->push_back(std::make_unique<MassEffectAndromedaAdapter>());
         out->push_back(std::make_unique<WuchangAdapter>());
         out->push_back(std::make_unique<EnotriaAdapter>());
         out->push_back(std::make_unique<SilentHillFAdapter>());
+        out->push_back(std::make_unique<SilentHill2RemakeAdapter>());
+        out->push_back(std::make_unique<Ghostrunner2Adapter>());
         out->push_back(std::make_unique<HogwartsLegacyAdapter>());
         out->push_back(std::make_unique<MortalShellAdapter>());
         out->push_back(std::make_unique<ConanExilesAdapter>());

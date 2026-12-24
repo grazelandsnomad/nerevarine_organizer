@@ -2517,6 +2517,42 @@ static void testOverlayGameFolders()
         check("no archive ini",
               a->archiveConfig().style == GameAdapter::ArchiveConfig::Style::None);
     }
+    // The GOG-only installs on this machine. Silent Hill 2's codename and
+    // Horizon's Packed_DX12 were both seen on disk, and Horizon is the one
+    // game here whose mods do NOT go beside the exe.
+    const GameAdapter *sh2 = GameAdapterRegistry::find(QStringLiteral("silenthill2"));
+    check("Silent Hill 2 ships as SHProto",
+          sh2 && sh2->pakModsSubdir() == QStringLiteral("SHProto/Content/Paks/~mods"),
+          sh2 ? sh2->pakModsSubdir() : QString());
+    check("and is found in GOG's own folder name",
+          sh2 && !sh2->gogLayouts().isEmpty()
+              && sh2->gogLayouts().first().folder == QStringLiteral("Silent Hill 2"));
+    const GameAdapter *hzd = GameAdapterRegistry::find(QStringLiteral("horizonzerodawn"));
+    check("Horizon deploys into Packed_DX12, not beside the exe",
+          hzd && hzd->dataSubdir() == QStringLiteral("Packed_DX12"),
+          hzd ? hzd->dataSubdir() : QString());
+    const GameAdapter *gr2 = GameAdapterRegistry::find(QStringLiteral("ghostrunner2"));
+    check("Ghostrunner 2 ships as Ghostrunner2",
+          gr2 && gr2->pakModsSubdir()
+                     == QStringLiteral("Ghostrunner2/Content/Paks/~mods"),
+          gr2 ? gr2->pakModsSubdir() : QString());
+    // Neither of the GOG-only pair claims a Steam app id. A wrong one points
+    // the prefix, Start and the deploy at another game, and nothing on this
+    // machine can tell us theirs, so they say nothing rather than guess.
+    for (const char *id : {"silenthill2", "ghostrunner2", "starcrawlerschimera"}) {
+        const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(id));
+        check("no invented Steam app id", a && a->steamAppId().isEmpty(),
+              QLatin1String(id));
+        check("but a GOG layout read off the install",
+              a && !a->gogLayouts().isEmpty(), QLatin1String(id));
+    }
+    // StarCrawlers' GOG build here is native Linux: there is no .exe to name.
+    const GameAdapter *sc = GameAdapterRegistry::find(QStringLiteral("starcrawlers"));
+    check("StarCrawlers' GOG build is the Linux binary",
+          sc && !sc->gogLayouts().isEmpty()
+              && sc->gogLayouts().first().exe.endsWith(QStringLiteral(".x86_64")),
+          sc && !sc->gogLayouts().isEmpty() ? sc->gogLayouts().first().exe : QString());
+
     // Capcom's two spaces are a real thing and easy to "tidy" away by hand.
     const GameAdapter *re4 = GameAdapterRegistry::find(QStringLiteral("residentevil4"));
     check("RE4's folder really does carry a double space",
