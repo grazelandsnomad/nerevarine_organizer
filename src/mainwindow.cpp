@@ -3124,8 +3124,11 @@ void MainWindow::onAsyncWriteFailed(const QString &filePath, const QString &reas
 bool isInstallableArchiveSuffix(const QString &path)
 {
     const QString s = QFileInfo(path).suffix().toLower();
+    // A Source mod is often one bare .vpk; the installer does not open it
+    // (archive_magic knows no VPK) and places it as a one-file mod, which the
+    // deploy then routes into hl2/custom/.
     return s == "7z" || s == "zip" || s == "rar" || s == "fomod"
-        || s == "tar" || s == "gz"  || s == "bz2" || s == "xz";
+        || s == "tar" || s == "gz"  || s == "bz2" || s == "xz" || s == "vpk";
 }
 
 bool isImportFileSuffix(const QString &path)

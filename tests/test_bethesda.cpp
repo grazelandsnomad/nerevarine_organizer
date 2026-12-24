@@ -1032,6 +1032,102 @@ static void testOtherGamesRouteNothing()
           !root_routes::onlyRoutedContent(t.filePath("mod"), {}));
 }
 
+// Half-Life 2 (Source): the engine reads mods from hl2/custom/*, so the mod
+// goes whole under one folder of ours there, a bare .vpk into custom/ itself,
+// and what the author put under one of the game's own folders stays put.
+static const root_routes::Routes kSource{
+    {}, {}, QStringLiteral("hl2/custom"), {},
+    {"hl2", "episodic", "ep2", "bin", "platform"}, {QStringLiteral(".vpk")},
+    QStringLiteral("hl2/custom/nerevarine"), {QStringLiteral("gameinfo.txt")}};
+
+static void testContentRouteSplitsASourceMod()
+{
+    std::cout << "\n[root_routes: a Source mod goes under custom/nerevarine, its own trees stay]\n";
+    QTemporaryDir t;
+    const QString mod = t.filePath("mod");
+    touch(mod + "/materials/models/x.vtf");
+    touch(mod + "/Mine.vpk");
+    touch(mod + "/hl2/custom/Shipped/models/y.mdl");
+    touch(mod + "/MyGame/gameinfo.txt");
+    touch(mod + "/readme.txt");
+    QStringList claimed;
+    const auto  src  = root_routes::sourcesFor("Mod", mod, kSource, &claimed);
+    const auto  dest = root_routes::destinations(mod, kSource);
+    check("the loose tree lands under the content folder",
+          dest.value("materials/models/x.vtf") == "hl2/custom/nerevarine/materials/models/x.vtf",
+          dest.value("materials/models/x.vtf"));
+    check("the bare .vpk lands in custom/ itself",
+          dest.value("mine.vpk") == "hl2/custom/mine.vpk", dest.value("mine.vpk"));
+    check("the author's own hl2/custom/ tree stays where it is",
+          dest.value("hl2/custom/shipped/models/y.mdl") == "hl2/custom/shipped/models/y.mdl",
+          dest.value("hl2/custom/shipped/models/y.mdl"));
+    check("a folder with a gameinfo.txt is a game of its own and stays at the root",
+          dest.value("mygame/gameinfo.txt") == "mygame/gameinfo.txt",
+          dest.value("mygame/gameinfo.txt"));
+    check("a top-level file goes with the content",
+          dest.value("readme.txt") == "hl2/custom/nerevarine/readme.txt",
+          dest.value("readme.txt"));
+    check("five files, five destinations, nothing twice", dest.size() == 5,
+          QString::number(dest.size()));
+    claimed.sort();
+    check("everything is claimed, so the overlay has nothing left",
+          claimed == QStringList({"Mine.vpk", "MyGame/gameinfo.txt",
+                                  "hl2/custom/Shipped/models/y.mdl",
+                                  "materials/models/x.vtf", "readme.txt"}),
+          claimed.join(','));
+    // The sources behind it: the .vpk's, one per tree that stays, and the
+    // remainder, which skips exactly what the others place.
+    check("four sources", src.size() == 4, QString::number(src.size()));
+    const auto rest = std::find_if(src.cbegin(), src.cend(), [&](const auto &s) {
+        return s.destSubdir == kSource.looseContentSubdir;
+    });
+    check("the remainder is the mod folder itself", rest != src.cend() && rest->dir == mod);
+    if (rest != src.cend()) {
+        QStringList skip = rest->skipRels;
+        skip.sort();
+        check("skipping the .vpk and the trees that stay",
+              skip == QStringList({"Mine.vpk", "MyGame/gameinfo.txt",
+                                   "hl2/custom/Shipped/models/y.mdl"}),
+              skip.join(','));
+    }
+}
+
+// Half-Life (GoldSrc): the same rule with valve_addon/ as the folder and a
+// liblist.gam as the mark of a mod that is a game of its own.
+static const root_routes::Routes kGoldSrc{
+    {}, {}, {}, {}, {"valve", "valve_hd", "platform"}, {},
+    QStringLiteral("valve_addon"), {QStringLiteral("liblist.gam")}};
+
+static void testContentRouteForGoldSrc()
+{
+    std::cout << "\n[root_routes: a Half-Life mod goes under valve_addon, valve/ and a mod folder stay]\n";
+    QTemporaryDir t;
+    const QString mod = t.filePath("mod");
+    touch(mod + "/models/player.mdl");
+    touch(mod + "/valve/sprites/muzzle.spr");
+    touch(mod + "/mymod/LIBLIST.GAM");
+    touch(mod + "/mymod/maps/m1.bsp");
+    touch(mod + "/pak0.pak");
+    const auto dest = root_routes::destinations(mod, kGoldSrc);
+    check("a bare asset tree goes under valve_addon",
+          dest.value("models/player.mdl") == "valve_addon/models/player.mdl",
+          dest.value("models/player.mdl"));
+    check("the author's valve/ tree stays on valve/",
+          dest.value("valve/sprites/muzzle.spr") == "valve/sprites/muzzle.spr",
+          dest.value("valve/sprites/muzzle.spr"));
+    check("a folder with a liblist.gam, however spelled, stays at the root, whole",
+          dest.value("mymod/liblist.gam") == "mymod/liblist.gam"
+              && dest.value("mymod/maps/m1.bsp") == "mymod/maps/m1.bsp",
+          dest.value("mymod/maps/m1.bsp"));
+    check("a GoldSrc pak is content like any other, not an Unreal pak",
+          dest.value("pak0.pak") == "valve_addon/pak0.pak", dest.value("pak0.pak"));
+    // And a game with no such rule is as it was: the whole mod is the
+    // overlay's, nothing routed, nothing claimed.
+    QStringList claimed;
+    check("without the rule nothing is routed",
+          root_routes::sourcesFor("x", mod, {}, &claimed).isEmpty() && claimed.isEmpty());
+}
+
 // Cyberpunk: the engine reads .archive only from archive/pc/mod, and the
 // commonest mod shape is a bare .archive with no folder at all. Deployed where
 // it sits, that lands at the install root, which is not a load path - the
@@ -1571,6 +1667,8 @@ static void run_root_routes()
     routes_section::testLogicModsKeepTheirFolder();
     routes_section::testObsePluginsLeaveData();
     routes_section::testOtherGamesRouteNothing();
+    routes_section::testContentRouteSplitsASourceMod();
+    routes_section::testContentRouteForGoldSrc();
     routes_section::testLooseFatDatPairGoesToDataWin32();
     routes_section::testAModShippingDataWin32IsLeftAlone();
     routes_section::testLooseArchiveIsRoutedToTheModFolder();
@@ -1896,6 +1994,67 @@ static void run_fear_archcfg()
     fear_archcfg_section::testEntries();
     fear_archcfg_section::testRemovals();
     fear_archcfg_section::testFearAdapters();
+}
+
+// === Valve: GoldSrc and Source ===
+//
+// The four adapters, pinned the way the F.E.A.R. ones are: folder and both
+// spellings of the program from Steam's records, the engine's own mod folder
+// and the file that marks a mod as a game of its own, read off the installs.
+namespace valve_section {
+
+static void testValveAdapters()
+{
+    std::cout << "\n[Valve: four games, two engines, both depots]\n";
+    struct Want {
+        const char *id, *folder, *exe, *other, *appid, *content, *archives, *marker;
+        bool        proven;
+    };
+    static const Want kWant[] = {
+        // Proven: scratch/valve-probe on the three installs here, 2026-12-24.
+        // Black Mesa was not installed and is Steam's records alone.
+        {"halflife",         "Half-Life",          "hl.sh",        "hl.exe",  "70",      "valve_addon",           "",           "liblist.gam",  true},
+        {"halfliferestored", "Half-Life Restored", "restored.exe", "",        "1283930", "vector_addon",          "",           "liblist.gam",  true},
+        {"halflife2",        "Half-Life 2",        "hl2.sh",       "hl2.exe", "220",     "hl2/custom/nerevarine", "hl2/custom", "gameinfo.txt", true},
+        {"blackmesa",        "Black Mesa",         "bms.sh",       "bms.exe", "362890",  "bms/custom/nerevarine", "bms/custom", "gameinfo.txt", false},
+    };
+    for (const Want &w : kWant) {
+        const GameAdapter *a = GameAdapterRegistry::find(QLatin1String(w.id));
+        check("adapter exists", a != nullptr, QLatin1String(w.id));
+        if (!a) continue;
+        const auto layout = a->steamLayout();
+        check("Steam app id", a->steamAppId() == QLatin1String(w.appid), a->steamAppId());
+        check("Steam folder", layout.folder == QLatin1String(w.folder), layout.folder);
+        check("the program as its first depot spells it", layout.exe == QLatin1String(w.exe), layout.exe);
+        const QStringList other = QLatin1String(w.other).isEmpty() ? QStringList{} : QStringList{QLatin1String(w.other)};
+        check("and as the other depot does", layout.otherExes == other, layout.otherExes.join(','));
+        check("deploys over the install root",
+              a->dataSubdir() == "." && a->overlayDeploy() && a->gameRootFromData() == ".");
+        check("content goes to the engine's own mod folder",
+              a->looseContentSubdir() == QLatin1String(w.content), a->looseContentSubdir());
+        check("whose top is one of the game's folders, so a mod shipping it is left alone",
+              a->gameFolders().contains(QString(QLatin1String(w.content)).section('/', 0, 0), Qt::CaseInsensitive));
+        check("a bare archive goes where the engine opens one",
+              a->looseArchiveSubdir() == QLatin1String(w.archives), a->looseArchiveSubdir());
+        if (!QLatin1String(w.archives).isEmpty())
+            check("and that archive is a .vpk", a->looseArchiveExts() == QStringList{".vpk"});
+        check("a folder with the engine's game file is a game of its own",
+              a->rootMarkerFiles() == QStringList{QLatin1String(w.marker)}, a->rootMarkerFiles().join(','));
+        check("writes no archive list", a->archiveConfig().style == GameAdapter::ArchiveConfig::Style::None);
+        check(w.proven ? "proven on a real install" : "not yet proven", a->deployProven() == w.proven);
+    }
+    const GameAdapter *hl = GameAdapterRegistry::find("halflife"), *hl2 = GameAdapterRegistry::find("halflife2");
+    check("no Lutris token tells Half-Life from its sequel, so it has none",
+          hl && hl->lutrisTokens().isEmpty());
+    check("the sequel's names itself whole", hl2 && hl2->lutrisTokens() == QStringList{"half-life-2"});
+}
+
+} // namespace valve_section
+
+static void run_valve_adapters()
+{
+    std::cout << "=== Valve adapter tests ===\n";
+    valve_section::testValveAdapters();
 }
 
 static void run_bethesda_archives()
@@ -3793,6 +3952,7 @@ int main(int argc, char **argv)
     run_root_routes();
     run_bethesda_archives();
     run_fear_archcfg();
+    run_valve_adapters();
     run_bethesda_custom_ini();
     run_deployment_report();
     run_proton_paths();

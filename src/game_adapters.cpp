@@ -1564,6 +1564,145 @@ public:
     ArchiveConfig archiveConfig() const override { return {}; }
 };
 
+// -- Valve ----------------------------------------------------------------
+// GoldSrc (Half-Life) and Source (Half-Life 2) both read mods from folders
+// of their own beside the game's, never by overwriting it, and both folders
+// are absent until something creates them:
+//
+//   GoldSrc  <game>_addon/ beside <game>/: valve_addon/ beside valve/. The
+//            engine's search path is <game>_addon, <game>_hd, <game>_downloads,
+//            <game>, and hw.so in the Half-Life install carries exactly those
+//            format strings. A full mod is a folder with its own liblist.gam
+//            at the install root, started with -game <folder>.
+//   Source   <game>/custom/*: every subfolder is mounted as a tree and every
+//            .vpk directly in custom/ as an archive, in alphabetical order,
+//            ahead of the game's own paks - read off Half-Life 2's five
+//            gameinfo.txt. A .vpk inside a subfolder is not opened. A full
+//            mod is a folder with a gameinfo.txt, started with -game.
+//
+// So the deploy root is the install root (dataSubdir "."), as for every other
+// overlay game, and the redirection is a route (root_routes.h): a mod's
+// content goes under looseContentSubdir - valve_addon/, hl2/custom/nerevarine/
+// - except what the author put under one of the game's own folders
+// (gameFolders) and a folder that is a game of its own (rootMarkerFiles),
+// which overlay the root as they stand. One folder of ours under custom/,
+// not one per mod: the list order settles conflicts, as everywhere else in
+// the app, where custom/'s own order is the alphabet. The bare .vpk most
+// Source mods ship goes to custom/ itself (looseArchiveSubdir).
+//
+// The Half-Life games here are the NATIVE Linux depots - hl.sh and hl_linux,
+// no hl.exe - and a Proton-forced install is the Windows depot, so the
+// layouts name both spellings (SteamLayout::otherExes). Launching goes
+// through Steam, which runs whichever depot it installed.
+//
+// Known gap: a mod packed from inside the mod dir, custom/Mine/..., lands
+// under hl2/custom/nerevarine/custom/Mine/. Rare; the author's own hl2/...
+// packaging and the bare tree are both handled.
+//
+// Proven on the three installs here (scratch/valve-probe, 2026-12-24):
+// deploy, untick, re-deploy and undeploy of a bare tree and a bare .vpk,
+// the install root and the engine's folder as found afterwards. Black Mesa
+// is not installed and stays unproven.
+class GoldSrcAdapter : public GameAdapter {
+public:
+    QString     dataSubdir() const override { return QStringLiteral("."); }
+    bool        overlayDeploy() const override { return true; }
+    QString     gameRootFromData() const override { return QStringLiteral("."); }
+    QStringList rootMarkerFiles() const override { return {QStringLiteral("liblist.gam")}; }
+};
+
+// The Half-Life folder holds every GoldSrc game Steam installs into it -
+// Opposing Force's gearbox/, Blue Shift's bshift/, Counter-Strike's cstrike/
+// and the rest - so a mod shipping one of those keeps it. No Lutris tokens:
+// any that match this game's config also match the sequel's.
+class HalfLifeAdapter : public GoldSrcAdapter {
+public:
+    QString id()          const override { return QStringLiteral("halflife"); }
+    QString displayName() const override { return QStringLiteral("Half-Life"); }
+    QString steamAppId()  const override { return QStringLiteral("70"); }
+    SteamLayout steamLayout() const override {
+        return {"Half-Life", "hl.sh", "", {"hl.exe"}};
+    }
+    QString     looseContentSubdir() const override { return QStringLiteral("valve_addon"); }
+    QStringList gameFolders() const override
+    {
+        return {"valve", "valve_hd", "valve_addon", "platform", "gearbox", "bshift",
+                "cstrike", "czero", "tfc", "dmc", "ricochet", "dod"};
+    }
+};
+
+// Half-Life: Restored is a GoldSrc game of its own on Steam: a Windows
+// program (restored.exe, which Steam runs under Proton) with the engine in
+// bin/ - its hw.dll carries the same _addon search path - and the mod dir
+// vector/, read off the install.
+class HalfLifeRestoredAdapter : public GoldSrcAdapter {
+public:
+    QString id()          const override { return QStringLiteral("halfliferestored"); }
+    QString displayName() const override { return QStringLiteral("Half-Life: Restored"); }
+    QString steamAppId()  const override { return QStringLiteral("1283930"); }
+    SteamLayout steamLayout() const override {
+        return {"Half-Life Restored", "restored.exe", ""};
+    }
+    QString     looseContentSubdir() const override { return QStringLiteral("vector_addon"); }
+    QStringList gameFolders() const override
+    {
+        return {"vector", "vector_addon", "platform", "bin"};
+    }
+};
+
+class SourceAdapter : public GameAdapter {
+public:
+    QString     dataSubdir() const override { return QStringLiteral("."); }
+    bool        overlayDeploy() const override { return true; }
+    QString     gameRootFromData() const override { return QStringLiteral("."); }
+    QStringList rootMarkerFiles() const override { return {QStringLiteral("gameinfo.txt")}; }
+    QStringList looseArchiveExts() const override { return {QStringLiteral(".vpk")}; }
+};
+
+// Half-Life 2 with Episode One, Episode Two and Lost Coast: one Steam folder
+// since the 20th anniversary build, started as -game hl2_complete, and every
+// one of its five gameinfo.txt mounts hl2/custom/*, so one profile serves
+// all of them and hl2/custom/ is the one right place. gameFolders is the
+// install's own top level.
+class HalfLife2Adapter : public SourceAdapter {
+public:
+    QString id()          const override { return QStringLiteral("halflife2"); }
+    QString displayName() const override { return QStringLiteral("Half-Life 2"); }
+    QString steamAppId()  const override { return QStringLiteral("220"); }
+    SteamLayout steamLayout() const override {
+        return {"Half-Life 2", "hl2.sh", "", {"hl2.exe"}};
+    }
+    QStringList lutrisTokens() const override { return {"half-life-2"}; }
+    QString     looseArchiveSubdir() const override { return QStringLiteral("hl2/custom"); }
+    QString     looseContentSubdir() const override { return QStringLiteral("hl2/custom/nerevarine"); }
+    QStringList gameFolders() const override
+    {
+        return {"hl2", "episodic", "ep2", "lostcoast", "hl2_complete", "hl2mp", "bin",
+                "platform", "steam_input"};
+    }
+};
+
+// Black Mesa: Source 2013, mod dir bms/. Not installed here when this was
+// written: the folder and both programs are Steam's own records, bms/custom/*
+// is the engine's rule, to be read off its gameinfo.txt once it is.
+class BlackMesaAdapter : public SourceAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id()          const override { return QStringLiteral("blackmesa"); }
+    QString displayName() const override { return QStringLiteral("Black Mesa"); }
+    QString steamAppId()  const override { return QStringLiteral("362890"); }
+    SteamLayout steamLayout() const override {
+        return {"Black Mesa", "bms.sh", "", {"bms.exe"}};
+    }
+    QStringList lutrisTokens() const override { return {"black-mesa"}; }
+    QString     looseArchiveSubdir() const override { return QStringLiteral("bms/custom"); }
+    QString     looseContentSubdir() const override { return QStringLiteral("bms/custom/nerevarine"); }
+    QStringList gameFolders() const override
+    {
+        return {"bms", "bin", "platform"};
+    }
+};
+
 // -- Cold Symmetry ------------------------------------------------------
 class MortalShellAdapter : public GameAdapter {
 public:
@@ -1645,6 +1784,10 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<FearPerseusMandateAdapter>());
         out->push_back(std::make_unique<Fear2Adapter>());
         out->push_back(std::make_unique<Fear3Adapter>());
+        out->push_back(std::make_unique<HalfLifeAdapter>());
+        out->push_back(std::make_unique<HalfLifeRestoredAdapter>());
+        out->push_back(std::make_unique<HalfLife2Adapter>());
+        out->push_back(std::make_unique<BlackMesaAdapter>());
         out->push_back(std::make_unique<MortalShellAdapter>());
         out->push_back(std::make_unique<ConanExilesAdapter>());
         out->push_back(std::make_unique<Gta5EnhancedAdapter>());

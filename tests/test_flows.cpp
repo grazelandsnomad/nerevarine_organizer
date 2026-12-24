@@ -1029,6 +1029,160 @@ void testDeployFlowRegistersAFearArchive()
     quietVramCheck();
 }
 
+// Half-Life 2 reads mods from hl2/custom/*: a subfolder as a tree, a .vpk
+// directly in custom/. The deploy puts a mod's loose tree under
+// hl2/custom/nerevarine/, its bare .vpk in custom/ itself, and leaves the
+// hl2/custom/<own>/ tree a mod ships where it is; unticking takes a mod back
+// out, and the folders it emptied with it.
+void testDeployFlowFillsSourceCustomFolder()
+{
+    std::cout << "testDeployFlowFillsSourceCustomFolder\n";
+    QSettings().clear();
+    quietVramCheck();
+    QTemporaryDir tmp;
+    const QString game = tmp.path() + "/Half-Life 2";
+    const QString mods = tmp.path() + "/mods";
+    writeFile(game + "/hl2.sh", "#!/bin/sh");
+    writeFile(game + "/hl2/gameinfo.txt", "GameInfo {}");
+    writeFile(mods + "/Tree/materials/models/x.vtf", "VTF");
+    writeFile(mods + "/Tree/readme.txt", "hi");
+    writeFile(mods + "/Pack/Mine.vpk", "VPK");
+    writeFile(mods + "/Own/hl2/custom/Own/models/y.mdl", "MDL");
+
+    FakeShell shell;
+    shell.gameId       = QStringLiteral("halflife2");
+    shell.modsDirValue = mods;
+    for (const char *name : {"Tree", "Pack", "Own"}) {
+        ModEntry e      = ModEntry::named(QLatin1String(name));
+        e.modPath       = mods + "/" + QLatin1String(name);
+        e.installStatus = 1;
+        e.checked       = true;
+        shell.modelStore.append(e);
+    }
+    Settings::setDataDir(shell.gameId, game);
+
+    const QString manifest = resolveUserStatePath("deploy_manifest_modlist.json");
+    const QString backup   = resolveUserStatePath("deploy_backup_modlist");
+    writeFile(manifest, "{}");
+
+    DeployFlow flow(shell);
+    const auto sync = [&] {
+        bool ran = false;
+        flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; });
+        return ran;
+    };
+    check("the re-sync ran through to its continuation", sync());
+    check("the loose tree sits under custom/nerevarine",
+          QFileInfo::exists(game + "/hl2/custom/nerevarine/materials/models/x.vtf"));
+    check("and its readme with it, not at the root",
+          QFileInfo::exists(game + "/hl2/custom/nerevarine/readme.txt")
+              && !QFileInfo::exists(game + "/readme.txt"));
+    check("the bare .vpk sits in custom/ itself",
+          QFileInfo::exists(game + "/hl2/custom/Mine.vpk") && !QFileInfo::exists(game + "/Mine.vpk"));
+    check("the mod's own custom/ tree is where it put it",
+          QFileInfo::exists(game + "/hl2/custom/Own/models/y.mdl"));
+    check("nothing landed at the install root",
+          QDir(game).entryList(QDir::Files) == QStringList{"hl2.sh"},
+          QDir(game).entryList(QDir::Files).join(','));
+
+    // Untick the tree: its files go, and the folder they filled with them.
+    flow.setStaleDeployQuestion([](const QString &) {
+        return DeployFlow::StaleDeployAnswer::DeployAndLaunch;
+    });
+    shell.modelStore.setRole(0, Qt::CheckStateRole, int(Qt::Unchecked));
+    check("unticked, the re-sync still ran", sync());
+    check("the tree is gone and custom/nerevarine/ with it",
+          !QFileInfo::exists(game + "/hl2/custom/nerevarine"));
+    check("the .vpk and the mod's own tree are still there",
+          QFileInfo::exists(game + "/hl2/custom/Mine.vpk")
+              && QFileInfo::exists(game + "/hl2/custom/Own/models/y.mdl"));
+
+    QFile::remove(manifest);
+    QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
+    QDir(backup).removeRecursively();
+    QSettings().clear();
+    quietVramCheck();
+}
+
+// Half-Life reads valve_addon/ ahead of valve/: a bare asset tree goes there,
+// a mod that ships valve/... replaces the game's own file with the original
+// backed up and put back when the mod goes, and a folder with a liblist.gam
+// is a mod of its own at the install root.
+void testDeployFlowFillsGoldSrcAddonFolder()
+{
+    std::cout << "testDeployFlowFillsGoldSrcAddonFolder\n";
+    QSettings().clear();
+    quietVramCheck();
+    QTemporaryDir tmp;
+    const QString game = tmp.path() + "/Half-Life";
+    const QString mods = tmp.path() + "/mods";
+    writeFile(game + "/hl.sh", "#!/bin/sh");
+    writeFile(game + "/valve/liblist.gam", "game \"Half-Life\"\r\n");
+    writeFile(game + "/valve/sprites/muzzle.spr", "vanilla");
+    writeFile(mods + "/HD/models/player.mdl", "MDL");
+    writeFile(mods + "/Sprites/valve/sprites/muzzle.spr", "modded");
+    writeFile(mods + "/Full/mymod/liblist.gam", "game \"My Mod\"\r\n");
+    writeFile(mods + "/Full/mymod/maps/m1.bsp", "BSP");
+
+    FakeShell shell;
+    shell.gameId       = QStringLiteral("halflife");
+    shell.modsDirValue = mods;
+    for (const char *name : {"HD", "Sprites", "Full"}) {
+        ModEntry e      = ModEntry::named(QLatin1String(name));
+        e.modPath       = mods + "/" + QLatin1String(name);
+        e.installStatus = 1;
+        e.checked       = true;
+        shell.modelStore.append(e);
+    }
+    Settings::setDataDir(shell.gameId, game);
+
+    const QString manifest = resolveUserStatePath("deploy_manifest_modlist.json");
+    const QString backup   = resolveUserStatePath("deploy_backup_modlist");
+    writeFile(manifest, "{}");
+
+    DeployFlow flow(shell);
+    const auto sync = [&] {
+        bool ran = false;
+        flow.maybeDeployBeforeLaunch(shell.gameId, [&] { ran = true; });
+        return ran;
+    };
+    const auto read = [](const QString &p) {
+        QFile f(p);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+    check("the re-sync ran through to its continuation", sync());
+    check("the bare asset tree sits under valve_addon",
+          QFileInfo::exists(game + "/valve_addon/models/player.mdl"));
+    check("the mod's valve/ file replaced the game's own",
+          read(game + "/valve/sprites/muzzle.spr") == "modded",
+          read(game + "/valve/sprites/muzzle.spr"));
+    check("with the original backed up",
+          read(backup + "/valve/sprites/muzzle.spr") == "vanilla");
+    check("the mod with a liblist.gam is a folder of its own at the root",
+          QFileInfo::exists(game + "/mymod/liblist.gam")
+              && QFileInfo::exists(game + "/mymod/maps/m1.bsp")
+              && !QFileInfo::exists(game + "/valve_addon/mymod"));
+
+    // Untick the sprite replacer: the game's own sprite comes back.
+    flow.setStaleDeployQuestion([](const QString &) {
+        return DeployFlow::StaleDeployAnswer::DeployAndLaunch;
+    });
+    shell.modelStore.setRole(1, Qt::CheckStateRole, int(Qt::Unchecked));
+    check("unticked, the re-sync still ran", sync());
+    check("the game's own sprite is back",
+          read(game + "/valve/sprites/muzzle.spr") == "vanilla",
+          read(game + "/valve/sprites/muzzle.spr"));
+    check("the others are untouched",
+          QFileInfo::exists(game + "/valve_addon/models/player.mdl")
+              && QFileInfo::exists(game + "/mymod/liblist.gam"));
+
+    QFile::remove(manifest);
+    QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
+    QDir(backup).removeRecursively();
+    QSettings().clear();
+    quietVramCheck();
+}
+
 // The shape that reported a clean deploy and changed nothing in game: a mod
 // that is ONE bare .archive, no folders at all, which is how most single-file
 // Cyberpunk mods ship. Mirrored where it sat, it landed at the install root,
@@ -2342,6 +2496,8 @@ int main(int argc, char **argv)
     testDeployFlowAdoptsCreationsFromTheGamesDownloads();
     testDeployFlowWritesThePluginListWhereTheGameSpelledIt();
     testDeployFlowRegistersAFearArchive();
+    testDeployFlowFillsSourceCustomFolder();
+    testDeployFlowFillsGoldSrcAddonFolder();
     testDeployFlowOverlaysCyberpunkIntoItsInstallFolder();
     testPreLaunchDeployStandsDownUntilInstallStatusIsMeasured();
     testDeployFlowRoutesABareCyberpunkArchive();

@@ -133,7 +133,8 @@ Routes forAdapter(const ::GameAdapter *adapter)
     if (!adapter) return {};
     return {adapter->pakModsSubdir(),      adapter->extenderPluginsSubdir(),
             adapter->looseArchiveSubdir(), adapter->looseScriptSubdir(),
-            adapter->gameFolders(),        adapter->looseArchiveExts()};
+            adapter->gameFolders(),        adapter->looseArchiveExts(),
+            adapter->looseContentSubdir(), adapter->rootMarkerFiles()};
 }
 
 QHash<QString, QString> destinations(const QString &modPath, const Routes &routes)
@@ -148,11 +149,18 @@ QHash<QString, QString> destinations(const QString &modPath, const Routes &route
         if (src.destSubdir.isEmpty()) continue;
         QStringList names = src.onlyFiles;
         if (names.isEmpty()) {
-            // A whole-folder route (a script extender's plugins folder): every
-            // file under it goes, keeping the path below the folder.
+            // A whole-folder route (a script extender's plugins folder, the
+            // remainder of a content route): every file under it goes, keeping
+            // the path below the folder, less what the source skips because
+            // another source places it.
+            QSet<QString> skip;
+            for (const QString &r : src.skipRels) skip.insert(QDir::cleanPath(r));
             QDirIterator it(src.dir, QDir::Files | QDir::NoDotAndDotDot,
                             QDirIterator::Subdirectories);
-            while (it.hasNext()) names << QDir(src.dir).relativeFilePath(it.next());
+            while (it.hasNext()) {
+                const QString rel = QDir(src.dir).relativeFilePath(it.next());
+                if (!skip.contains(rel)) names << rel;
+            }
         }
         for (const QString &name : std::as_const(names)) {
             const QString rel = base.relativeFilePath(src.dir + QLatin1Char('/') + name);
@@ -170,6 +178,9 @@ QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
 {
     QList<bethesda_deploy::DeploySource> out;
     if (modPath.isEmpty() || !QDir(modPath).exists()) return out;
+    // What the routes below place, kept whether or not the caller asked: the
+    // content route at the end has to skip it.
+    QStringList claimed;
 
     if (!routes.pakModsSubdir.isEmpty()) {
         // Grouped by the folder they sit in, since a DeploySource names files
@@ -188,7 +199,7 @@ QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
             const QString dir = fi.absolutePath();
             if (!byDir.contains(dir)) dirs << dir;
             byDir[dir] << fi.fileName();
-            if (claimedRels) *claimedRels << base.relativeFilePath(fi.absoluteFilePath());
+            claimed << base.relativeFilePath(fi.absoluteFilePath());
         }
         std::sort(dirs.begin(), dirs.end());
         const QString paksParent = QFileInfo(routes.pakModsSubdir).path();
@@ -210,10 +221,53 @@ QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
     }
 
     looseRoute(label, modPath, routes.looseArchiveExts, routes.looseArchiveSubdir,
-               routes.gameFolders, /*keepFolders=*/false, out, claimedRels);
+               routes.gameFolders, /*keepFolders=*/false, out, &claimed);
     // redscript compiles everything under r6/scripts, folders and all.
     looseRoute(label, modPath, {QStringLiteral(".reds")}, routes.looseScriptSubdir,
-               routes.gameFolders, /*keepFolders=*/true, out, claimedRels);
+               routes.gameFolders, /*keepFolders=*/true, out, &claimed);
+
+    // The content route (Half-Life's valve_addon/, Half-Life 2's
+    // hl2/custom/nerevarine/): the mod goes whole under that folder at its own
+    // paths, except a top-level folder that is one of the game's own or a game
+    // of its own (holds a root marker), which overlays the root as it stands.
+    // So a mod shipping valve/... or hl2/custom/Mine/... lands where its author
+    // put it, and a bare models/ or materials/ tree lands where the engine
+    // reads it. What the routes above placed is skipped, and the whole mod is
+    // claimed: the caller has nothing left to overlay.
+    if (!routes.looseContentSubdir.isEmpty()) {
+        const QDir  base(modPath);
+        QStringList skip = claimed;
+        for (const QFileInfo &top :
+             base.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+            const QString name  = top.fileName();
+            bool          stays = routes.gameFolders.contains(name, Qt::CaseInsensitive);
+            if (!stays && !routes.rootMarkerFiles.isEmpty()) {
+                const QStringList files = QDir(top.filePath()).entryList(QDir::Files);
+                for (const QString &marker : routes.rootMarkerFiles)
+                    if (files.contains(marker, Qt::CaseInsensitive)) {
+                        stays = true;
+                        break;
+                    }
+            }
+            if (!stays) continue;
+            // Its own source, less what a route above took out of it.
+            QStringList topSkip;
+            for (const QString &c : std::as_const(claimed))
+                if (c.startsWith(name + QLatin1Char('/'))) topSkip << c.mid(name.size() + 1);
+            out.append({label, top.filePath(), {}, topSkip, name});
+            QDirIterator it(top.filePath(), QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
+                            QDirIterator::Subdirectories);
+            while (it.hasNext()) skip << base.relativeFilePath(it.next());
+        }
+        out.append({label, modPath, {}, skip, routes.looseContentSubdir});
+        QDirIterator it(modPath, QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString rel = base.relativeFilePath(it.next());
+            if (!claimed.contains(rel)) claimed << rel;
+        }
+    }
+    if (claimedRels) *claimedRels += claimed;
     return out;
 }
 

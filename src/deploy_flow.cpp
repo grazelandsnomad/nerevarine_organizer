@@ -1144,10 +1144,16 @@ gatherBethesdaSources(const ModlistModel &model, const QList<int> &order,
             // the mod left it: a bare .archive at the mod's root would
             // otherwise be placed at the install root, which is not a load
             // path, and the deploy would report success.
-            QStringList claimed;
-            const auto  routed = root_routes::sourcesFor(
-                label, modPath, bethesdaRoutes(adapter), &claimed);
+            const root_routes::Routes routes = bethesdaRoutes(adapter);
+            QStringList               claimed;
+            const auto routed = root_routes::sourcesFor(label, modPath, routes, &claimed);
             sources += routed;
+            // Under a content route (Half-Life's valve_addon/, Half-Life 2's
+            // hl2/custom/nerevarine/) those sources place the whole mod - the
+            // game's own folders at the root, the rest under the content
+            // folder - and an overlay of it on top would put every file at
+            // the root a second time.
+            if (!routes.looseContentSubdir.isEmpty()) continue;
             sources.append({label, modPath, {}, claimed});
             continue;
         }
@@ -1206,7 +1212,9 @@ gatherBethesdaSources(const ModlistModel &model, const QList<int> &order,
 static QStringList gameExeNames(const GameAdapter *adapter)
 {
     QStringList names;
-    if (const QString exe = adapter->steamLayout().exe; !exe.isEmpty()) names << exe;
+    const auto  steam = adapter->steamLayout();
+    for (const QString &exe : QStringList{steam.exe} + steam.otherExes)
+        if (!exe.isEmpty() && !names.contains(exe, Qt::CaseInsensitive)) names << exe;
     for (const auto &g : adapter->gogLayouts())
         if (!g.exe.isEmpty() && !names.contains(g.exe, Qt::CaseInsensitive))
             names << g.exe;

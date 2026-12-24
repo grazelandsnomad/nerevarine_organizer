@@ -710,6 +710,16 @@ static void run_install_layout()
     expectDive("does not dive into bare icons/",    {"icons"},    {}, QString());
     expectDive("does not dive into bare scripts/",  {"scripts"},  {}, QString());
 
+    // GoldSrc and Source (Half-Life, Half-Life 2, Black Mesa): a mod that is
+    // one bare content folder, the engine's own mod dir, or the custom/ a
+    // Source mod is packed as from inside hl2/.
+    expectDive("does not dive into bare models/",   {"models"},   {}, QString());
+    expectDive("does not dive into bare maps/",     {"maps"},     {}, QString());
+    expectDive("does not dive into bare custom/",   {"custom"},   {}, QString());
+    expectDive("does not dive into bare valve/",    {"valve"},    {}, QString());
+    expectDive("does not dive into bare hl2/",      {"hl2"},      {}, QString());
+    expectDive("does not dive into bare bms/",      {"bms"},      {}, QString());
+
     // Bethesda Data/ subfolders, same rule. The script-extender dirs are the
     // ones this bit in practice: Address Library ships as nothing but
     // SKSE/Plugins/versionlib-*.bin, so the entire archive is a single

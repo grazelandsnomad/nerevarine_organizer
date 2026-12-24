@@ -468,11 +468,16 @@ namespace {
 
 // Walk every steamapps/common root looking for the declared layout. Some
 // library snapshots drop the trailing " goty" from Bethesda's "Fallout 3
-// goty" folder, so chop(5) retries without it.
-QString locateInSteam(const QString &folder, const QString &exe,
+// goty" folder, so chop(5) retries without it. `exes` are the spellings of
+// the program in preference order (SteamLayout::exe, then otherExes); the
+// first one on disk wins.
+QString locateInSteam(const QString &folder, const QStringList &exes,
                       const QString &appId = {})
 {
-    if (exe.isEmpty()) return {};
+    QStringList names;
+    for (const QString &e : exes)
+        if (!e.isEmpty()) names << e;
+    if (names.isEmpty()) return {};
 
     // The app's own manifest first. Steam writes "installdir" there and uses it
     // itself, so it is right even when the folder was renamed or never matched
@@ -480,25 +485,27 @@ QString locateInSteam(const QString &folder, const QString &exe,
     if (!appId.isEmpty()) {
         const QString dir = store_scan::steamAppInstallPath(appId);
         if (!dir.isEmpty()) {
-            const QString path = dir + "/" + exe;
-            if (QFile::exists(path)) return path;
+            for (const QString &exe : std::as_const(names)) {
+                const QString path = dir + "/" + exe;
+                if (QFile::exists(path)) return path;
+            }
         }
     }
 
     if (folder.isEmpty()) return {};
-    const QStringList roots = steamCommonRoots();
-    for (const QString &root : roots) {
-        QString path = root + "/" + folder + "/" + exe;
-        if (QFile::exists(path))
-            return path;
-        if (folder.endsWith(" goty", Qt::CaseInsensitive)) {
-            QString altFolder = folder;
-            altFolder.chop(5);
-            path = root + "/" + altFolder + "/" + exe;
-            if (QFile::exists(path))
-                return path;
-        }
+    QStringList folders{folder};
+    if (folder.endsWith(" goty", Qt::CaseInsensitive)) {
+        QString altFolder = folder;
+        altFolder.chop(5);
+        folders << altFolder;
     }
+    const QStringList roots = steamCommonRoots();
+    for (const QString &root : roots)
+        for (const QString &f : std::as_const(folders))
+            for (const QString &exe : std::as_const(names)) {
+                const QString path = root + "/" + f + "/" + exe;
+                if (QFile::exists(path)) return path;
+            }
     return {};
 }
 
@@ -509,7 +516,8 @@ QString GameProfileRegistry::findSteamGameExe(const QString &gameId)
     const GameAdapter *a = GameAdapterRegistry::find(gameId);
     if (!a) return {};
     const auto layout = a->steamLayout();
-    return locateInSteam(layout.folder, layout.exe, a->steamAppId());
+    return locateInSteam(layout.folder, QStringList{layout.exe} + layout.otherExes,
+                         a->steamAppId());
 }
 
 QString GameProfileRegistry::findSteamLauncherExe(const QString &gameId)
@@ -517,7 +525,7 @@ QString GameProfileRegistry::findSteamLauncherExe(const QString &gameId)
     const GameAdapter *a = GameAdapterRegistry::find(gameId);
     if (!a) return {};
     const auto layout = a->steamLayout();
-    return locateInSteam(layout.folder, layout.launcher, a->steamAppId());
+    return locateInSteam(layout.folder, {layout.launcher}, a->steamAppId());
 }
 
 QString GameProfileRegistry::findGogGameExe(const QString &gameId, bool wantLauncher)

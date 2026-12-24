@@ -67,6 +67,13 @@ public:
         QString folder;
         QString exe;       // relative to folder
         QString launcher;  // relative to folder; empty = no launcher.exe
+        // The same program as another depot ships it, tried after `exe` by
+        // the locators: Half-Life's native Linux depot has hl.sh and no
+        // hl.exe, and a Proton-forced install has the reverse. Only finding
+        // the install depends on it; launching goes through Steam, which
+        // runs whichever depot it installed. Defaulted so the three-value
+        // layouts every other adapter writes stay as they are.
+        QStringList otherExes = {};
     };
     virtual SteamLayout steamLayout() const { return {}; }
 
@@ -238,6 +245,16 @@ public:
     // a file a mod keeps under one of them is already where it belongs and is
     // never moved (see root_routes.h).
     virtual QStringList gameFolders() const { return {}; }
+
+    // Where a mod's content goes when the engine reads mods from a folder of
+    // their own rather than from the game's: GoldSrc's valve_addon/, Source's
+    // hl2/custom/nerevarine/. Everything the mod ships lands under it at its
+    // own path, except what the author put under one of gameFolders() and a
+    // top-level folder holding one of rootMarkerFiles() - a game of its own,
+    // a GoldSrc mod with its liblist.gam - which overlay the root as they
+    // stand. Empty = the overlay as it stands, every other overlay game.
+    virtual QString     looseContentSubdir() const { return {}; }
+    virtual QStringList rootMarkerFiles() const { return {}; }
 
     // Loose files that belong wherever the game keeps its own file of the
     // same name, which no fixed folder can say. Mafia III reads its .sds

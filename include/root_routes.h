@@ -51,6 +51,13 @@ struct Routes {
     QStringList gameFolders = {};
     // The suffixes looseArchiveSubdir collects (GameAdapter::looseArchiveExts).
     QStringList looseArchiveExts = {QStringLiteral(".archive"), QStringLiteral(".xl")};
+    // Half-Life, Half-Life 2: the engine reads mods from a folder of their own
+    // (valve_addon/, hl2/custom/*), so the whole mod goes under this folder at
+    // its own path - except a top-level folder that is one of gameFolders or
+    // holds one of rootMarkerFiles (liblist.gam, gameinfo.txt: a game of its
+    // own), which overlays the root as it stands. "" = no such rule.
+    QString     looseContentSubdir = {};
+    QStringList rootMarkerFiles    = {};
 };
 
 // The routes a game's adapter asks for. One place, so the deploy and the

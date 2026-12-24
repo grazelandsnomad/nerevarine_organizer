@@ -815,6 +815,34 @@ static void mp_testGameDetectFindsSteamInstall()
     }
 }
 
+// Half-Life's native Linux depot has hl.sh and no hl.exe; a Proton-forced
+// install has the reverse. Either spelling finds the install.
+static void mp_testGameDetectFindsEitherDepot()
+{
+    std::cout << "\n[game_detect: a Steam install is found under either depot's spelling]\n";
+    mp_clearHarness();
+    const GameAdapter *hl = GameAdapterRegistry::find("halflife");
+    check("the adapter exists", hl != nullptr);
+    if (!hl) return;
+
+    QTemporaryDir native;
+    const game_detect::Result n = game_detect::probe(
+        hl, mp_fakeSteam(native.path(), "70", "Half-Life", "hl.sh"));
+    check("the native depot is found", n.presence == game_detect::Presence::Installed);
+    check("through hl.sh", n.exePath.endsWith("/Half-Life/hl.sh"), n.exePath);
+
+    QTemporaryDir windows;
+    const game_detect::Result w = game_detect::probe(
+        hl, mp_fakeSteam(windows.path(), "70", "Half-Life", "hl.exe"));
+    check("the Windows depot is found too", w.presence == game_detect::Presence::Installed);
+    check("through hl.exe", w.exePath.endsWith("/Half-Life/hl.exe"), w.exePath);
+
+    QTemporaryDir empty;
+    const game_detect::Result e = game_detect::probe(
+        hl, mp_fakeSteam(empty.path(), "70", "Half-Life", QString()));
+    check("a folder with neither is not an install", e.presence == game_detect::Presence::Missing);
+}
+
 static void mp_testGameDetectPrefersRecordedPath()
 {
     std::cout << "\n[game_detect: a path the profile recorded beats the store scan]\n";
@@ -1087,6 +1115,7 @@ static void run_modlist_profiles()
     mp_testTranslationLanguageSurvivesSaveLoad();
     mp_testRenameCarriesTranslationLanguage();
     mp_testGameDetectFindsSteamInstall();
+    mp_testGameDetectFindsEitherDepot();
     mp_testGameDetectPrefersRecordedPath();
     mp_testGameDetectEngineIsNotTheGothicGame();
     mp_testGameDetectSplitsSkyrimEditions();

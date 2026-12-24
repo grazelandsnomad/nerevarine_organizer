@@ -52,9 +52,10 @@ QString recordedExe(const GameAdapter *a)
     // it, one level up for the usual "<root>/Data" shape.
     const QString data = Settings::dataDir(id);
     if (!data.isEmpty() && QFileInfo::exists(data)) {
-        const QString exe = a->steamLayout().exe;
-        if (!exe.isEmpty()) {
-            const QString root = QFileInfo(data).absolutePath();
+        const auto    layout = a->steamLayout();
+        const QString root   = QFileInfo(data).absolutePath();
+        for (const QString &exe : QStringList{layout.exe} + layout.otherExes) {
+            if (exe.isEmpty()) continue;
             const QString path = root + QLatin1Char('/') + exe;
             if (QFileInfo::exists(path)) return path;
         }
@@ -77,32 +78,39 @@ QString steamExe(const GameAdapter *a, const Roots &roots)
 {
     const auto layout = a->steamLayout();
     if (layout.exe.isEmpty()) return {};
+    // The program as each depot spells it, the native one first
+    // (SteamLayout::otherExes); the first on disk wins.
+    QStringList exes{layout.exe};
+    for (const QString &e : layout.otherExes)
+        if (!e.isEmpty()) exes << e;
 
     // The app's own manifest first: Steam writes "installdir" there and uses
     // it itself, so it is right even when the folder was renamed.
     const QString appId = a->steamAppId();
     if (!appId.isEmpty()) {
         const QString dir = store_scan::steamAppInstallPath(roots.steamAppsDirs, appId);
-        if (!dir.isEmpty()) {
-            const QString path = dir + QLatin1Char('/') + layout.exe;
-            if (QFileInfo::exists(path)) return path;
-        }
+        if (!dir.isEmpty())
+            for (const QString &exe : std::as_const(exes)) {
+                const QString path = dir + QLatin1Char('/') + exe;
+                if (QFileInfo::exists(path)) return path;
+            }
     }
 
     if (layout.folder.isEmpty()) return {};
-    for (const QString &root : roots.steamCommonDirs) {
-        QString path = root + QLatin1Char('/') + layout.folder
-                       + QLatin1Char('/') + layout.exe;
-        if (QFileInfo::exists(path)) return path;
-        // Some library snapshots drop the trailing " goty" from Bethesda's
-        // "Fallout 3 goty" folder.
-        if (layout.folder.endsWith(QLatin1String(" goty"), Qt::CaseInsensitive)) {
-            QString alt = layout.folder;
-            alt.chop(5);
-            path = root + QLatin1Char('/') + alt + QLatin1Char('/') + layout.exe;
-            if (QFileInfo::exists(path)) return path;
-        }
+    QStringList folders{layout.folder};
+    // Some library snapshots drop the trailing " goty" from Bethesda's
+    // "Fallout 3 goty" folder.
+    if (layout.folder.endsWith(QLatin1String(" goty"), Qt::CaseInsensitive)) {
+        QString alt = layout.folder;
+        alt.chop(5);
+        folders << alt;
     }
+    for (const QString &root : roots.steamCommonDirs)
+        for (const QString &folder : std::as_const(folders))
+            for (const QString &exe : std::as_const(exes)) {
+                const QString path = root + QLatin1Char('/') + folder + QLatin1Char('/') + exe;
+                if (QFileInfo::exists(path)) return path;
+            }
     return {};
 }
 

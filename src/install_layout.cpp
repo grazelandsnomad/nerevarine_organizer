@@ -117,6 +117,35 @@ bool isDataRootName(const QString &folderName)
         // under data_final/pc, so data_final is what a mod ships.
         "data_win32",
         "data_final",
+        // GoldSrc and Source (Half-Life, Half-Life 2, Black Mesa): the content
+        // folders a mod ships bare, the engine's own mod dirs a mod ships as
+        // its top level (valve/, hl2/, bms/ and the folders beside them), and
+        // custom/, which is what hl2/custom/Mine/... is packed as from inside
+        // hl2/. Diving into any of them lands the files one level too deep.
+        "models",
+        "maps",
+        "sprites",
+        "gfx",
+        "resource",
+        "particles",
+        "cfg",
+        "media",
+        "expressions",
+        "custom",
+        "valve",
+        "valve_hd",
+        "valve_addon",
+        "vector",
+        "hl2",
+        "episodic",
+        "ep2",
+        "lostcoast",
+        "hl2_complete",
+        "bms",
+        "platform",
+        "gearbox",
+        "bshift",
+        "cstrike",
     };
     return kDataRootNames.contains(folderName.toLower());
 }
