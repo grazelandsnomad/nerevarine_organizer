@@ -350,6 +350,24 @@ public:
     // the top, greyed out if no profile exists yet.
     virtual bool pinned() const { return false; }
 
+    // Has a deploy for this game ever been run against a REAL install?
+    //
+    // Only the label the Deploy entry wears depends on this: the deploy
+    // itself is the same code either way. One blanket "(experimental)" on
+    // every game said nothing useful - it cried wolf on Skyrim and Cyberpunk,
+    // which people play daily, while being no louder about the games built
+    // against a folder of empty files.
+    //
+    // Default is "proven" because most of the list is: the games added with
+    // nobody's copy of them to try are the exception, and they already say so
+    // in the comment above each adapter ("built against fake installs and sit
+    // under More games... until a real one has been through them"). A new
+    // adapter written that way overrides this to false in the same breath.
+    //
+    // NOT pinned(): that is the game menu's fixed section, which only
+    // Cyberpunk asks for, so reusing it would call Skyrim experimental.
+    virtual bool deployProven() const { return true; }
+
     // -- Editions that share one install --------------------------------
     //
     // Skyrim Special Edition and Anniversary Edition are two adapters over

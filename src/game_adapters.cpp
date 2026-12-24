@@ -582,6 +582,7 @@ public:
 // Definitive Edition"), not something read off an install.
 class Mafia3Adapter : public GameAdapter {
 public:
+    bool    deployProven() const override { return false; }
     QString id() const override { return QStringLiteral("mafia3"); }
     QString displayName() const override
     {
@@ -642,6 +643,7 @@ public:
 // from Steam's app config, not from a real install.
 class MafiaDEAdapter : public GameAdapter {
 public:
+    bool    deployProven() const override { return false; }
     QString id() const override { return QStringLiteral("mafiadefinitiveedition"); }
     QString displayName() const override
     {
@@ -684,6 +686,7 @@ public:
 // Built against fake installs. The layouts come from Steam's app config.
 class Mafia2AdapterBase : public GameAdapter {
 public:
+    bool      deployProven() const override { return false; }
     bool      manualDownloadsOnly() const override { return true; }
     QString   dataSubdir() const override { return QStringLiteral(".."); }
     bool      overlayDeploy() const override { return true; }
@@ -728,6 +731,7 @@ public:
 // community guides.
 class MafiaOldCountryAdapter : public GameAdapter {
 public:
+    bool    deployProven() const override { return false; }
     QString id() const override { return QStringLiteral("mafiatheoldcountry"); }
     QString displayName() const override
     {
@@ -774,6 +778,7 @@ public:
 // Unpinned until a real install has been through a deploy.
 class ConanExilesAdapter : public GameAdapter {
 public:
+    bool    deployProven() const override { return false; }
     QString id() const override { return QStringLiteral("conanexiles"); }
     QString displayName() const override { return QStringLiteral("Conan Exiles"); }
     QString     steamAppId() const override { return QStringLiteral("440900"); }
@@ -835,6 +840,7 @@ public:
 // deploy has been through it, as every recent adapter is.
 class Gta5EnhancedAdapter : public GameAdapter {
 public:
+    bool    deployProven() const override { return false; }
     QString id()          const override { return QStringLiteral("gta5enhanced"); }
     QString displayName() const override
     {
@@ -916,6 +922,7 @@ public:
 // bases are. Declaring neither id() nor displayName() keeps this abstract.
 class DuniaAdapterBase : public GameAdapter {
 public:
+    bool    deployProven() const override { return false; }
     // The install folder, one above the exe's, overlaid as it stands.
     QString dataSubdir() const override { return QStringLiteral(".."); }
     bool    overlayDeploy() const override { return true; }
@@ -1056,6 +1063,7 @@ public:
 // library.
 class KingdomComeAdapterBase : public GameAdapter {
 public:
+    bool    deployProven() const override { return false; }
     bool    isKingdomCome() const override { return true; }
     QString dataSubdir() const override { return QStringLiteral("../.."); }
     bool    overlayDeploy() const override { return true; }

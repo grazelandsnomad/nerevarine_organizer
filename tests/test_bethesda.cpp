@@ -508,6 +508,85 @@ static void testRedeployRemovesDroppedMod()
     check("B is still deployed", readAll(data + "/plugin.esp") == "B");
 }
 
+// Repair, as DeployFlow asks for it: the previous manifest with every
+// recorded source blanked. The diff cannot see a file something ELSE
+// replaced - the manifest still matches and the path still exists, so it is
+// kept - and a game update replacing a file is exactly that. Blanking the
+// source makes every entry unknown, and unknown is relinked.
+//
+// Same witness as the tests above, used the other way round: with Copy, a
+// scribble that SURVIVES proves a file was left alone, so a scribble that is
+// gone proves it was placed again.
+static void testRepairRelinksEverything()
+{
+    std::cout << "\n[deploy: a repair re-places every file, trusting nothing]\n";
+    QTemporaryDir tmp;
+    const QString data = tmp.filePath("Data");
+    const QString bak  = tmp.filePath("backup");
+    QDir().mkpath(data);
+
+    touch(data + "/meshes/x.nif", "VANILLA");
+    touch(tmp.filePath("A/meshes/x.nif"), "A");
+    touch(tmp.filePath("A/meshes/keep.nif"), "A");
+
+    const QList<DeploySource> one{{"A", tmp.filePath("A")}};
+    const DeployResult first = deploy(data, bak, one, LinkMethod::Copy);
+    check("first deploy placed both and displaced the game's own",
+          first.added == 2 && first.vanillaBackedUp == 1,
+          QStringLiteral("added=%1 vanilla=%2")
+              .arg(first.added).arg(first.vanillaBackedUp));
+
+    // Something outside the manager rewrites both deployed paths. The
+    // manifest still says they are ours, placed from those sources, and
+    // both are still on disk, so an ordinary re-deploy keeps them.
+    touch(data + "/meshes/x.nif", "CLOBBERED");
+    touch(data + "/meshes/keep.nif", "CLOBBERED");
+
+    const DeployResult plain =
+        apply(data, bak, plan(data, one), first.manifest, LinkMethod::Copy);
+    check("an ordinary re-deploy cannot see it and keeps both",
+          plain.kept == 2 && plain.relinked == 0,
+          QStringLiteral("kept=%1 relinked=%2").arg(plain.kept).arg(plain.relinked));
+    check("so the clobbered bytes are still there",
+          readAll(data + "/meshes/x.nif") == "CLOBBERED");
+
+    // What onRepairDeployment does to the manifest before handing it over.
+    Manifest repaired = plain.manifest;
+    for (DeployedFile &f : repaired.files) f.source.clear();
+
+    const DeployResult fixed =
+        apply(data, bak, plan(data, one), repaired, LinkMethod::Copy);
+
+    check("no errors", fixed.errors.isEmpty(), fixed.errors.join(';'));
+    check("a repair relinks both and keeps nothing",
+          fixed.relinked == 2 && fixed.kept == 0 && fixed.added == 0
+              && fixed.removed == 0,
+          QStringLiteral("relinked=%1 kept=%2 added=%3 removed=%4")
+              .arg(fixed.relinked).arg(fixed.kept)
+              .arg(fixed.added).arg(fixed.removed));
+    check("both files are the mod's again", readAll(data + "/meshes/x.nif") == "A"
+                                                && readAll(data + "/meshes/keep.nif") == "A");
+    // The one that would quietly ruin an undeploy: displacedVanilla has to
+    // survive the relink, or the repair backs up its own link as though it
+    // were the game's file and the original is lost for good.
+    check("the game's own file was NOT backed up a second time",
+          fixed.vanillaBackedUp == 0, QString::number(fixed.vanillaBackedUp));
+    check("and the real original is still in the backup, intact",
+          readAll(bak + "/meshes/x.nif") == "VANILLA",
+          readAll(bak + "/meshes/x.nif"));
+    check("the manifest still remembers the path was displaced",
+          !fixed.manifest.files.isEmpty() &&
+              std::any_of(fixed.manifest.files.cbegin(), fixed.manifest.files.cend(),
+                          [](const DeployedFile &f) {
+                              return f.rel.endsWith(QStringLiteral("x.nif"))
+                                     && f.displacedVanilla;
+                          }));
+    check("and it records where each file came from again, so the next "
+          "deploy is a diff once more",
+          std::none_of(fixed.manifest.files.cbegin(), fixed.manifest.files.cend(),
+                       [](const DeployedFile &f) { return f.source.isEmpty(); }));
+}
+
 static void testRedeployRelinksANewWinner()
 {
     std::cout << "\n[deploy: a path whose winner changed is re-placed]\n";
@@ -608,6 +687,7 @@ static void run_bethesda_deploy()
     deploy_section::testRedeployMergesOldTwins();
     deploy_section::testRedeployKeepsWhatDidNotChange();
     deploy_section::testRedeployRemovesDroppedMod();
+    deploy_section::testRepairRelinksEverything();
     deploy_section::testRedeployRelinksANewWinner();
     deploy_section::testManifestWithNoSourceRelinks();
     deploy_section::testFollowMovedGame();
@@ -1956,6 +2036,58 @@ static void testPinnedContainsOpenMW()
     check("Morrowind is pinned", foundOpenMW);
 }
 
+// deployProven() decides one thing: whether the Deploy entry wears
+// "(experimental)". One blanket warning over every game said nothing, so the
+// games nobody has run a deploy on for real are the ones that carry it.
+//
+// Both directions are checked. Saying "experimental" over Skyrim is the bug
+// this replaced; dropping it from a game built against a folder of empty
+// files would be a worse one.
+static void testDeployProvenMarksOnlyTheUntriedGames()
+{
+    std::cout << "\n-- adapters: deployProven() names the games nobody has tried --\n";
+    // Every adapter whose own comment says it was built against a fake
+    // install, or is unpinned until a real one has been through a deploy.
+    static const char *kUntried[] = {
+        "mafia3", "mafiadefinitiveedition", "mafia2", "mafia2definitiveedition",
+        "mafiatheoldcountry", "conanexiles", "gta5enhanced",
+        "farcry4", "farcry5", "farcry6", "farcryprimal", "farcrynewdawn",
+        "kingdomcomedeliverance", "kingdomcomedeliverance2",
+    };
+    QStringList missing, wrong;
+    for (const char *id : kUntried) {
+        const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(id));
+        if (!a) missing << QLatin1String(id);
+        else if (a->deployProven()) wrong << QLatin1String(id);
+    }
+    check("every untried game is in the registry", missing.isEmpty(),
+          missing.join(QStringLiteral(", ")));
+    check("and none of them is claimed as proven", wrong.isEmpty(),
+          wrong.join(QStringLiteral(", ")));
+
+    // The games people actually play, including the one a Nexus report
+    // confirmed is working.
+    static const char *kProven[] = {
+        "morrowind", "skyrimspecialedition", "skyrimanniversaryedition",
+        "fallout4", "cyberpunk2077",
+    };
+    QStringList cryingWolf;
+    for (const char *id : kProven) {
+        const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(id));
+        if (!a || !a->deployProven()) cryingWolf << QLatin1String(id);
+    }
+    check("the games people play do not say experimental", cryingWolf.isEmpty(),
+          cryingWolf.join(QStringLiteral(", ")));
+    // The untried ones are the exception, not the rule: if this ever flips,
+    // the default has been set the wrong way round.
+    int untried = 0;
+    for (const GameAdapter *a : GameAdapterRegistry::all())
+        if (!a->deployProven()) ++untried;
+    check("most of the registry is proven", untried * 2 < GameAdapterRegistry::all().size(),
+          QStringLiteral("%1 untried of %2")
+              .arg(untried).arg(GameAdapterRegistry::all().size()));
+}
+
 // builtin subset (first-run wizard chooser) must be a subset of all() and
 // include OpenMW
 static void testBuiltinIsSubsetOfAll()
@@ -3250,6 +3382,7 @@ static void run_game_adapters()
     adapters_section::testFindLookup();
     adapters_section::testHasLauncherDerivedFromLayouts();
     adapters_section::testPinnedContainsOpenMW();
+    adapters_section::testDeployProvenMarksOnlyTheUntriedGames();
     adapters_section::testBuiltinIsSubsetOfAll();
     adapters_section::testLoadOrderClassification();
     adapters_section::testStarfieldIsFullyClassified();

@@ -30,7 +30,12 @@ public:
 
 public slots:
     void
-    onDeployBethesda(); // experimental: link enabled mods into a Bethesda game's Data/
+    onDeployBethesda(); // link enabled mods into a Bethesda game's Data/
+    // The same deploy, but nothing is taken on trust. A normal deploy moves
+    // only the difference, and reads "unchanged" off the manifest plus the
+    // file still being there - which cannot see a file something ELSE
+    // replaced, a game update being the usual way. This relinks every file.
+    void onRepairDeployment();
     void
     onUndeployBethesda(); // revert a Bethesda deployment, restoring the original game files
     void onInspectDeployment(); // read-only diagnostics: resolved paths + manifest state
@@ -216,12 +221,16 @@ signals:
     void deployStateChanged();
 
 private:
+    // onDeployBethesda and onRepairDeployment are the same run: one asks for
+    // the difference, the other for all of it.
+    void startDeploy(bool repair);
     // The deploy proper, once the game's downloads have moved: gathers the
     // sources again (rows changed hands) and runs the worker.
     void deployAfterAdoption(const QString &id, const GameAdapter *adapter,
                              const QString &dataDir, const AdoptionReport &adopted,
                              bool                                      quiet = false,
-                             std::function<void(const DeployReport &)> then  = {});
+                             std::function<void(const DeployReport &)> then  = {},
+                             bool                                      repair = false);
     // onLaunchGame after the pre-launch re-sync.
     void launchGameNow(const QString &id);
     // onLaunchSteamLauncher after the same pre-launch re-sync: a launcher is

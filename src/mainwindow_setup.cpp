@@ -202,6 +202,24 @@ static bool pgPatcherVisibleFor(const QString &gameId)
     return toolsMenuVisibleFor(gameId) && pg && tool_presets::supports(*pg, gameId);
 }
 
+// Whether the Deploy entry wears "(experimental)". It used to say so for
+// every game at once, which told nobody anything: the same word over Skyrim,
+// which people play every day, and over a game whose adapter has never seen a
+// real install. GameAdapter::deployProven draws that line.
+static QString deployLabelFor(const GameAdapter *adapter)
+{
+    return (adapter && !adapter->deployProven())
+               ? T(Tk::menu_deploy_bethesda_experimental)
+               : T(Tk::menu_deploy_bethesda);
+}
+
+// Whether this game deploys at all - the same test the Mods entries use.
+static bool deployVisibleFor(const QString &gameId)
+{
+    const GameAdapter *a = GameAdapterRegistry::find(gameId);
+    return a && !a->dataSubdir().isEmpty();
+}
+
 void MainWindow::setupMenuBar()
 {
     auto *fileMenu = menuBar()->addMenu(T("menu_file"));
@@ -268,12 +286,15 @@ void MainWindow::setupMenuBar()
     modsMenu->addAction(m_actTuneSkyrimIni);
     modsMenu->addAction(T("menu_conflict_inspector"), this, &MainWindow::onInspectConflicts);
     m_actDeployBethesda = modsMenu->addAction(T("menu_deploy_bethesda"), m_deployFlow, &DeployFlow::onDeployBethesda);
+    m_actRepairDeployment = modsMenu->addAction(T("menu_repair_deployment"), m_deployFlow, &DeployFlow::onRepairDeployment);
     m_actUndeployBethesda = modsMenu->addAction(T("menu_undeploy_bethesda"), m_deployFlow, &DeployFlow::onUndeployBethesda);
     m_actInspectDeployment = modsMenu->addAction(T("menu_inspect_deployment"), m_deployFlow, &DeployFlow::onInspectDeployment);
     {   // initial gate (the profile-UI refresh keeps these in sync afterwards)
         const GameAdapter *a = GameAdapterRegistry::find(currentProfile().id);
         const bool deployable = a && !a->dataSubdir().isEmpty();
         m_actDeployBethesda->setVisible(deployable);
+        m_actDeployBethesda->setText(deployLabelFor(a));
+        m_actRepairDeployment->setVisible(deployable);
         m_actUndeployBethesda->setVisible(deployable);
         m_actInspectDeployment->setVisible(deployable);
         m_actAddFromBethesdaNet->setVisible(
@@ -638,6 +659,23 @@ void MainWindow::setupToolbar()
     m_actPGPatcherTb->setToolTip(T(Tk::toolbar_pgpatcher_tip));
     tintText(tb->widgetForAction(m_actPGPatcherTb), QColor(QStringLiteral("#1a6fa8")));
 
+    // Deploy, for any game that deploys at all (gated in updateGameButton).
+    // Same bargain as the LODs button beside it: red "Deploy mods (N)" while
+    // the game folder is behind the list, quiet blue "Mods deployed" when it
+    // is not, clickable in both states. The quiet state is the point - it is
+    // what gives a way to deploy when nothing has changed, which until now
+    // only the stale banner offered, so there were stretches with no visible
+    // way to do it at all.
+    //
+    // OFF by default (see registerAction below), so this costs no toolbar
+    // width to anyone who does not ask for it. The toolbar is already wide and
+    // a deploy is not a thing most lists need between changes. View >
+    // Customize toolbar turns it on.
+    m_actDeployTb = tb->addAction(T(Tk::toolbar_deploy), m_deployFlow,
+                                  &DeployFlow::onDeployBethesda);
+    m_deployBtn   = qobject_cast<QToolButton *>(tb->widgetForAction(m_actDeployTb));
+    tintText(m_deployBtn, QColor(QStringLiteral("#c0392b")));
+
     auto *actSortSeps = tb->addAction(T("toolbar_sort_separators"),
                                        this, &MainWindow::onSortSeparators);
     tintText(tb->widgetForAction(actSortSeps), QColor(QStringLiteral("#6a1b9a")));
@@ -824,6 +862,8 @@ void MainWindow::setupToolbar()
     m_tbCustom->registerAction("generate_lods", m_actGenerateLodsTb,
                                T(Tk::toolbar_generate_lods));
     m_tbCustom->registerAction("pgpatcher", m_actPGPatcherTb, T(Tk::toolbar_pgpatcher));
+    m_tbCustom->registerAction("deploy", m_actDeployTb, T(Tk::toolbar_deploy),
+                               /*defaultVisible=*/false);
     m_tbCustom->registerAction("sort_separators",       actSortSeps,              T("toolbar_sort_separators"),      /*defaultVisible=*/false);
     m_tbCustom->registerAction("forbidden_mods",        actForbidden,             T("menu_forbidden_mods"));
     m_tbCustom->registerAction("remove_mod",            actRemove,                T("toolbar_remove"),               /*defaultVisible=*/false);
@@ -2040,6 +2080,7 @@ void MainWindow::updateGameButton()
     setProfileVis(m_actSortLoot,            !lootGameFor(curId).isEmpty());
     setProfileVis(m_actGenerateLodsTb, lodWizardVisibleFor(curId));
     setProfileVis(m_actPGPatcherTb, pgPatcherVisibleFor(curId) && m_pgPatcherPresent);
+    setProfileVis(m_actDeployTb, deployVisibleFor(curId));
     // Mods-menu twin of the toolbar LOOT action: not subject to the
     // user-visibility gate in m_tbCustom->applyVisibility(), so toggle it
     // with the plain QAction API.
@@ -2051,9 +2092,15 @@ void MainWindow::updateGameButton()
         m_actWatchDownloads->setVisible(adapter && adapter->manualDownloadsOnly());
     updateDownloadWatch();
     // Bethesda Data/ deployment: only for classified non-OpenMW titles
-    // (those with a Data subdir).  Experimental; hidden for OpenMW/Morrowind.
-    if (m_actDeployBethesda)
+    // (those with a Data subdir).  Hidden for OpenMW/Morrowind.
+    if (m_actDeployBethesda) {
         m_actDeployBethesda->setVisible(adapter && !adapter->dataSubdir().isEmpty());
+        // Whether this one says "(experimental)" follows the game, not the
+        // build: it is a claim about that adapter having met a real install.
+        m_actDeployBethesda->setText(deployLabelFor(adapter));
+    }
+    if (m_actRepairDeployment)
+        m_actRepairDeployment->setVisible(adapter && !adapter->dataSubdir().isEmpty());
     if (m_toolsMenu) m_toolsMenu->menuAction()->setVisible(toolsMenuVisibleFor(curId));
     if (m_actGenerateLods) m_actGenerateLods->setVisible(lodWizardVisibleFor(curId));
     if (m_actRunPGPatcher)
