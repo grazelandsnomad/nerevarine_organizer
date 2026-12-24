@@ -120,6 +120,24 @@ QList<Verdict> judge(const QList<Entry> &entries,
 // have nothing to complain about - and a successful pairing is precisely that.
 QHash<int, int> directedPairs(const QList<Verdict> &verdicts, int modCount);
 
+// One verdict per MOD, merged from its plugins' and keyed by
+// `modPaths[modIdx]`. A mod with nothing to complain about is left out
+// entirely, so a path that is absent is a path with no caption.
+//
+// A mod takes the worst of its plugins, with one exception that is the reason
+// this is a function rather than four lines in the worker: NoTranslation and
+// a partner cannot both be true of the same MOD. The Gift of Saturalia ships
+// three plugins and its Spanish translation replaces the biggest, 585 of the
+// mod's 602 strings; the main plugin paired, the 16-string Creation Club
+// patch did not, and "one untranslated plugin is one untranslated plugin"
+// painted the whole mod red - the colour of a mod nobody has touched, for one
+// that is 97% translated (reported 2026-12-24). Some plugins covered and some
+// not is what Partial means, and `unpaired` then lets the caption name the
+// plugin that is still in the original language instead of counting unchanged
+// lines, of which there are none.
+QHash<QString, TranslationCoverage> mergeByMod(const QList<Verdict> &verdicts,
+                                               const QStringList &modPaths);
+
 } // namespace translation_coverage
 
 #endif // TRANSLATION_COVERAGE_H

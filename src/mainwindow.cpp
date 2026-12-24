@@ -4312,12 +4312,14 @@ void MainWindow::onTranslationsScanned(
         const bool none = (found->state == TranslationCoverage::State::NoTranslation);
         it->setData(ModRole::TranslationState, none ? 1 : 2);
         if (none) ++noTranslation;
-        // "partner\ttranslatable\tidentical\tcommon", the plugins, a blank
-        // separator field, then the samples - unpacked by the delegate tooltip.
+        // "partner\ttranslatable\tidentical\tcommon\tunpaired", the plugins, a
+        // blank separator field, then the samples - unpacked by the delegate
+        // tooltip.
         QStringList detail;
         detail << found->partnerName + '\t' + QString::number(found->translatable)
                       + '\t' + QString::number(found->identical)
-                      + '\t' + QString::number(found->common);
+                      + '\t' + QString::number(found->common)
+                      + '\t' + QString::number(found->unpaired);
         detail += found->pluginNames;
         detail << QString();
         detail += found->samples;

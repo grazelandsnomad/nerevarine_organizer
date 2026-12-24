@@ -236,9 +236,15 @@ protected:
             entries, stringFiles, modNames, m_language);
         if (isInterruptionRequested()) return;
 
-        for (const auto &v : verdicts)
-            noteCoverage(v.modIdx, v.pluginName, v.translatable, v.state,
-                         v.partnerMod, v.samples, v.common, v.identical);
+        // One verdict per plugin in, one per mod out, and the merge is a
+        // judgement of its own - a mod whose main plugin is translated and
+        // whose patch is not is not a mod with no translation. It lives in
+        // translation_coverage for the same reason judge() does: a test can
+        // reach it there.
+        QStringList modPaths;
+        modPaths.reserve(m_mods.size());
+        for (const auto &m : m_mods) modPaths << m.path;
+        m_results = translation_coverage::mergeByMod(verdicts, modPaths);
 
         // The pairing, DIRECTED: translation -> source. Decided by
         // translation_coverage::directedPairs; here only indices become paths.
@@ -247,64 +253,9 @@ protected:
         for (auto it = pairs.cbegin(); it != pairs.cend(); ++it)
             m_pairs.insert(m_mods[it.key()].path, m_mods[it.value()].path);
         setPercent(100);
-
-        // Mods that turned out to have nothing to say are dropped here rather
-        // than at every call site that reads the map.
-        for (auto it = m_results.begin(); it != m_results.end(); ) {
-            if (it->state == TranslationCoverage::State::Ok) it = m_results.erase(it);
-            else                                             ++it;
-        }
     }
 
 private:
-    // Merge one plugin's verdict into its mod's. A mod with several plugins
-    // takes the worst of them: one untranslated plugin is one untranslated
-    // plugin, however many of its siblings are fine.
-    // Strings to judge the language on: both tiers, since an NPC-name-only
-    // mod is exactly the case this has to answer. Capped because the test is
-    // a proportion, not a census, and a 5000-string plugin decides itself long
-    // before the end.
-    static QStringList sampleText(const plugin_strings::StringSet &s)
-    {
-        constexpr int kMax = 300;
-        QStringList out;
-        out.reserve(qMin(kMax, int(s.byKey.size() + s.auxByKey.size())));
-        for (auto it = s.byKey.cbegin(); it != s.byKey.cend(); ++it) {
-            if (out.size() >= kMax) return out;
-            out << it.value();
-        }
-        for (auto it = s.auxByKey.cbegin(); it != s.auxByKey.cend(); ++it) {
-            if (out.size() >= kMax) return out;
-            out << it.value();
-        }
-        return out;
-    }
-
-    void noteCoverage(int modIdx, const QString &pluginName, int translatable,
-                      TranslationCoverage::State state, const QString &partner,
-                      const QStringList &samples, int common = 0, int identical = 0)
-    {
-        // Single lookup, and the reference never outlives a call that could
-        // rehash the container.
-        auto &cov = m_results[m_mods[modIdx].path];
-        cov.translatable += translatable;
-        cov.common       += common;
-        cov.identical    += identical;
-        if (state != TranslationCoverage::State::Ok) {
-            cov.pluginNames << pluginName;
-            for (const QString &s : samples)
-                if (cov.samples.size() < 8 && !cov.samples.contains(s))
-                    cov.samples << s;
-        }
-        if (!partner.isEmpty() && cov.partnerName.isEmpty()) cov.partnerName = partner;
-        // NoTranslation outranks Partial outranks Ok.
-        if (state == TranslationCoverage::State::NoTranslation
-            || cov.state == TranslationCoverage::State::NoTranslation)
-            cov.state = TranslationCoverage::State::NoTranslation;
-        else if (state == TranslationCoverage::State::Partial)
-            cov.state = TranslationCoverage::State::Partial;
-    }
-
     // Extraction is the expensive half, and a reorder changes who covers whom
     // without changing a byte on disk - so cache by mtime + size.
     plugin_strings::StringSet cachedExtract(const QString &path)
