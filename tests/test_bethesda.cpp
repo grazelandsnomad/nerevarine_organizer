@@ -2132,11 +2132,10 @@ static void testWitcherAdapters()
         check("with a GOG layout, which is the copy here",
               !a->gogLayouts().isEmpty(), a->id());
     }
-    // The first two were installed and deployed against while this was
-    // written; the third was still downloading.
-    check("the two that were read off an install are proven",
-          w1->deployProven() && w2->deployProven());
-    check("and the one that was not, is not", !w3->deployProven());
+    // All three were installed from GOG and deployed into while this was
+    // written (scratch/witcher-probe --deploy).
+    check("all three are proven on an install here",
+          w1->deployProven() && w2->deployProven() && w3->deployProven());
 
     // The first game keeps its content one folder over from its exe.
     check("Witcher 1 deploys into Data/, beside System/",
@@ -2170,10 +2169,18 @@ static void testWitcherAdapters()
           w3->dataSubdir() == "../.." && w3->gameRootFromData() == ".");
     check("the Steam folder is what Steam now says",
           w3->steamLayout().folder == "The Witcher 3", w3->steamLayout().folder);
+    // Steam's record spells it lower case; the file on disk is REDprelauncher.exe.
     check("and the prelauncher is the launcher, not the game",
-          w3->steamLayout().launcher == "redprelauncher.exe" && w3->hasLauncher());
+          w3->steamLayout().launcher == "REDprelauncher.exe" && w3->hasLauncher(),
+          w3->steamLayout().launcher);
+    // The Remaster installed here has NO bin/x64 at all, so a layout naming
+    // only that finds nothing: both folders are tried, on both stores.
     check("the other exe folder the game has shipped is tried too",
           w3->steamLayout().otherExes == QStringList{"bin/x64_dx12/witcher3.exe"});
+    check("and the GOG side leads with the one the Remaster has",
+          w3->gogLayouts().size() == 2
+              && w3->gogLayouts().first().exe == "bin/x64_dx12/witcher3.exe",
+          w3->gogLayouts().isEmpty() ? QString() : w3->gogLayouts().first().exe);
     check("a mod folder goes under mods/, a dlc one under dlc/",
           w3->folderPrefixRoutes()
               == QList<QPair<QString, QString>>({{"mod", "mods"}, {"dlc", "dlc"}}));

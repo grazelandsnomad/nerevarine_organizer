@@ -1145,12 +1145,11 @@ public:
 // to one token, "witcher", and it is the exe beside it that tells the three
 // installs apart.
 //
-// The first two were installed from GOG while this was written and are read
-// off those installs, folder lists included, and proven by a deploy against
-// them (scratch/witcher-probe for the layout, scratch/valve-probe for the
-// deploy: place, untick, re-deploy, undeploy, install as found afterwards).
-// The third was still downloading, so it keeps the records' layout and
-// deployProven false until a copy of it has been through the same.
+// All three were installed from GOG while this was written, read off those
+// installs - folder lists included - and proven by a deploy against each:
+// scratch/witcher-probe reports the layout and says where the adapter
+// disagrees with it, then places two mods, unticks one, re-deploys,
+// undeploys and checks the install is as it was found.
 class WitcherAdapter : public GameAdapter {
 public:
     QString id()          const override { return QStringLiteral("witcher"); }
@@ -1227,14 +1226,17 @@ public:
     // other folder the game has shipped its exe in; either resolves the same
     // deploy root, two folders up.
     SteamLayout steamLayout() const override {
-        return {"The Witcher 3", "bin/x64/witcher3.exe", "redprelauncher.exe",
+        return {"The Witcher 3", "bin/x64/witcher3.exe", "REDprelauncher.exe",
                 {"bin/x64_dx12/witcher3.exe"}};
     }
+    // The GOG copy installed here ships ONLY bin/x64_dx12: the Remaster has
+    // no bin/x64 at all, and a layout naming it finds nothing. Both are
+    // listed, and either is two folders down, so dataSubdir is the same.
     QList<GogLayout> gogLayouts() const override { return {
-        {"The Witcher 3", "bin/x64/witcher3.exe", "redprelauncher.exe"},
+        {"The Witcher 3", "bin/x64_dx12/witcher3.exe", "REDprelauncher.exe"},
+        {"The Witcher 3", "bin/x64/witcher3.exe",      "REDprelauncher.exe"},
     }; }
     QStringList lutrisTokens() const override { return {"witcher", "3"}; }
-    bool        deployProven() const override { return false; }
     QString     dataSubdir() const override { return QStringLiteral("../.."); }
     bool        overlayDeploy() const override { return true; }
     QString     gameRootFromData() const override { return QStringLiteral("."); }
@@ -1243,6 +1245,9 @@ public:
         return {{QStringLiteral("mod"), QStringLiteral("mods")},
                 {QStringLiteral("dlc"), QStringLiteral("dlc")}};
     }
+    // mods/ and dlc/ are not in a fresh install - the first mod makes them -
+    // and they are named here all the same: a mod that ships either is
+    // shipping the whole path, and must keep it.
     QStringList gameFolders() const override
     {
         return {"mods", "dlc", "bin", "content"};
