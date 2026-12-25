@@ -1128,6 +1128,58 @@ static void testContentRouteForGoldSrc()
           root_routes::sourcesFor("x", mod, {}, &claimed).isEmpty() && claimed.isEmpty());
 }
 
+// The Witcher 3: a mod is a folder of its own under mods/, named mod<Name>
+// because the loader ignores one that is not, and a DLC-shaped one lives
+// under dlc/. Mods ship either the whole path or just their own folder.
+static const root_routes::Routes kWitcher3{
+    {}, {}, {}, {}, {"mods", "dlc", "bin", "content"}, {}, {}, {},
+    {{"mod", "mods"}, {"dlc", "dlc"}}};
+
+static void testFolderPrefixRoutes()
+{
+    std::cout << "\n[root_routes: a Witcher 3 mod folder goes under mods/, keeping its name]\n";
+    QTemporaryDir t;
+    const QString mod = t.filePath("mod");
+    touch(mod + "/modFoo/content/blob0.bundle");
+    touch(mod + "/dlcRoach/content/x.bundle");
+    touch(mod + "/bin/x64/plugins/thing.dll");
+    touch(mod + "/readme.txt");
+    QStringList claimed;
+    const auto  src  = root_routes::sourcesFor("Foo", mod, kWitcher3, &claimed);
+    const auto  dest = root_routes::destinations(mod, kWitcher3);
+    check("the mod folder keeps its own name under mods/",
+          dest.value("modfoo/content/blob0.bundle") == "mods/modfoo/content/blob0.bundle",
+          dest.value("modfoo/content/blob0.bundle"));
+    check("and a dlc one under dlc/",
+          dest.value("dlcroach/content/x.bundle") == "dlc/dlcroach/content/x.bundle",
+          dest.value("dlcroach/content/x.bundle"));
+    check("what the game's own folders hold is left where it is",
+          !dest.contains("bin/x64/plugins/thing.dll") && !dest.contains("readme.txt"));
+    check("two sources, one per routed folder", src.size() == 2,
+          QString::number(src.size()));
+    claimed.sort();
+    check("both routed trees are claimed, so the overlay skips them",
+          claimed == QStringList({"dlcRoach/content/x.bundle", "modFoo/content/blob0.bundle"}),
+          claimed.join(','));
+
+    // The author shipped the whole path: mods/modBar overlays exactly where
+    // it belongs, and "mods" must not be read as a folder starting with "mod".
+    QTemporaryDir t2;
+    const QString whole = t2.filePath("mod");
+    touch(whole + "/mods/modBar/content/blob0.bundle");
+    touch(whole + "/dlc/dlcBar/x.bundle");
+    QStringList claimed2;
+    check("a mod shipping mods/ and dlc/ is routed nowhere",
+          root_routes::sourcesFor("Bar", whole, kWitcher3, &claimed2).isEmpty()
+              && claimed2.isEmpty());
+
+    // And a game without the rule is untouched by it.
+    QTemporaryDir t3;
+    touch(t3.filePath("mod/modFoo/content/blob0.bundle"));
+    check("no prefix routes, no sources",
+          root_routes::sourcesFor("Foo", t3.filePath("mod"), {}).isEmpty());
+}
+
 // Cyberpunk: the engine reads .archive only from archive/pc/mod, and the
 // commonest mod shape is a bare .archive with no folder at all. Deployed where
 // it sits, that lands at the install root, which is not a load path - the
@@ -1669,6 +1721,7 @@ static void run_root_routes()
     routes_section::testOtherGamesRouteNothing();
     routes_section::testContentRouteSplitsASourceMod();
     routes_section::testContentRouteForGoldSrc();
+    routes_section::testFolderPrefixRoutes();
     routes_section::testLooseFatDatPairGoesToDataWin32();
     routes_section::testAModShippingDataWin32IsLeftAlone();
     routes_section::testLooseArchiveIsRoutedToTheModFolder();
@@ -2055,6 +2108,85 @@ static void run_valve_adapters()
 {
     std::cout << "=== Valve adapter tests ===\n";
     valve_section::testValveAdapters();
+}
+
+// === The three Witchers ===
+//
+// Three engines, three places a mod goes, and all three were launch-only
+// profiles until they got a dataSubdir. The store facts are Steam's own and
+// the titles Heroic records; the folder lists are the engines' documented
+// layout until a copy is installed here.
+namespace witcher_section {
+
+static void testWitcherAdapters()
+{
+    std::cout << "\n[The Witchers: three engines, three deploy roots]\n";
+    const GameAdapter *w1 = GameAdapterRegistry::find("witcher");
+    const GameAdapter *w2 = GameAdapterRegistry::find("witcher2");
+    const GameAdapter *w3 = GameAdapterRegistry::find("witcher3");
+    check("all three exist", w1 && w2 && w3);
+    if (!w1 || !w2 || !w3) return;
+
+    for (const GameAdapter *a : {w1, w2, w3}) {
+        check("deploys as an overlay", a->overlayDeploy(), a->id());
+        check("with a GOG layout, which is the copy here",
+              !a->gogLayouts().isEmpty(), a->id());
+    }
+    // The first two were installed and deployed against while this was
+    // written; the third was still downloading.
+    check("the two that were read off an install are proven",
+          w1->deployProven() && w2->deployProven());
+    check("and the one that was not, is not", !w3->deployProven());
+
+    // The first game keeps its content one folder over from its exe.
+    check("Witcher 1 deploys into Data/, beside System/",
+          w1->dataSubdir() == ".." "/Data" && w1->gameRootFromData() == "..",
+          w1->dataSubdir());
+    check("and a bare tree goes to Override",
+          w1->looseContentSubdir() == "Override" && w1->gameFolders().contains("Override"));
+    check("its Steam folder and exe are Steam's own record",
+          w1->steamLayout().folder == "The Witcher Enhanced Edition"
+              && w1->steamLayout().exe == "System/witcher.exe"
+              && w1->steamAppId() == "20900");
+
+    check("Witcher 2 deploys over the install root, from bin/",
+          w2->dataSubdir() == ".." && w2->gameRootFromData() == ".");
+    check("and a loose file goes to CookedPC",
+          w2->looseContentSubdir() == "CookedPC" && w2->gameFolders().contains("CookedPC"));
+    // The GOG copy installed here is the native Linux build, which keeps the
+    // binary and CookedPC together in game/ where ".." would name the folder
+    // above the content - so the root is found by looking for CookedPC.
+    check("and the deploy root is found by the folder it must hold",
+          w2->dataMarkerFolder() == "CookedPC", w2->dataMarkerFolder());
+    check("the Linux binary is one of its layouts",
+          w2->gogLayouts().size() == 2 && w2->gogLayouts().first().exe == "game/witcher2",
+          w2->gogLayouts().isEmpty() ? QString() : w2->gogLayouts().first().exe);
+    check("and is spelled for the exe check too, which looks from the game root",
+          w2->steamLayout().otherExes == QStringList{"witcher2"});
+    check("no other Witcher needs the marker",
+          w1->dataMarkerFolder().isEmpty() && w3->dataMarkerFolder().isEmpty());
+
+    check("Witcher 3's exe is two folders down, as Cyberpunk's is",
+          w3->dataSubdir() == "../.." && w3->gameRootFromData() == ".");
+    check("the Steam folder is what Steam now says",
+          w3->steamLayout().folder == "The Witcher 3", w3->steamLayout().folder);
+    check("and the prelauncher is the launcher, not the game",
+          w3->steamLayout().launcher == "redprelauncher.exe" && w3->hasLauncher());
+    check("the other exe folder the game has shipped is tried too",
+          w3->steamLayout().otherExes == QStringList{"bin/x64_dx12/witcher3.exe"});
+    check("a mod folder goes under mods/, a dlc one under dlc/",
+          w3->folderPrefixRoutes()
+              == QList<QPair<QString, QString>>({{"mod", "mods"}, {"dlc", "dlc"}}));
+    check("and nothing else routes by prefix",
+          w1->folderPrefixRoutes().isEmpty() && w2->folderPrefixRoutes().isEmpty());
+}
+
+} // namespace witcher_section
+
+static void run_witcher_adapters()
+{
+    std::cout << "=== The Witcher adapter tests ===\n";
+    witcher_section::testWitcherAdapters();
 }
 
 static void run_bethesda_archives()
@@ -3953,6 +4085,7 @@ int main(int argc, char **argv)
     run_bethesda_archives();
     run_fear_archcfg();
     run_valve_adapters();
+    run_witcher_adapters();
     run_bethesda_custom_ini();
     run_deployment_report();
     run_proton_paths();

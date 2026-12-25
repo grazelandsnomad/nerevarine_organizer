@@ -1116,6 +1116,41 @@ public:
     QStringList lutrisTokens() const override { return {"kingdom-come-deliverance-ii"}; }
 };
 
+// -- CD Projekt RED, the three Witchers --------------------------------
+// Three games, three engines, three places a mod goes - and all three were
+// launch-only profiles here until now: an id, a name and a store layout, no
+// dataSubdir, so the Deploy actions never appeared for any of them.
+//
+//   The Witcher    Aurora. The exe is in System/, the content in Data/, and
+//                  the engine reads loose files out of Data/Override ahead
+//                  of the .bif archives. Adventure modules keep modules/.
+//   The Witcher 2  RED Engine 1. The exe is in bin/, and loose files under
+//                  CookedPC/ override the .dzip packs beside them.
+//   The Witcher 3  REDengine. The exe is two folders down in bin/x64/, as
+//                  Cyberpunk's is, and the install root is the deploy root.
+//                  A mod is a folder of its own under mods/, named mod<Name>
+//                  - the loader ignores one that is not - and a DLC-shaped
+//                  one lives under dlc/. Mods ship either the whole path or
+//                  just their own folder; folderPrefixRoutes places both.
+//
+// What is read off records and what is not: the Steam app ids and install
+// folders are Steam's own (appinfo, 2026-12-25), and 292030 is now
+// "The Witcher 3: Wild Hunt - Remastered" with installdir "The Witcher 3"
+// and redprelauncher.exe as what it launches - the adapter said "The Witcher
+// 3 Wild Hunt" before, which no longer matches. The Witcher 2 is NOT in that
+// cache at all, so its app id is the one thing here nobody has confirmed; a
+// GOG install does not need it. The GOG side is matched against the titles
+// Heroic's own library records, and store_scan drops "the", "enhanced",
+// "edition" and "remastered" as noise - so the first game's name comes down
+// to one token, "witcher", and it is the exe beside it that tells the three
+// installs apart.
+//
+// The first two were installed from GOG while this was written and are read
+// off those installs, folder lists included, and proven by a deploy against
+// them (scratch/witcher-probe for the layout, scratch/valve-probe for the
+// deploy: place, untick, re-deploy, undeploy, install as found afterwards).
+// The third was still downloading, so it keeps the records' layout and
+// deployProven false until a copy of it has been through the same.
 class WitcherAdapter : public GameAdapter {
 public:
     QString id()          const override { return QStringLiteral("witcher"); }
@@ -1124,18 +1159,63 @@ public:
     SteamLayout steamLayout() const override {
         return {"The Witcher Enhanced Edition", "System/witcher.exe", ""};
     }
+    // Read off the GOG install here: the Windows build, with its own
+    // launcher.exe at the root beside System/ and Data/.
+    QList<GogLayout> gogLayouts() const override { return {
+        {"The Witcher Enhanced Edition", "System/witcher.exe", "launcher.exe"},
+    }; }
     QStringList lutrisTokens() const override { return {"witcher"}; }
+    // The exe sits in System/, the content one folder over in Data/.
+    QString     dataSubdir() const override { return QStringLiteral("../Data"); }
+    bool        overlayDeploy() const override { return true; }
+    QString     looseContentSubdir() const override { return QStringLiteral("Override"); }
+    // Data/'s own fifteen folders, listed off the install (2026-12-25): a
+    // mod that ships one of them means that one, and everything else it
+    // ships is loose content for Override.
+    QStringList gameFolders() const override
+    {
+        return {"Cutscenes", "Dialogues", "Djinni",    "FX",
+                "Meshes",    "modules",   "Movies",    "Music",
+                "Override",  "Quests",    "Scripts",   "Sounds",
+                "Templates", "Textures",  "voices"};
+    }
 };
 
 class Witcher2Adapter : public GameAdapter {
 public:
     QString id()          const override { return QStringLiteral("witcher2"); }
     QString displayName() const override { return QStringLiteral("The Witcher 2"); }
+    // Not in Steam's cache on this machine: unconfirmed, and unused by a GOG
+    // install, which is the copy here.
     QString steamAppId()  const override { return QStringLiteral("20920"); }
+    // "witcher2" with no folder in front is the Linux build's binary, which
+    // sits at the root of the folder holding CookedPC rather than in bin/ -
+    // named here so the exe check, which looks from the game root, finds it.
     SteamLayout steamLayout() const override {
-        return {"The Witcher 2", "bin/witcher2.exe", ""};
+        return {"The Witcher 2", "bin/witcher2.exe", "", {"witcher2"}};
     }
+    // The GOG copy installed here is the NATIVE LINUX build: no .exe
+    // anywhere, start.sh at the root, and game/ holding both the ELF binary
+    // and CookedPC. The Windows build keeps bin/witcher2.exe beside
+    // CookedPC at the root, so both spellings are tried.
+    QList<GogLayout> gogLayouts() const override { return {
+        {"The Witcher 2", "game/witcher2",    ""},
+        {"The Witcher 2", "bin/witcher2.exe", ""},
+    }; }
     QStringList lutrisTokens() const override { return {"witcher", "2"}; }
+    QString     dataSubdir() const override { return QStringLiteral(".."); }
+    bool        overlayDeploy() const override { return true; }
+    QString     gameRootFromData() const override { return QStringLiteral("."); }
+    QString     looseContentSubdir() const override { return QStringLiteral("CookedPC"); }
+    // Which is why the deploy root is found by looking for CookedPC rather
+    // than by counting folders up from the exe: ".." is right for the
+    // Windows shape and "." for the Linux one.
+    QString     dataMarkerFolder() const override { return QStringLiteral("CookedPC"); }
+    // The Linux build's own top level, beside CookedPC (2026-12-25).
+    QStringList gameFolders() const override
+    {
+        return {"bin", "CookedPC", "crash_reporting", "fontconfig", "linux"};
+    }
 };
 
 class Witcher3Adapter : public GameAdapter {
@@ -1143,10 +1223,30 @@ public:
     QString id()          const override { return QStringLiteral("witcher3"); }
     QString displayName() const override { return QStringLiteral("The Witcher 3"); }
     QString steamAppId()  const override { return QStringLiteral("292030"); }
+    // Steam's own installdir and launch entry for 292030. x64_dx12 is the
+    // other folder the game has shipped its exe in; either resolves the same
+    // deploy root, two folders up.
     SteamLayout steamLayout() const override {
-        return {"The Witcher 3 Wild Hunt", "bin/x64/witcher3.exe", ""};
+        return {"The Witcher 3", "bin/x64/witcher3.exe", "redprelauncher.exe",
+                {"bin/x64_dx12/witcher3.exe"}};
     }
+    QList<GogLayout> gogLayouts() const override { return {
+        {"The Witcher 3", "bin/x64/witcher3.exe", "redprelauncher.exe"},
+    }; }
     QStringList lutrisTokens() const override { return {"witcher", "3"}; }
+    bool        deployProven() const override { return false; }
+    QString     dataSubdir() const override { return QStringLiteral("../.."); }
+    bool        overlayDeploy() const override { return true; }
+    QString     gameRootFromData() const override { return QStringLiteral("."); }
+    QList<QPair<QString, QString>> folderPrefixRoutes() const override
+    {
+        return {{QStringLiteral("mod"), QStringLiteral("mods")},
+                {QStringLiteral("dlc"), QStringLiteral("dlc")}};
+    }
+    QStringList gameFolders() const override
+    {
+        return {"mods", "dlc", "bin", "content"};
+    }
 };
 
 // -- Hello Games / ConcernedApe ----------------------------------------

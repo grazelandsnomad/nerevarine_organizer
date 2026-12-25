@@ -773,9 +773,11 @@ static QString bethesdaResolveDataDir(QWidget *parent, const QString &id,
         if (exe.isEmpty()) exe = GameProfileRegistry::findSteamGameExe(id);
         if (exe.isEmpty() || !adapter) return {};
         // cleanPath so a "." subdir (Souls games load out of the exe's own
-        // folder) resolves to that folder rather than a trailing "/.".
-        return QDir::cleanPath(QFileInfo(exe).absolutePath() + "/" +
-                               adapter->dataSubdir());
+        // folder) resolves to that folder rather than a trailing "/.", and
+        // the marker folder for the one game that ships two shapes - see
+        // install_layout::dataDirForExe.
+        return install_layout::dataDirForExe(exe, adapter->dataSubdir(),
+                                             adapter->dataMarkerFolder());
     };
     QString dataDir = Settings::dataDir(id);
     if (!ok(dataDir)) {

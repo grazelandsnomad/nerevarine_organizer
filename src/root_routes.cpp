@@ -134,7 +134,8 @@ Routes forAdapter(const ::GameAdapter *adapter)
     return {adapter->pakModsSubdir(),      adapter->extenderPluginsSubdir(),
             adapter->looseArchiveSubdir(), adapter->looseScriptSubdir(),
             adapter->gameFolders(),        adapter->looseArchiveExts(),
-            adapter->looseContentSubdir(), adapter->rootMarkerFiles()};
+            adapter->looseContentSubdir(), adapter->rootMarkerFiles(),
+            adapter->folderPrefixRoutes()};
 }
 
 QHash<QString, QString> destinations(const QString &modPath, const Routes &routes)
@@ -225,6 +226,32 @@ QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
     // redscript compiles everything under r6/scripts, folders and all.
     looseRoute(label, modPath, {QStringLiteral(".reds")}, routes.looseScriptSubdir,
                routes.gameFolders, /*keepFolders=*/true, out, &claimed);
+
+    // Folders the engine reads from a place of their own, known by what they
+    // start with (The Witcher 3's mods/mod<Name>/ and dlc/dlc<Name>/). The
+    // folder keeps its own name: for that engine the name IS the load order,
+    // and the loader ignores one that does not start with "mod".
+    //
+    // Runs before the content route below, so what it places is already in
+    // `claimed` and the remainder source skips it.
+    for (const auto &rule : routes.folderPrefixRoutes) {
+        if (rule.first.isEmpty() || rule.second.isEmpty()) continue;
+        const QDir base(modPath);
+        for (const QFileInfo &top :
+             base.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+            const QString name = top.fileName();
+            if (!name.startsWith(rule.first, Qt::CaseInsensitive)) continue;
+            // "mods" starts with "mod": that is the author having shipped the
+            // whole path, and mods/modFoo overlays exactly where it belongs.
+            if (name.compare(rule.second, Qt::CaseInsensitive) == 0) continue;
+            out.append({label, top.filePath(), {}, {},
+                        rule.second + QLatin1Char('/') + name});
+            QDirIterator it(top.filePath(),
+                            QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
+                            QDirIterator::Subdirectories);
+            while (it.hasNext()) claimed << base.relativeFilePath(it.next());
+        }
+    }
 
     // The content route (Half-Life's valve_addon/, Half-Life 2's
     // hl2/custom/nerevarine/): the mod goes whole under that folder at its own

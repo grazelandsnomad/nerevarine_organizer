@@ -31,6 +31,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QPair>
 #include <QString>
 
 class GameAdapter;
@@ -58,6 +59,10 @@ struct Routes {
     // own), which overlays the root as it stands. "" = no such rule.
     QString     looseContentSubdir = {};
     QStringList rootMarkerFiles    = {};
+    // The Witcher 3: a top-level folder of the mod whose name starts with
+    // "mod" belongs under mods/ keeping its own name, one starting with
+    // "dlc" under dlc/ (GameAdapter::folderPrefixRoutes). "" = no such rule.
+    QList<QPair<QString, QString>> folderPrefixRoutes = {};
 };
 
 // The routes a game's adapter asks for. One place, so the deploy and the

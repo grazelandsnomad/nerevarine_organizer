@@ -520,6 +520,55 @@ static void expectDive(const char *name,
     check(name, got == expected, got);
 }
 
+// Where the content is, from where the exe is: dataSubdir alone for every
+// game but the one that ships two shapes.
+static void testDataDirForExe()
+{
+    std::cout << "install_layout::dataDirForExe\n";
+    QTemporaryDir t;
+    const QString root = t.path();
+    const auto touch = [](const QString &p) {
+        QDir().mkpath(QFileInfo(p).absolutePath());
+        QFile f(p);
+        if (f.open(QIODevice::WriteOnly)) f.write("x");
+    };
+
+    // The Witcher 2, as GOG ships it for Windows: the exe in bin/, CookedPC
+    // beside it at the root.
+    touch(root + "/win/bin/witcher2.exe");
+    touch(root + "/win/CookedPC/pack0.dzip");
+    check("the Windows shape resolves up one, to the folder with CookedPC",
+          install_layout::dataDirForExe(root + "/win/bin/witcher2.exe", "..", "CookedPC")
+              == QDir::cleanPath(root + "/win"));
+
+    // And as it ships for Linux: the binary and CookedPC together in game/,
+    // where ".." would name the folder above the content.
+    touch(root + "/lin/game/witcher2");
+    touch(root + "/lin/game/CookedPC/pack0.dzip");
+    check("the Linux shape stops at the exe's own folder instead",
+          install_layout::dataDirForExe(root + "/lin/game/witcher2", "..", "CookedPC")
+              == QDir::cleanPath(root + "/lin/game"));
+
+    // Every other game: no marker, so dataSubdir is simply obeyed.
+    check("no marker, no looking",
+          install_layout::dataDirForExe(root + "/win/bin/witcher2.exe", "..", QString())
+              == QDir::cleanPath(root + "/win"));
+    check("and a Bethesda Data/ is still Data/",
+          install_layout::dataDirForExe(root + "/win/bin/witcher2.exe", "../Data", QString())
+              == QDir::cleanPath(root + "/win/Data"));
+    check("an empty subdir means the exe's own folder",
+          install_layout::dataDirForExe(root + "/win/bin/witcher2.exe", QString(), QString())
+              == QDir::cleanPath(root + "/win/bin"));
+
+    // A marker nothing has leaves the plain answer, so a half-installed
+    // game resolves the way it always did rather than wandering off.
+    check("a marker that is nowhere falls back to dataSubdir",
+          install_layout::dataDirForExe(root + "/win/bin/witcher2.exe", "..", "NoSuchFolder")
+              == QDir::cleanPath(root + "/win"));
+    check("no exe, no answer",
+          install_layout::dataDirForExe(QString(), "..", "CookedPC").isEmpty());
+}
+
 static const char *variantName(install_layout::OaabVariant v)
 {
     switch (v) {
@@ -690,6 +739,7 @@ static void testFolderHasContent()
 
 static void run_install_layout()
 {
+    testDataDirForExe();
     std::cout << "install_layout::diveTarget\n";
 
     // Standard <ModName>/<contents> wrapper: dive.

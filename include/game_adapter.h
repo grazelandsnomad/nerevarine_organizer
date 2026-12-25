@@ -16,6 +16,7 @@
 #include "pe_info.h"
 
 #include <QList>
+#include <QPair>
 #include <QString>
 #include <QStringList>
 
@@ -255,6 +256,29 @@ public:
     // stand. Empty = the overlay as it stands, every other overlay game.
     virtual QString     looseContentSubdir() const { return {}; }
     virtual QStringList rootMarkerFiles() const { return {}; }
+
+    // Top-level folders of a mod that belong somewhere of their own, named by
+    // what they start with: {prefix, folder of the game root}. The Witcher 3
+    // loads a mod from mods/mod<Name>/ and a DLC-shaped one from
+    // dlc/dlc<Name>/, and a mod ships either the whole path - which an
+    // overlay places by itself - or just its own modFoo/, which an overlay
+    // would leave at the install root where nothing reads it. The folder
+    // keeps its own name, which is load order for that engine. A folder
+    // already named like the destination ("mods") is the author having
+    // shipped the whole path, and is left alone. Empty = no such rule, and
+    // the prefix is only ever read for the games that ask: Witcher 1's
+    // modules/ starts with "mod" too.
+    virtual QList<QPair<QString, QString>> folderPrefixRoutes() const { return {}; }
+
+    // A folder that is always inside the deploy root, for a game that ships
+    // in two shapes. GOG's Linux build of The Witcher 2 keeps the binary and
+    // CookedPC together in game/, where the Windows build has the exe in
+    // bin/ with CookedPC beside it - one dataSubdir cannot answer both, and
+    // getting it wrong writes a mod folder next to the content instead of
+    // into it. Named here, the resolver looks for it from the exe's own
+    // folder outwards and dataSubdir is only the first guess
+    // (install_layout::dataDirForExe). Empty: dataSubdir is the answer.
+    virtual QString dataMarkerFolder() const { return {}; }
 
     // Loose files that belong wherever the game keeps its own file of the
     // same name, which no fixed folder can say. Mafia III reads its .sds

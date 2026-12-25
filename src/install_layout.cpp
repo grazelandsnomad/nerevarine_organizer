@@ -200,4 +200,26 @@ bool folderHasContent(const QString &path)
     return !QDir(path).isEmpty();
 }
 
+QString dataDirForExe(const QString &exePath, const QString &dataSubdir,
+                      const QString &markerFolder)
+{
+    if (exePath.isEmpty()) return {};
+    const QString exeDir = QFileInfo(exePath).absolutePath();
+    const QString byRule =
+        QDir::cleanPath(exeDir + QLatin1Char('/')
+                        + (dataSubdir.isEmpty() ? QStringLiteral(".") : dataSubdir));
+    if (markerFolder.isEmpty() || QDir(byRule).exists(markerFolder)) return byRule;
+
+    // Nearest first, and only as far as a game folder ever nests its exe:
+    // three levels covers bin/x64/ and leaves the rest of the disk alone.
+    QString at = exeDir;
+    for (int up = 0; up <= 3; ++up) {
+        if (QDir(at).exists(markerFolder)) return at;
+        const QString parent = QFileInfo(at).path();
+        if (parent.isEmpty() || parent == at) break;
+        at = parent;
+    }
+    return byRule;
+}
+
 } // namespace install_layout

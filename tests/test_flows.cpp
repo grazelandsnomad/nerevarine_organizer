@@ -1183,6 +1183,108 @@ void testDeployFlowFillsGoldSrcAddonFolder()
     quietVramCheck();
 }
 
+// The three Witchers, one engine each: the first reads loose files from
+// Data/Override, the second from CookedPC beside its packs, and the third
+// loads a mod as a folder of its own under mods/. A mod ships either the
+// game's own layout, which is placed as it stands, or the bare shape, which
+// has to be routed - and both have to land in the same place.
+void testDeployFlowPlacesWitcherMods()
+{
+    std::cout << "testDeployFlowPlacesWitcherMods\n";
+    const auto run = [](const QString &gameId, const QString &exeRel,
+                        const QString &dataRel, const QStringList &gameFiles,
+                        const QList<QPair<QString, QString>> &modFiles) {
+        QSettings().clear();
+        quietVramCheck();
+        auto *tmp = new QTemporaryDir;          // outlives the lambda's rows
+        const QString root = tmp->path() + "/game";
+        const QString mods = tmp->path() + "/mods";
+        writeFile(root + "/" + exeRel, "MZ");
+        // The game's own files: the deploy declines a data folder that is
+        // not there, which is a real install's shape, not an empty one.
+        for (const QString &f : gameFiles) writeFile(root + "/" + f, "vanilla");
+        FakeShell shell;
+        shell.gameId       = gameId;
+        shell.modsDirValue = mods;
+        for (const auto &f : modFiles) {
+            writeFile(mods + "/" + f.first + "/" + f.second, "x");
+            if (shell.modelStore.count()
+                && shell.modelStore.at(shell.modelStore.count() - 1).displayName == f.first)
+                continue;   // a second file of the same mod
+            ModEntry e      = ModEntry::named(f.first);
+            e.modPath       = mods + "/" + f.first;
+            e.installStatus = 1;
+            e.checked       = true;
+            shell.modelStore.append(e);
+        }
+        const QString data = QDir::cleanPath(root + "/" + dataRel);
+        Settings::setDataDir(gameId, data);
+        const QString manifest = resolveUserStatePath("deploy_manifest_modlist.json");
+        writeFile(manifest, "{}");
+
+        DeployFlow flow(shell);
+        bool ran = false;
+        flow.maybeDeployBeforeLaunch(gameId, [&] { ran = true; });
+        return std::make_tuple(ran, root, tmp);
+    };
+    const auto cleanup = [](QTemporaryDir *tmp) {
+        QFile::remove(resolveUserStatePath("deploy_manifest_modlist.json"));
+        QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
+        QDir(resolveUserStatePath("deploy_backup_modlist")).removeRecursively();
+        QSettings().clear();
+        quietVramCheck();
+        delete tmp;
+    };
+
+    {
+        // The Witcher: the exe is in System/, the deploy root is Data/.
+        auto [ran, root, tmp] = run(
+            "witcher", "System/witcher.exe", "Data", {"Data/main.bif"},
+            {{"Shaped", "Override/shaped.2da"}, {"Bare", "bare.2da"}});
+        check("Witcher 1: the re-sync ran", ran);
+        check("a mod shipping Override/ lands in Data/Override",
+              QFileInfo::exists(root + "/Data/Override/shaped.2da"));
+        check("and a bare file is routed there too, not left in Data/",
+              QFileInfo::exists(root + "/Data/Override/bare.2da")
+                  && !QFileInfo::exists(root + "/Data/bare.2da"));
+        cleanup(tmp);
+    }
+    {
+        // The Witcher 2: the exe is in bin/, the deploy root is the install.
+        auto [ran, root, tmp] = run(
+            "witcher2", "bin/witcher2.exe", ".", {"CookedPC/pack0.dzip"},
+            {{"Shaped", "CookedPC/shaped.dzip"}, {"Bare", "bare.dzip"}});
+        check("Witcher 2: the re-sync ran", ran);
+        check("a mod shipping CookedPC/ is placed as it stands",
+              QFileInfo::exists(root + "/CookedPC/shaped.dzip"));
+        check("and a bare pack is routed into CookedPC",
+              QFileInfo::exists(root + "/CookedPC/bare.dzip")
+                  && !QFileInfo::exists(root + "/bare.dzip"));
+        cleanup(tmp);
+    }
+    {
+        // The Witcher 3: the exe is two folders down, and a mod is a folder
+        // of its own under mods/ - named mod<Name>, which the route keeps.
+        auto [ran, root, tmp] = run(
+            "witcher3", "bin/x64/witcher3.exe", ".", {"content/content0/blob0.bundle"},
+            {{"Shaped", "mods/modShaped/content/blob0.bundle"},
+             {"Bare", "modBare/content/blob0.bundle"},
+             {"Dlc", "dlcRoach/content/x.bundle"},
+             {"Plugin", "bin/x64/plugins/thing.dll"}});
+        check("Witcher 3: the re-sync ran", ran);
+        check("a mod shipping mods/ is placed as it stands",
+              QFileInfo::exists(root + "/mods/modShaped/content/blob0.bundle"));
+        check("a bare mod folder goes under mods/, keeping its name",
+              QFileInfo::exists(root + "/mods/modBare/content/blob0.bundle")
+                  && !QFileInfo::exists(root + "/modBare/content/blob0.bundle"));
+        check("a dlc folder goes under dlc/",
+              QFileInfo::exists(root + "/dlc/dlcRoach/content/x.bundle"));
+        check("and a plugin beside the exe stays where its author put it",
+              QFileInfo::exists(root + "/bin/x64/plugins/thing.dll"));
+        cleanup(tmp);
+    }
+}
+
 // The shape that reported a clean deploy and changed nothing in game: a mod
 // that is ONE bare .archive, no folders at all, which is how most single-file
 // Cyberpunk mods ship. Mirrored where it sat, it landed at the install root,
@@ -2498,6 +2600,7 @@ int main(int argc, char **argv)
     testDeployFlowRegistersAFearArchive();
     testDeployFlowFillsSourceCustomFolder();
     testDeployFlowFillsGoldSrcAddonFolder();
+    testDeployFlowPlacesWitcherMods();
     testDeployFlowOverlaysCyberpunkIntoItsInstallFolder();
     testPreLaunchDeployStandsDownUntilInstallStatusIsMeasured();
     testDeployFlowRoutesABareCyberpunkArchive();
