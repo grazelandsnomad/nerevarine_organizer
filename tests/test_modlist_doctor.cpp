@@ -294,6 +294,40 @@ void testSiblingVariants()
     const Findings tpRes = evaluate(gather({mod(twoPatches)}, {}, {}, {}));
     check("two competing patch variants are still flagged",
           count(tpRes, Kind::SiblingVariants) == 1);
+
+    // Neither of two variants is in the game when the mod they patch is not
+    // installed: the deploy holds back a plugin whose master is in no file in
+    // Data/, so there is no pair and nothing to keep one of. The Spanish
+    // translation of JK's Interiors Patch Collection ships all 556 patches of
+    // the collection where its installer had chosen 51, and 62 of the 67 pairs
+    // reported were two plugins the game never opens.
+    const QString collection = tmp.filePath(QStringLiteral("Patch Collection"));
+    writeFile(collection + QStringLiteral("/JKs Inn - ELFX Enhancer patch.esp"),
+              plugin(range(0x4000, 40), {QStringLiteral("Skyrim.esm"),
+                                         QStringLiteral("ELFX Enhancer.esp")}));
+    writeFile(collection + QStringLiteral("/JKs Inn - ELFX Hardcore patch.esp"),
+              plugin(range(0x4000, 40), {QStringLiteral("Skyrim.esm"),
+                                         QStringLiteral("ELFX Hardcore.esp")}));
+    // A third plugin that loads whatever happens, so the mod is never judged
+    // only on the pair under test.
+    writeFile(collection + QStringLiteral("/JKs Inn.esp"),
+              plugin(range(0x8000, 40), {QStringLiteral("Skyrim.esm")}));
+    const QString data = tmp.filePath(QStringLiteral("Data"));
+    writeFile(data + QStringLiteral("/Skyrim.esm"));
+    const Findings heldRes = evaluate(gather({mod(collection)}, {}, {}, data));
+    check("two patches for mods that are not installed are not a pair",
+          count(heldRes, Kind::SiblingVariants) == 0);
+
+    writeFile(data + QStringLiteral("/ELFX Hardcore.esp"));
+    const Findings oneRes = evaluate(gather({mod(collection)}, {}, {}, data));
+    check("nor is one that loads against one that cannot",
+          count(oneRes, Kind::SiblingVariants) == 0);
+
+    writeFile(data + QStringLiteral("/ELFX Enhancer.esp"));
+    const Findings bothRes = evaluate(gather({mod(collection)}, {}, {}, data));
+    check("the two the game does load are reported",
+          count(bothRes, Kind::SiblingVariants) == 1,
+          QString::number(count(bothRes, Kind::SiblingVariants)));
 }
 
 void testIdleConfigs()
