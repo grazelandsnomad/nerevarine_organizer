@@ -15,7 +15,11 @@
 #include <QMenu>
 #include <QtGlobal>          // qEnvironmentVariableIsEmpty, not pulled in by the widgets
 
-struct Preset { QString emoji, key; QColor bg, fg; };
+// `onlyFor` is a game-id prefix, empty for the categories every game has. The
+// ids are the adapters' own, so one prefix covers a family: "fallout" is
+// fallout3, fallout4, fallout4vr, falloutnewvegas, falloutnewvegasnvrs and
+// falloutlondon, which is the same test tool_presets makes to pick xFOEdit.
+struct Preset { QString emoji, key; QColor bg, fg; QString onlyFor; };
 static const QList<Preset> PRESETS = {
     {"🔊", "sep_preset_audio",        QColor("#EDD9F5"), QColor("#6B1A92")},
     {"⚖️", "sep_preset_balance",      QColor("#F5F0CC"), QColor("#6B6000")},
@@ -102,10 +106,19 @@ static const QList<Preset> PRESETS = {
     // it 64 from its nearest neighbour. Distinct from Balance, which is
     // difficulty rather than money. 8.29:1.
     {"💰", "sep_preset_economy",      QColor("#0A5247"), QColor("#F0F7E6")},
+    // Radio stations: the first preset for one game family only - the Fallout
+    // games, where a modlist carries a section of them and nowhere else does.
+    // Tuner-dial cyan: the pale cyans were taken (Maps, Gameplay) and the dark
+    // teal-slates too (Economy, Cities), but the middle of that range was
+    // empty, so it clears its nearest neighbour - Economy - by 62 (the sum of
+    // the channel differences), past the 51 the rest of the dark end holds to.
+    // 6.49:1, well clear of the 3:1 bar separator_theme.h enforces.
+    {"📻", "sep_preset_radio",        QColor("#15616B"), QColor("#EAF7FA"), "fallout"},
 };
 
-SeparatorDialog::SeparatorDialog(QWidget *parent)
+SeparatorDialog::SeparatorDialog(QWidget *parent, const QString &gameId)
     : QDialog(parent)
+    , m_gameId(gameId)
     , m_bgColor(QColor(55, 55, 75))
     , m_fgColor(Qt::white)
 {
@@ -216,6 +229,11 @@ void SeparatorDialog::populatePresets()
     bold.setBold(true);
     for (const auto &p : PRESETS) {
         if (hidden.contains(p.key)) continue;
+        // A category only one game family has is offered to that family only.
+        // No game id - the dialog opened without a profile - shows none of
+        // them, which is the same answer as "not this game".
+        if (!p.onlyFor.isEmpty()
+            && !m_gameId.startsWith(p.onlyFor, Qt::CaseInsensitive)) continue;
         QString label = noGlyphs ? T(p.key) : p.emoji + "  " + T(p.key);
         auto *item = new QListWidgetItem(label);
         item->setData(Qt::UserRole,     label);

@@ -14,7 +14,10 @@ class QLabel;
 class SeparatorDialog : public QDialog {
     Q_OBJECT
 public:
-    explicit SeparatorDialog(QWidget *parent = nullptr);
+    // `gameId` is the active profile's game. Some preset categories belong to
+    // one game family only (radio stations to the Fallout games) and are
+    // offered nowhere else; the rest are the same everywhere.
+    explicit SeparatorDialog(QWidget *parent = nullptr, const QString &gameId = {});
 
     // Pre-fill when editing an existing separator
     void prefill(const QString &name, const QColor &bg, const QColor &fg);
@@ -44,6 +47,7 @@ private:
     QListWidget  *m_presetList;
     QLabel       *m_previewLabel;
 
+    QString m_gameId;
     QColor m_bgColor;
     QColor m_fgColor;
 };

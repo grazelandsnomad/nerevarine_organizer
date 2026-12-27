@@ -32,6 +32,12 @@ const QColor kTexturesFg(QStringLiteral("#EC4899"));
 // A dark band with a light label.
 const QColor kArmorBg(QStringLiteral("#6B1A1A"));
 const QColor kArmorFg(QStringLiteral("#E8D4C8"));
+// The newest preset and the neighbour it was measured against. Copies of
+// SeparatorDialog's table: the table itself lives in the dialog's .cpp, so
+// what can be checked here is the pair, not the whole list.
+const QColor kRadioBg(QStringLiteral("#15616B"));
+const QColor kRadioFg(QStringLiteral("#EAF7FA"));
+const QColor kEconomyBg(QStringLiteral("#0A5247"));
 
 int hueDistance(const QColor &a, const QColor &b)
 {
@@ -170,6 +176,28 @@ void testPendingUpdateWearsTheGreyUntilItLands()
           separator_theme::resolve(kAudioBg, kAudioFg, false).bg == kAudioBg);
 }
 
+// A preset is only worth having if you can read its label and tell its band
+// from the one above it in the list. Both are judged by eye when one is added,
+// so the newest one carries the measurement here.
+void testTheRadioPresetReadsAndStandsApart()
+{
+    using namespace color_contrast;
+    check("Radio reads as authored",
+          contrastRatio(kRadioFg, kRadioBg) >= kLargeTextRatio,
+          QString::number(contrastRatio(kRadioFg, kRadioBg)));
+
+    const auto dark = separator_theme::resolve(kRadioBg, kRadioFg, true);
+    check("and in dark mode too",
+          contrastRatio(dark.fg, dark.bg) >= kLargeTextRatio,
+          QString::number(contrastRatio(dark.fg, dark.bg)));
+
+    const int distance = std::abs(kRadioBg.red()   - kEconomyBg.red())
+                       + std::abs(kRadioBg.green() - kEconomyBg.green())
+                       + std::abs(kRadioBg.blue()  - kEconomyBg.blue());
+    check("its band is not Economy's by another name", distance >= 51,
+          QString::number(distance));
+}
+
 } // namespace
 
 int main()
@@ -182,6 +210,7 @@ int main()
     testDarkModeBand();
     testDarkModeLightensTheLabelInsteadOfReplacingIt();
     testPendingUpdateWearsTheGreyUntilItLands();
+    testTheRadioPresetReadsAndStandsApart();
 
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;
