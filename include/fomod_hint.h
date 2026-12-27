@@ -142,6 +142,20 @@ QStringList requiredMods(const QString &description,
 // can mean anything.
 bool isGenericInstallerWord(const QString &optionName);
 
+// True when an option's whole name says it is there to be read - FOMOD has
+// no separator or heading, so authors make one out of an option and dress it
+// up: "INSTRUCTIONS", "--- READ ME ---", "NOTICE!!".
+//
+// Such a row is the installer talking, so what its prose names is not what
+// the option is for. The Optimization Patches Collection ends its
+// INSTRUCTIONS text with the collection's own article and mod page, and
+// reading those as the mod the option patches labelled it "⚠️ Warning:
+// INSTRUCTIONS is not installed in this modlist" (2026-12-27). The whole
+// label has to be one of these words, so a mod called "Important
+// Information" or a "Readme and Patches" option is untouched - and a caller
+// should still check the option installs nothing before trusting it.
+bool isNoticeOption(const QString &optionName);
+
 // -- Patches named after the mod they patch ---------------------------
 //
 // Vehicle Overhaul Continued has a step called "Patches" holding a group

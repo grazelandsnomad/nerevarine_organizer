@@ -478,6 +478,22 @@ bool isGenericInstallerWord(const QString &optionName)
     return re.match(optionName).hasMatch();
 }
 
+bool isNoticeOption(const QString &optionName)
+{
+    // The whole label again, and this time the decoration around it comes
+    // off first: a heading made out of an option is usually shouted and
+    // fenced - "--- INSTRUCTIONS ---", "** PLEASE READ **".
+    static const QRegularExpression re(
+        QStringLiteral("^[^0-9A-Za-z]*(?:please\\s+)?"
+                       "(?:instructions?|read[\\s-]*(?:me|this)?|"
+                       "notice|important|attention|warning|warnings|"
+                       "info|information|disclaimer|notes?)"
+                       "(?:\\s+(?:first|please|below|this|me))?"
+                       "[^0-9A-Za-z]*$"),
+        QRegularExpression::CaseInsensitiveOption);
+    return re.match(optionName).hasMatch();
+}
+
 int versionRecencyRank(const QString &optionName)
 {
     const QString n = optionName.trimmed();

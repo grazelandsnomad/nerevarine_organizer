@@ -200,6 +200,20 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
     const auto decidedOption = [&](int si, int gi, int pi) {
         return verdicts[si][gi][pi].fromFacts;
     };
+
+    // A heading made out of an option: FOMOD has no separator, so authors
+    // write one as an option called "INSTRUCTIONS" or "--- READ ME ---" with
+    // nothing attached to it. Its prose is addressed to the reader, not a
+    // description of files, so every pass that reads an option's words for
+    // the mod it is for has to walk past it - and nothing it installs can be
+    // installed for nothing, so there is no tick here worth correcting
+    // either. Both halves count: an option called "Notice" that ships files
+    // is an ordinary option with an odd name.
+    const auto isNoticeRow = [&](int si, int gi, int pi) {
+        const FomodPlugin &p = steps[si].groups[gi].plugins[pi];
+        return fomod::isNoticeOption(p.name)
+            && p.files.isEmpty() && p.folders.isEmpty();
+    };
     QSet<quint64> decidedGroups;   // (si<<16)|gi: the group's start is the installer's answer
     QSet<quint64> touchedGroups;   // (si<<16)|gi: an exclusive group with a decided option
     for (int si = 0; si < steps.size(); ++si) {
@@ -919,6 +933,15 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                 perPlugin.reserve(group.plugins.size());
                 for (int pi = 0; pi < group.plugins.size(); ++pi) {
                     const FomodPlugin &plugin = group.plugins[pi];
+                    // The Optimization Patches Collection's INSTRUCTIONS row
+                    // ends its prose on the collection's own article and mod
+                    // page, and reading those as the mod the option is for
+                    // labelled it "INSTRUCTIONS is not installed in this
+                    // modlist" (2026-12-27).
+                    if (isNoticeRow(si, gi, pi)) {
+                        perPlugin.append(QList<NexusModRef>{});
+                        continue;
+                    }
                     const QList<NexusModRef> &cited = facts[si][gi][pi].cited;
                     perPlugin.append(cited);
                     for (const NexusModRef &ref : cited) {
@@ -1706,6 +1729,12 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     // The installer's own condition answered this one: its
                     // file says more than a name read out of the prose.
                     if (decidedOption(si, gi, pi)) continue;
+                    // A heading is addressed to the reader: the Optimization
+                    // Patches Collection's "YOU NEED TO HAVE THE ORIGINAL
+                    // MOD(S) ACTIVATED" is a sentence about the page, and
+                    // reading a requirement out of it asks the modlist for a
+                    // mod called "TO HAVE THE ORIGINAL MOD(S".
+                    if (isNoticeRow(si, gi, pi)) continue;
 
                     // A requirement that names the option itself is only
                     // evidence when that mod is on the list, so it is tried
@@ -1714,7 +1743,25 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     const QStringList &selfNamed =
                         facts[si][gi][pi].requiredSelfNamed;
                     const bool selfOnly = stated.isEmpty();
-                    const QStringList &needed = selfOnly ? selfNamed : stated;
+                    const QStringList &allNeeded = selfOnly ? selfNamed : stated;
+                    if (allNeeded.isEmpty()) continue;
+
+                    // One of the game's own add-ons is never a row in the
+                    // modlist, so "not installed in this modlist" is wrong
+                    // about it whatever the sentence says - and here the
+                    // sentence is read badly: Old World Radio's "THIS OPTION
+                    // REQUIRES THE CONTRAPTIONS WORKSHOP DLC INSTALLED" came
+                    // out as a mod called "CONTRAPTIONS WORKSHOP DLC
+                    // INSTALLED", warned about underneath the add-on pass's
+                    // own "✅ Contraptions Workshop ✓" on a machine that has
+                    // it (2026-12-27). The Data folder answers this, so Pass
+                    // J is left to it - in both directions, since a missing
+                    // add-on is exactly what Pass J warns about.
+                    QStringList needed;
+                    for (const QString &cand : allNeeded)
+                        if (game_dlc::namedIn(cand, group.plugins[pi].description,
+                                              ctx.gameId).isEmpty())
+                            needed << cand;
                     if (needed.isEmpty()) continue;
 
                     // Widen by the scene's acronyms, so "SMIM" finds a mod

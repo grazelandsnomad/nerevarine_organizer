@@ -4749,6 +4749,99 @@ static void plan_testDlcOptionsWithoutWidgets()
           !fomod::planSelections({st}, again)[0][0].options[2].checked);
 }
 
+// An add-on named in an option's prose is answered by the game folder, not by
+// the modlist - which never holds a DLC and so always says "missing".
+static void plan_testProseRequirementNamingAnAddOn()
+{
+    std::cout << "\n[planSelections: a requirement that names a DLC]\n";
+    auto mk = [](const QString &name, const QString &desc) {
+        FomodPlugin p;
+        p.name = name;
+        p.type = QStringLiteral("Optional");
+        p.description = desc;
+        return p;
+    };
+    // OLD WORLD RADIO - BOSTON v6.02, step "Settlement Decorations".
+    FomodGroup g;
+    g.name = "Settlement Decorations"; g.type = "SelectExactlyOne";
+    g.plugins = {mk("install (default)",
+                    "This option contains 253 OWR related and/or lore friendly "
+                    "wall decorations, billboards and animated flags."),
+                 mk("install with DLC",
+                    "This option contains 253 OWR related and/or lore friendly "
+                    "wall decorations, billboards and animated flags. Plus it "
+                    "also adds another 194 light-up posters. THIS OPTION "
+                    "REQUIRES THE CONTRAPTIONS WORKSHOP DLC INSTALLED."),
+                 mk("don't install", "No craftable settlement decorations.")};
+    FomodStep st;
+    st.name = "Settlement Decorations"; st.groups = {g};
+
+    fomod::PlanContext ctx;
+    ctx.gameId = "fallout4";
+    ctx.fileState = [](const QString &path) -> std::optional<fomod::FileState> {
+        if (path.compare("DLCworkshop02.esm", Qt::CaseInsensitive) == 0)
+            return fomod::FileState::Active;
+        return fomod::FileState::Missing;
+    };
+
+    const QString text = fomod::planSelections({st}, ctx)[0][0].options[1].text;
+    check("the add-on you own is ticked off by name", text.contains("✅")
+              && text.contains("Contraptions Workshop"), text);
+    check("and nothing says it is missing", !text.contains("⚠"), text);
+
+    // Without the add-on, one warning and no tick - and it names the add-on
+    // as the game calls it, not as the sentence shouted it.
+    ctx.fileState = [](const QString &) { return fomod::FileState::Missing; };
+    const QString lack = fomod::planSelections({st}, ctx)[0][0].options[1].text;
+    check("without it, the warning is the add-on pass's own",
+          lack.contains("⚠") && lack.contains("needs Contraptions Workshop")
+              && !lack.contains("✅"), lack);
+    check("said once", lack.count(QStringLiteral("⚠")) == 1, lack);
+}
+
+// A row that is the installer talking - no files, a name that says so - is not
+// an option for a mod, whatever its text links to.
+static void plan_testAnInstructionsRowIsNotAMissingMod()
+{
+    std::cout << "\n[planSelections: an INSTRUCTIONS row cites a page]\n";
+    // Optimization Patches Collection, step "Single Patches": a header row
+    // whose prose ends in two links, one of them a mod page.
+    FomodPlugin notice;
+    notice.name = "INSTRUCTIONS";
+    notice.type = "Optional";
+    notice.description =
+        "YOU NEED TO HAVE THE ORIGINAL MOD(S) ACTIVATED FOR THE OPTIONS TO "
+        "WORK.\nThese patches are featured as direct plugin replacers.\n"
+        "You can find all other important information and relevant "
+        "instructions here:\nhttps://www.nexusmods.com/fallout4/articles/3115\n"
+        "https://www.nexusmods.com/fallout4/mods/50005";
+    notice.conditionFlags = {{"Separator", "Active"}};
+
+    FomodPlugin patch;
+    patch.name = "Patch: Deadly Commonwealth Expansion";
+    patch.type = "Optional";
+    patch.description = "For: The Deadly Commonwealth Expansion\nBy: "
+                        "DarkClawRaven\nhttps://www.nexusmods.com/fallout4/mods/24980";
+    patch.files = {{"OPatches Mods\\DCE\\DCE.esp", "DCE.esp", 0}};
+
+    FomodGroup g;
+    g.name = "Single Patches"; g.type = "SelectAny";
+    g.plugins = {notice, patch};
+    FomodStep st;
+    st.name = "Single Patches"; st.groups = {g};
+
+    fomod::PlanContext ctx;
+    ctx.gameId = "fallout4";
+
+    const fomod::Plan p = fomod::planSelections({st}, ctx);
+    check("the header row is left as the installer wrote it",
+          p[0][0].options[0].text == "INSTRUCTIONS", p[0][0].options[0].text);
+    check("the patch beside it is still told its mod is missing",
+          p[0][0].options[1].text.contains("⚠")
+              && p[0][0].options[1].text.contains("Deadly Commonwealth"),
+          p[0][0].options[1].text);
+}
+
 // What a name announces about its language, with no group around it.
 static void plan_testLanguageNames()
 {
@@ -5890,6 +5983,30 @@ static void plan_testGenericInstallerWords()
           !generic(QStringLiteral("Classic Classes and Birthsigns")));
 }
 
+static void plan_testNoticeOptionNames()
+{
+    std::cout << "\n[isNoticeOption: a heading written as an option]\n";
+    const auto notice = &fomod::isNoticeOption;
+    check("INSTRUCTIONS",      notice(QStringLiteral("INSTRUCTIONS")));
+    check("Instruction",       notice(QStringLiteral("Instruction")));
+    check("fenced and shouted",
+          notice(QStringLiteral("--- READ ME ---")));
+    check("PLEASE READ",       notice(QStringLiteral("** PLEASE READ **")));
+    check("NOTICE!!",          notice(QStringLiteral("NOTICE!!")));
+    check("Read this first",   notice(QStringLiteral("Read this first")));
+    check("IMPORTANT",         notice(QStringLiteral("IMPORTANT")));
+    // The whole label has to be one of these: a mod, or an option that says
+    // what it installs, keeps its name whatever word it starts with.
+    check("Important Information - Lore Notes is not one",
+          !notice(QStringLiteral("Important Information - Lore Notes")));
+    check("nor is Readme and Patches",
+          !notice(QStringLiteral("Readme and Patches")));
+    check("nor Notes of the Fallen",
+          !notice(QStringLiteral("Notes of the Fallen")));
+    check("nor Warning Signs Retexture",
+          !notice(QStringLiteral("Warning Signs Retexture")));
+}
+
 // Valhalla A Combat Survival Accord, step 4: three 1.7 builds of a combat
 // mod and a "None". The modlist has Valhalla Combat, whose own DLL already
 // runs on this game - so the wizard used to tick a build and swap a working
@@ -6395,6 +6512,8 @@ static void run_fomod_wizard_ui()
     plan_testFallout4BuildWithoutWidgets();
     dlc_testNamedIn();
     plan_testDlcOptionsWithoutWidgets();
+    plan_testProseRequirementNamingAnAddOn();
+    plan_testAnInstructionsRowIsNotAMissingMod();
     plan_testLanguageNames();
     plan_testInstallersOwnNameIsNotAMissingMod();
     plan_testGroupWhereEveryOptionNeedsAMissingMod();
@@ -6412,6 +6531,7 @@ static void run_fomod_wizard_ui()
     plan_testRequiredNamesTheOptionItself();
     plan_testAcronymInBracketsIsTheName();
     plan_testGenericInstallerWords();
+    plan_testNoticeOptionNames();
     plan_testRebuildGroupLeavesAWorkingModAlone();
     plan_testLegionaryPlacementGroup();
     plan_testInstallerOwnPartIsNotAMod();
