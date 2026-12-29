@@ -186,6 +186,7 @@ set(CORE_SOURCES
     src/mod_order_list.cpp
     src/game_visibility.cpp
     src/menu_search.cpp
+    src/reshade_check.cpp
     src/store_scan.cpp
     src/download_watch.cpp
     src/proton_paths.cpp

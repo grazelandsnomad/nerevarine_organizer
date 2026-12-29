@@ -2417,6 +2417,30 @@ static void testAvowedAdapter()
     check("no plugin list, no LOOT, no extender loader",
           a->loadOrderStyle() == LoadOrderStyle::Unknown && a->lootSlug().isEmpty()
               && a->scriptExtenderLoaders().isEmpty());
+
+    // Not every Avowed mod is a pak. A ReShade preset's whole payload is a
+    // ShaderToggler.ini that the add-on reads from beside the game's own
+    // program, four folders down - overlaid where the mod kept it, it lands
+    // at the install root and is read by nothing (2026-12-29).
+    check("a loose ShaderToggler.ini goes to the exe's folder",
+          a->looseArchiveSubdir() == "Alabama/Binaries/Win64", a->looseArchiveSubdir());
+    // Whole file names, not extensions: the matcher is an endsWith, and a
+    // bare ".ini" would claim every config file in every mod.
+    check("matched by name, with the add-on suffixes beside them",
+          a->looseArchiveExts().contains("ShaderToggler.ini")
+              && a->looseArchiveExts().contains("ReShade.ini")
+              && a->looseArchiveExts().contains(".addon64")
+              && !a->looseArchiveExts().contains(".ini"),
+          a->looseArchiveExts().join(','));
+    // The route skips anything already under one of the game's own folders,
+    // so a mod shipping the full path keeps it.
+    check("and Alabama is a game folder, so a full path is left alone",
+          a->gameFolders().contains("Alabama"));
+    // The pak route claims .pak/.ucas/.utoc first, so this one never sees
+    // them whatever its suffix list says.
+    check("the loose route does not touch paks",
+          !a->looseArchiveExts().contains(".pak")
+              && !a->looseArchiveExts().contains(".ucas"));
     check("its Nexus section is its id, and resolves back",
           a->nexusDomains() == QStringList({QStringLiteral("avowed")})
               && GameAdapterRegistry::findByNexusDomain("avowed") == a);

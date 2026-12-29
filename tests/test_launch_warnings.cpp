@@ -8,6 +8,7 @@
 // for the usual reason: it ends in exec().
 
 #include "launch_warnings.h"
+#include "reshade_check.h"
 #include "modlist_doctor.h"
 #include "launch_ui.h"
 #include "state_recovery.h"
@@ -432,6 +433,90 @@ void testTheExplainerNamesTheVersionThatChangedTheFormat()
           own.scriptExtenderExplain);
 }
 
+// A mod that is nothing but a ReShade preset. Written for an Avowed nude mod
+// whose whole download was AvowedNude.txt and ShaderToggler.ini: both files
+// deployed, the row read installed, and the character stayed dressed because
+// there was no ReShade in the game folder to read the second one.
+static void testAReShadePresetIsRecognisedAndNeedsTheTool()
+{
+    std::cout << "\n[reshade: a mod that is only a preset]\n";
+    QTemporaryDir tmp;
+    const QDir base(tmp.path());
+    const auto put = [&](const QString &rel, const QByteArray &body = "x") {
+        QDir().mkpath(QFileInfo(base.filePath(rel)).absolutePath());
+        QFile f(base.filePath(rel));
+        if (f.open(QIODevice::WriteOnly)) f.write(body);
+    };
+
+    // The real mod: a readme and a preset, nothing the engine loads.
+    put(QStringLiteral("preset/AvowedNude.txt"));
+    put(QStringLiteral("preset/ShaderToggler.ini"));
+    // The same preset shipped alongside actual content.
+    put(QStringLiteral("both/ShaderToggler.ini"));
+    put(QStringLiteral("both/stuff_P.pak"));
+    // An ordinary mod.
+    put(QStringLiteral("plain/stuff_P.pak"));
+
+    check("the preset's files are found",
+          reshade_check::configFilesIn(base.filePath("preset"))
+              == QStringList{QStringLiteral("ShaderToggler.ini")});
+    check("and it counts as config only",
+          reshade_check::isOnlyConfig(base.filePath("preset")));
+    // The distinction that matters: a pak mod with a preset in it works
+    // whether or not ReShade is installed, so warning about it is noise.
+    check("a mod that also ships a pak does not",
+          !reshade_check::isOnlyConfig(base.filePath("both")));
+    check("nor does a mod with no preset at all",
+          !reshade_check::isOnlyConfig(base.filePath("plain"))
+              && reshade_check::configFilesIn(base.filePath("plain")).isEmpty());
+
+    // Is the tool there? Generous on purpose: a wrong "it is missing" tells
+    // the user something untrue about their own install.
+    put(QStringLiteral("exe_empty/Game.exe"));
+    put(QStringLiteral("exe_reshade/ReShade.ini"));
+    put(QStringLiteral("exe_proxy/dxgi.dll"));
+    QDir().mkpath(base.filePath("exe_shaders/reshade-shaders"));
+    check("an empty game folder has no ReShade",
+          !reshade_check::installedIn(base.filePath("exe_empty")));
+    check("ReShade.ini is ReShade", reshade_check::installedIn(base.filePath("exe_reshade")));
+    check("so is the proxy dll it installs itself as",
+          reshade_check::installedIn(base.filePath("exe_proxy")));
+    check("so is its shader folder",
+          reshade_check::installedIn(base.filePath("exe_shaders")));
+    check("a folder that is not there is not a yes",
+          !reshade_check::installedIn(base.filePath("nope")));
+
+    // The rows.
+    launch_warnings::Result quiet;
+    launch_warnings::addReShade(quiet, reshade_check::Findings{});
+    check("no findings, no rows", quiet.total() == 0 && quiet.reshadeExplain.isEmpty());
+
+    reshade_check::Findings installed;
+    installed.exeDir  = base.filePath("exe_reshade");
+    installed.present = true;
+    installed.rows    = {QStringLiteral("Avowed Nude: ShaderToggler.ini")};
+    launch_warnings::Result withTool;
+    launch_warnings::addReShade(withTool, installed);
+    check("with ReShade there, nothing is said", withTool.reshadeConfig.isEmpty());
+
+    reshade_check::Findings missing = installed;
+    missing.present = false;
+    missing.exeDir  = base.filePath("exe_empty");
+    launch_warnings::Result r;
+    launch_warnings::addReShade(r, missing);
+    check("without it, the mod and its file are named",
+          r.reshadeConfig.size() == 1
+              && r.reshadeConfig.first().contains("Avowed Nude")
+              && r.reshadeConfig.first().contains("ShaderToggler.ini"),
+          r.reshadeConfig.join("; "));
+    // The prose carries the folder to install the tool in. Its wording is a
+    // translated string, and this binary loads no translations, so what can
+    // be checked here is that there IS one - the wording itself is the
+    // key-parity test's business.
+    check("and there is prose to go with it", !r.reshadeExplain.isEmpty());
+    check("it counts as a warning", r.total() == 1 && r.anything());
+}
+
 // Configs the distributor stopped reading: rows, and the prose that names
 // the mods the game's own message does not.
 static void testStrayConfigRowsNameTheirMods()
@@ -791,6 +876,7 @@ int main(int argc, char **argv)
     testDoctorRowsComeFromFindings();
     testTheExplainerNamesTheVersionThatChangedTheFormat();
     testMissingScriptExtenderWarnsInsteadOfSilentFallback();
+    testAReShadePresetIsRecognisedAndNeedsTheTool();
     testStrayConfigRowsNameTheirMods();
     testHeaderMatchesTheOutcome();
     testAcknowledgedPluginsStayQuiet();

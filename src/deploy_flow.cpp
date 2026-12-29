@@ -59,6 +59,7 @@
 #include "bulk_install_queue.h"
 #include "review_updates_dialog.h"
 #include "launch_warnings.h"
+#include "reshade_check.h"
 #include "vram_check.h"
 #include "save_check.h"
 #include "launch_watch.h"
@@ -3194,6 +3195,59 @@ static void deployedDataFindings(QWidget *parent, const QString &gameId,
     }
 }
 
+// The folder holding the program the game really runs, which is where a
+// ReShade installer is pointed and where its add-ons read their config.
+//
+// The longest exe path the adapter declares that is actually on disk. A game
+// whose program is buried keeps a launcher stub at the root - Avowed.exe over
+// Alabama/Binaries/Win64/Avowed-Win64-Shipping.exe - and the stub is not what
+// ReShade hooks. For the usual game, whose only exe is at the root, the
+// longest is that one and this is the root.
+static QString gameProgramDir(const GameAdapter *adapter, const QString &gameRoot)
+{
+    if (!adapter || gameRoot.isEmpty()) return {};
+    QStringList exes = gameExeNames(adapter);
+    std::sort(exes.begin(), exes.end(),
+              [](const QString &a, const QString &b) { return a.size() > b.size(); });
+    for (const QString &rel : std::as_const(exes)) {
+        const QString full = QDir(gameRoot).filePath(rel);
+        if (QFileInfo::exists(full)) return QFileInfo(full).absolutePath();
+    }
+    return {};
+}
+
+// Mods that are nothing but a ReShade preset, and whether ReShade is there to
+// read them. Empty for every game nobody has done that to, which is nearly
+// all of them: the loop stops at the first question for a mod with no
+// ReShade file in it.
+static reshade_check::Findings reshadeFindings(QWidget *parent, const QString &gameId,
+                                               const QList<ModEntry> &rows)
+{
+    reshade_check::Findings out;
+    const GameAdapter *adapter = GameAdapterRegistry::find(gameId);
+    if (!adapter || adapter->dataSubdir().isEmpty()) return out;
+
+    QStringList found;
+    for (const ModEntry &row : rows) {
+        if (!row.isMod() || !row.checked || row.modPath.isEmpty()) continue;
+        if (row.installStatus != int(InstallStatus::Installed)) continue;
+        if (!reshade_check::isOnlyConfig(row.modPath)) continue;
+        found << QStringLiteral("%1: %2").arg(
+            row.effectiveName(),
+            reshade_check::configFilesIn(row.modPath).join(QStringLiteral(", ")));
+    }
+    if (found.isEmpty()) return out;   // nothing to say, nothing to look up
+
+    const QString dataDir =
+        bethesdaResolveDataDir(parent, gameId, adapter, /*allowPrompt=*/false);
+    if (dataDir.isEmpty()) return out;
+    out.exeDir = gameProgramDir(adapter, bethesdaGameRoot(adapter, dataDir));
+    if (out.exeDir.isEmpty()) return out;
+    out.present = reshade_check::installedIn(out.exeDir);
+    out.rows    = found;
+    return out;
+}
+
 static skse_check::Findings skseFindingsFor(QWidget *parent, const QString &gameId,
                                             const QString &modlistFile)
 {
@@ -3352,6 +3406,12 @@ bool DeployFlow::confirmLaunchIfWarnings()
     launch_warnings::addScriptExtender(warnings, skse, m_shell.model().all(),
                                        Settings::acknowledgedSksePlugins(gameId));
     launch_warnings::addStrayConfigs(warnings, kid);
+    // A mod that is only a ReShade preset, on a game with no ReShade beside
+    // its program: the files deploy, the row reads installed, and nothing
+    // happens until the user installs the tool themselves.
+    launch_warnings::addReShade(warnings,
+                                reshadeFindings(m_shell.dialogParent(), gameId,
+                                                m_shell.model().all()));
     launch_warnings::addDoctor(warnings, doctorFindings());
 
     // Whether the save behind "Continue" can still be loaded. The ini dir is

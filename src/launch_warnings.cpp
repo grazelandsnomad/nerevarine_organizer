@@ -393,6 +393,18 @@ void addSaveCheck(Result &into, const save_check::Findings &f)
                  QString::number(f.needed));
 }
 
+void addReShade(Result &into, const reshade_check::Findings &f)
+{
+    if (f.isEmpty()) return;   // ReShade is there, or no mod is a preset
+
+    into.reshadeConfig = f.rows;
+    // The folder is the actionable half: the installer asks for the program
+    // to patch, and for a game whose exe is four folders down nobody finds
+    // it by guessing.
+    into.reshadeExplain = T("launch_warn_reshade_lead")
+                              .arg(QDir::toNativeSeparators(f.exeDir));
+}
+
 void addStrayConfigs(Result &into, const kid_check::Findings &f)
 {
     if (f.empty()) return;
@@ -542,6 +554,7 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     body += formatSection(T("launch_warn_section_nvrs"),      warnings.nativeRuntimeDlls);
     body += formatSection(T("launch_warn_section_unpaired"), warnings.unpairedArchives);
     body += formatSection(T("launch_warn_section_external"), warnings.externalInstaller);
+    body += formatSection(T("launch_warn_section_reshade"), warnings.reshadeConfig);
     body += formatSection(T("launch_warn_section_gtav_loader"), warnings.gtavLoaders);
     body += formatSection(T("launch_warn_section_gtav_archive"), warnings.gtavInArchive);
     body += formatSection(T("launch_warn_section_save"),      warnings.saveMissing);
@@ -585,6 +598,8 @@ Choice showDialog(QWidget *parent, const Result &warnings)
         prose.prepend(warnings.saveExplain);
     if (!warnings.strayConfigExplain.isEmpty())
         prose << warnings.strayConfigExplain;
+    if (!warnings.reshadeExplain.isEmpty())
+        prose << warnings.reshadeExplain;
     if (!warnings.vramExplain.isEmpty())
         prose << warnings.vramExplain;
     if (!prose.isEmpty()) {

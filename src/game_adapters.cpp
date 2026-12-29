@@ -2042,6 +2042,26 @@ public:
     {
         return QStringLiteral("Alabama/Content/Paks/~mods");
     }
+    // Not every Avowed mod is a pak. A good part of the scene is ReShade
+    // presets - the nude mods among them - and a preset's whole payload is a
+    // `ShaderToggler.ini` that the ShaderToggler add-on reads from beside the
+    // game's own program. The exe is four folders down, so overlaid where the
+    // mod kept it that file lands at the install root and is read by nothing,
+    // while the deploy reports success (2026-12-29).
+    //
+    // The route below is the loose-file one Cyberpunk uses for its bare
+    // .archive, pointed at the exe's folder. The suffixes are whole file
+    // names because the matcher is an endsWith - the same reading that lets
+    // the TSLPatcher check match a file called changes.ini.
+    QString looseArchiveSubdir() const override
+    {
+        return QStringLiteral("Alabama/Binaries/Win64");
+    }
+    QStringList looseArchiveExts() const override
+    {
+        return {QStringLiteral("ShaderToggler.ini"), QStringLiteral("ReShade.ini"),
+                QStringLiteral(".addon64"), QStringLiteral(".addon")};
+    }
     // The install's whole top level, read off the Steam copy at
     // /mnt/nvme_4TB/SteamLibrary/steamapps/common/Avowed (2026-12-29). Not
     // consulted by anything today - gameFolders is read on the loose-content
