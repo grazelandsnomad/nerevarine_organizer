@@ -19,7 +19,10 @@
 // ids are the adapters' own, so one prefix covers a family: "fallout" is
 // fallout3, fallout4, fallout4vr, falloutnewvegas, falloutnewvegasnvrs and
 // falloutlondon, which is the same test tool_presets makes to pick xFOEdit.
-struct Preset { QString emoji, key; QColor bg, fg; QString onlyFor; };
+// `onlyFor` carries its own default, so the forty rows that leave it out are
+// not forty -Wmissing-field-initializers warnings in the tree that builds
+// with -Werror.
+struct Preset { QString emoji, key; QColor bg, fg; QString onlyFor = {}; };
 static const QList<Preset> PRESETS = {
     {"🔊", "sep_preset_audio",        QColor("#EDD9F5"), QColor("#6B1A92")},
     {"⚖️", "sep_preset_balance",      QColor("#F5F0CC"), QColor("#6B6000")},
