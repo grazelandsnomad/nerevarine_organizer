@@ -1147,7 +1147,7 @@ public:
 //
 // All three were installed from GOG while this was written, read off those
 // installs - folder lists included - and proven by a deploy against each:
-// scratch/witcher-probe reports the layout and says where the adapter
+// scratch/install-probe reports the layout and says where the adapter
 // disagrees with it, then places two mods, unticks one, re-deploys,
 // undeploys and checks the install is as it was found.
 class WitcherAdapter : public GameAdapter {
@@ -1251,6 +1251,159 @@ public:
     QStringList gameFolders() const override
     {
         return {"mods", "dlc", "bin", "content"};
+    }
+};
+
+// -- BioWare's Odyssey engine, the two Knights of the Old Republic -----
+//
+// Aurora's descendant, and the simplest deploy shape in this file: the exe
+// sits at the install root, the engine reads loose files out of Override/
+// beside it ahead of everything in its .bif and .erf archives, and that is
+// the whole of what most mods are. So the install root is both the deploy
+// root and the game root, as it is for Mafia III, and a tree that is not one
+// of the game's own folders goes to Override.
+//
+// What is read off records rather than guessed. The Steam side is Steam's
+// own appinfo (store API + api.steamcmd.net, 2026-12-28): app 32370 installs
+// to swkotor/ and launches swkotor.exe, app 208580 installs to "Knights of
+// the Old Republic II" and launches swkotor2.exe, and the sequel also ships
+// a NATIVE LINUX build whose launch entry is ./KOTOR2 - hence otherExes, the
+// same two-spellings case as Half-Life and The Witcher 2. The Nexus sections
+// are kotor and kotor2, which is what the ids are spelled as. The GOG titles
+// are the ones in this machine's own Heroic library (1207666283 and
+// 1421404581).
+//
+// The mod scene's other half does not ship files at all: TSLPatcher and its
+// Python reimplementation HoloPatcher install a mod by merging rows into the
+// game's 2DA tables and strings into dialog.tlk, and such a mod ships
+// `tslpatchdata/changes.ini` plus the patcher executable rather than a tree
+// to copy. Linking those into Override does nothing, and the deploy would
+// later put the game's own 2DAs back over the patcher's work without
+// noticing - so they are declared as an external installer and the app says
+// so instead. The suffixes are file names because the matcher is a suffix
+// test (launch_warnings::externalInstallerPackages).
+//
+// Both were installed from GOG while this was written and read off those
+// copies, folder lists included, then proven by a deploy against each:
+// scratch/install-probe places two mods - one in the bare shape that has to
+// be routed into Override, one already in the game's own layout - unticks
+// one, re-deploys, undeploys, and checks the install is as it was found.
+class KotorAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("kotor"); }
+    // Named for the shelf people look on, not the one the shops use. Called
+    // "Star Wars: ..." it sorted between Skyrim and Stardew Valley in the
+    // sixty-entry add list, where nobody goes looking for KOTOR, and typing
+    // k took you to Kingdom Come instead (2026-12-28). "Star Wars" is not
+    // lost - it is an alias, which is what the filter reads as well.
+    QString displayName() const override
+    {
+        return QStringLiteral("Knights of the Old Republic (KOTOR)");
+    }
+    QStringList searchAliases() const override
+    {
+        return {QStringLiteral("Star Wars"), QStringLiteral("swkotor")};
+    }
+    QString     steamAppId() const override { return QStringLiteral("32370"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"swkotor", "swkotor.exe", ""};
+    }
+    // Heroic's library calls it "STAR WARS™: Knights of the Old Republic",
+    // which no exact candidate can equal - the trademark glyph alone sees to
+    // that. The name pass is a subset test, so what is declared is the title
+    // with the punctuation dropped. Those words also match the
+    // SEQUEL's title - "Knights of the Old Republic" is inside "... II: The
+    // Sith Lords" - and what keeps that harmless is the exe: the fuzzy pass
+    // only answers when the named file is there, and a KOTOR II folder holds
+    // swkotor2.exe, never swkotor.exe.
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"Star Wars Knights of the Old Republic", "swkotor.exe", ""}};
+    }
+    // No lutrisTokens on purpose. Lutris's own slug for this game,
+    // "star-wars-knights-of-the-old-republic", is a PREFIX of the sequel's
+    // ("...-ii", "...-ii-the-sith-lords"), the token test is a substring
+    // match with no way to exclude, and findLutrisGameExe answers with the
+    // first config whose exe exists - so on a machine with a Lutris KOTOR II
+    // and no KOTOR I, this would hand back the sequel's install and deploy
+    // the first game's mods into it. Being sent to a folder picker is the
+    // better of the two. The sequel's token cannot collide and is declared.
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    // Loose files the engine reads ahead of its own archives. Both installs
+    // here already have the folder and GOG's own patch sits in it - 77 files
+    // in the first game, 108 in the second - so a deploy lands beside those
+    // and the displaced-file backup is what covers a name collision.
+    QString looseContentSubdir() const override { return QStringLiteral("Override"); }
+    // The install's own top level, read off the GOG copy at
+    // /mnt/nvme_4TB/Jocs/Star Wars - KotOR (2026-12-28). A mod that ships one
+    // of these means that one; everything else it ships is loose content.
+    // Compared without case, which matters here: the first game spells them
+    // lower case and the second mostly capitalised.
+    QStringList gameFolders() const override
+    {
+        return {"Override",    "TexturePacks", "data",        "lips",
+                "miles",       "modules",      "movies",      "rims",
+                "saves",       "streammusic",  "streamsounds", "streamwaves",
+                "utils"};
+    }
+    ExternalInstaller externalInstaller() const override
+    {
+        return {{QStringLiteral("changes.ini"), QStringLiteral("namespaces.ini")},
+                QStringLiteral("TSLPatcher / HoloPatcher"),
+                QStringLiteral("https://deadlystream.com/files/file/163-tslpatcher/"),
+                {}};
+    }
+};
+
+// The sequel is the same engine and the same deploy shape; what differs is
+// the storefront data, and that it is the one of the two with a native Linux
+// build. Obsidian's extra content folders (the ones KOTOR I has no
+// equivalent of) come off the install with the rest of gameFolders().
+class Kotor2Adapter : public KotorAdapter {
+public:
+    QString id()          const override { return QStringLiteral("kotor2"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Knights of the Old Republic II (KOTOR 2)");
+    }
+    // The subtitle is an alias rather than part of the label: "Sith Lords" is
+    // what half the scene calls this game, and the label is long enough.
+    QStringList searchAliases() const override
+    {
+        return {QStringLiteral("Star Wars"), QStringLiteral("swkotor2"),
+                QStringLiteral("The Sith Lords")};
+    }
+    QString     steamAppId() const override { return QStringLiteral("208580"); }
+    // Steam's own installdir and launch entries for 208580. "KOTOR2" with no
+    // suffix is the native Linux binary at the root of the same folder, which
+    // the exe check has to know about or a Linux depot install is invisible.
+    SteamLayout steamLayout() const override
+    {
+        return {"Knights of the Old Republic II", "swkotor2.exe", "", {"KOTOR2"}};
+    }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"Knights of the Old Republic II", "swkotor2.exe", ""},
+                {"Knights of the Old Republic II", "KOTOR2",       ""}};
+    }
+    // Unambiguous in the other direction: the sequel's slug carries the "ii"
+    // the first game's does not, so this matches only its own configs.
+    QStringList lutrisTokens() const override
+    {
+        return {QStringLiteral("knights-of-the-old-republic-ii")};
+    }
+    // Read off the GOG copy at /mnt/nvme_2TB/Jocs/Star Wars - KotOR2
+    // (2026-12-28). Obsidian renamed streamwaves to StreamVoice and added
+    // LocalVault; Docs and Links are GOG's own packaging. The first game's
+    // list is not a subset of this one, which is why each declares its own.
+    QStringList gameFolders() const override
+    {
+        return {"Docs",        "Links",         "LocalVault", "Miles",
+                "Modules",     "Movies",        "Override",   "Saves",
+                "StreamMusic", "StreamSounds",  "StreamVoice", "TexturePacks",
+                "data",        "lips",          "rims",        "utils"};
     }
 };
 
@@ -1824,6 +1977,83 @@ public:
     }; }
 };
 
+// -- Obsidian, Unreal Engine 5 -----------------------------------------
+//
+// Avowed is an Unreal game and mods it the Unreal way: a .pak, usually with
+// a .ucas and a .utoc beside it, dropped into `Content/Paks/~mods`, where the
+// tilde is what makes the engine load it ahead of its own. So the whole of
+// the deploy is the pak route Oblivion Remastered already uses, and the one
+// thing this adapter has to get right is WHERE that folder is.
+//
+// It is not under a folder called Avowed. The Unreal project is named for
+// Obsidian's codename, **Alabama**, so the real executable is
+// `Alabama/Binaries/Win64/Avowed-Win64-Shipping.exe` and the mods go to
+// `Alabama/Content/Paks/~mods`, beside the game's own Alabama-Windows.pak.
+// All of that is off the Steam install here, and both pak routes were proven
+// against it with scratch/install-probe --deploy: a bare .pak buried a folder
+// deep lands flattened in ~mods, one in a LogicMods folder lands in
+// Paks/LogicMods, one was unticked and re-deployed, and the undeploy left the
+// install as it was found.
+//
+// What is read off records: Steam's own appinfo (store API and
+// api.steamcmd.net, 2026-12-29) gives app 2457220, installdir "Avowed",
+// `Avowed.exe` as the thing it launches, and Windows as the only platform -
+// there is no Linux depot, so this is a Proton profile. The Nexus section is
+// avowed, which has an official Vortex extension, so its files come over
+// nxm:// like anyone else's and no download watcher is wanted.
+//
+// `Avowed.exe` at the root is Unreal's launcher stub and the shipping exe is
+// four folders down, which is why `Alabama` is named as the marker: the
+// deploy root is then found by looking for that folder, and both spellings of
+// the program resolve to the same install root (install_layout::dataDirForExe
+// walks up to three levels, and the shipping exe is exactly three down).
+//
+// Not covered, and worth saying out loud: UE4SS. Lua and DLL mods go to
+// `Alabama/Binaries/Win64/ue4ss/Mods/<name>` and are inert until a line is
+// added for them to `mods.txt`, which is a generated file this app would have
+// to own, as it owns Kingdom Come's mod_order.txt. A mod that ships the whole
+// path is placed correctly by the overlay today; one that ships only its own
+// folder is not, and writing the rule for it against no real example is how
+// you get a rule that fits nothing. It waits for a mod in hand.
+class AvowedAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("avowed"); }
+    QString displayName() const override { return QStringLiteral("Avowed"); }
+    QString steamAppId()  const override { return QStringLiteral("2457220"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Avowed", "Avowed.exe", "",
+                {"Alabama/Binaries/Win64/Avowed-Win64-Shipping.exe"}};
+    }
+    // No lutrisTokens, for the reason KOTOR I has none: "avowed" is inside
+    // "unavowed" and "disavowed", both of them real games with real Lutris
+    // slugs, and the token test is a substring match with no way to exclude.
+    // This machine owns Unavowed. Answering an Avowed query with that
+    // install would drop Unreal pak mods into an adventure game.
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    // The install root is the folder that HOLDS Alabama, whichever of the two
+    // executables was found.
+    QString dataMarkerFolder() const override { return QStringLiteral("Alabama"); }
+    // .pak, .ucas and .utoc, wherever the mod kept them, flattened into
+    // ~mods; a LogicMods folder goes to Paks/LogicMods instead, which
+    // root_routes works out from this path's own parent.
+    QString pakModsSubdir() const override
+    {
+        return QStringLiteral("Alabama/Content/Paks/~mods");
+    }
+    // The install's whole top level, read off the Steam copy at
+    // /mnt/nvme_4TB/SteamLibrary/steamapps/common/Avowed (2026-12-29). Not
+    // consulted by anything today - gameFolders is read on the loose-content
+    // route, which a pak-only game has none of - but written down because it
+    // is what the install holds, and because install-probe otherwise reports
+    // four folders it cannot account for every time it is run.
+    QStringList gameFolders() const override
+    {
+        return {"Alabama", "Engine", "GamingRepair", "GamingRepairScript"};
+    }
+};
+
 // -- Registry: every game we support ----------------------------------
 // Lazily built to dodge static-init-order issues; callers use the accessors.
 
@@ -1868,6 +2098,8 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<WitcherAdapter>());
         out->push_back(std::make_unique<Witcher2Adapter>());
         out->push_back(std::make_unique<Witcher3Adapter>());
+        out->push_back(std::make_unique<KotorAdapter>());
+        out->push_back(std::make_unique<Kotor2Adapter>());
         out->push_back(std::make_unique<NoMansSkyAdapter>());
         out->push_back(std::make_unique<StardewValleyAdapter>());
         out->push_back(std::make_unique<ArxFatalisAdapter>());
@@ -1894,6 +2126,7 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<HalfLife2Adapter>());
         out->push_back(std::make_unique<BlackMesaAdapter>());
         out->push_back(std::make_unique<MortalShellAdapter>());
+        out->push_back(std::make_unique<AvowedAdapter>());
         out->push_back(std::make_unique<ConanExilesAdapter>());
         out->push_back(std::make_unique<Gta5EnhancedAdapter>());
         return out;

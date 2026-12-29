@@ -9,6 +9,7 @@
 #include "game_adapter.h"
 #include "game_detect.h"
 #include "game_runtime.h"
+#include "game_visibility.h"
 #include "root_routes.h"
 #include "steam_client.h"
 #include "store_scan.h"
@@ -2133,7 +2134,7 @@ static void testWitcherAdapters()
               !a->gogLayouts().isEmpty(), a->id());
     }
     // All three were installed from GOG and deployed into while this was
-    // written (scratch/witcher-probe --deploy).
+    // written (scratch/install-probe --deploy).
     check("all three are proven on an install here",
           w1->deployProven() && w2->deployProven() && w3->deployProven());
 
@@ -2194,6 +2195,255 @@ static void run_witcher_adapters()
 {
     std::cout << "=== The Witcher adapter tests ===\n";
     witcher_section::testWitcherAdapters();
+}
+
+// === Knights of the Old Republic I and II ===
+//
+// The store facts are the stores' own: Steam's appinfo for the app ids,
+// install folders and launch entries, Heroic's library for the GOG titles,
+// Lutris's API for the slugs. What is NOT recorded anywhere is each game's
+// own top-level folder list, which is what decides whether a mod's Modules/
+// stays Modules/ or is swept into Override/ - so gameFolders was read off
+// the two GOG installs here, and both were deployed into and undeployed with
+// scratch/install-probe before deployProven was allowed to stay true.
+namespace kotor_section {
+
+static void testKotorAdapters()
+{
+    std::cout << "\n[KOTOR: one engine, two storefront shapes]\n";
+    const GameAdapter *k1 = GameAdapterRegistry::find("kotor");
+    const GameAdapter *k2 = GameAdapterRegistry::find("kotor2");
+    check("both exist", k1 && k2);
+    if (!k1 || !k2) return;
+
+    for (const GameAdapter *a : {k1, k2}) {
+        const QString id = a->id();
+        // The exe sits at the install root and Override is beside it, so the
+        // deploy root and the game root are both that folder. The default
+        // gameRootFromData of ".." would name steamapps/common.
+        check(qPrintable(id + ": the install root is both deploy root and game root"),
+              a->dataSubdir() == "." && a->gameRootFromData() == ".",
+              a->dataSubdir() + " / " + a->gameRootFromData());
+        check(qPrintable(id + ": which makes it an overlay without saying so"),
+              a->overlayDeploy());
+        check(qPrintable(id + ": a tree that is not the game's own goes to Override"),
+              a->looseContentSubdir() == "Override", a->looseContentSubdir());
+        // No plugin list, no LOOT, no script extender: the engine has none of
+        // them, and claiming any would put a dead button on the toolbar.
+        check(qPrintable(id + ": no load order to write"),
+              a->loadOrderStyle() == LoadOrderStyle::Unknown
+                  && a->lootSlug().isEmpty()
+                  && a->scriptExtenderLoaders().isEmpty());
+        check(qPrintable(id + ": its Nexus section is its id, and resolves back"),
+              a->nexusDomains() == QStringList({id})
+                  && GameAdapterRegistry::findByNexusDomain(id) == a,
+              a->nexusDomains().join(','));
+        check(qPrintable(id + ": not pinned, not in the first-run chooser"),
+              !a->pinned() && !a->builtin());
+        // A TSLPatcher mod is input to that tool, not game files. The marker
+        // is a file name because externalInstallerPackages matches suffixes.
+        const GameAdapter::ExternalInstaller inst = a->externalInstaller();
+        check(qPrintable(id + ": TSLPatcher mods are declared, not deployed"),
+              inst.name.contains("TSLPatcher")
+                  && inst.exts.contains("changes.ini")
+                  && inst.exts.contains("namespaces.ini"),
+              inst.name + " " + inst.exts.join(','));
+        check(qPrintable(id + ": and a deploy has been through a real copy"),
+              a->deployProven());
+        // Both installs already have an Override full of GOG's own patch,
+        // so the folder list has to name it or a mod shipping Override/
+        // would be nested into Override/Override/.
+        check(qPrintable(id + ": its own folder list names Override"),
+              a->gameFolders().contains("Override", Qt::CaseInsensitive),
+              a->gameFolders().join(','));
+    }
+
+    // The folder lists are each install's own, and they differ: Obsidian
+    // renamed streamwaves to StreamVoice and added LocalVault, so one shared
+    // list would route a mod's folder away on one of the two games.
+    check("the first game keeps streamwaves, the second has StreamVoice",
+          k1->gameFolders().contains("streamwaves", Qt::CaseInsensitive)
+              && !k1->gameFolders().contains("StreamVoice", Qt::CaseInsensitive)
+              && k2->gameFolders().contains("StreamVoice", Qt::CaseInsensitive)
+              && !k2->gameFolders().contains("streamwaves", Qt::CaseInsensitive));
+    check("and only the sequel has LocalVault",
+          k2->gameFolders().contains("LocalVault", Qt::CaseInsensitive)
+              && !k1->gameFolders().contains("LocalVault", Qt::CaseInsensitive));
+    // Both installs spell the shared folders differently - the first game
+    // lower case, the second capitalised - which only works because
+    // root_routes compares them without case.
+    check("Modules is declared by both, in the case each install uses",
+          k1->gameFolders().contains("modules")
+              && k2->gameFolders().contains("Modules"));
+
+    // Steam's own records for the two apps (appinfo, 2026-12-28).
+    check("KOTOR I is app 32370 in swkotor/, launching swkotor.exe",
+          k1->steamAppId() == "32370" && k1->steamLayout().folder == "swkotor"
+              && k1->steamLayout().exe == "swkotor.exe",
+          k1->steamLayout().folder + "/" + k1->steamLayout().exe);
+    check("KOTOR II is app 208580, in a folder spelled out in full",
+          k2->steamAppId() == "208580"
+              && k2->steamLayout().folder == "Knights of the Old Republic II"
+              && k2->steamLayout().exe == "swkotor2.exe",
+          k2->steamLayout().folder + "/" + k2->steamLayout().exe);
+    // Only the sequel has a native Linux depot, whose launch entry is
+    // ./KOTOR2 - the exe check has to know both spellings or that install is
+    // invisible, the same case as Half-Life's hl.sh and The Witcher 2's.
+    check("and only the sequel ships a native Linux binary",
+          k2->steamLayout().otherExes == QStringList{"KOTOR2"}
+              && k1->steamLayout().otherExes.isEmpty(),
+          k2->steamLayout().otherExes.join(','));
+    check("neither game has a separate launcher to offer",
+          !k1->hasLauncher() && !k2->hasLauncher());
+
+    // Named for the shelf people look on. Filed as "Star Wars: ..." these two
+    // sorted between Skyrim and Stardew Valley in the add list and the
+    // keyboard could not reach them, so the label leads with the words that
+    // get typed and the shops' own name became an alias instead.
+    for (const GameAdapter *a : {k1, k2}) {
+        check(qPrintable(a->id() + ": sorts and reads under Knights"),
+              a->displayName().startsWith("Knights of the Old Republic"),
+              a->displayName());
+        check(qPrintable(a->id() + ": and carries the word people type"),
+              a->displayName().contains("KOTOR"), a->displayName());
+        check(qPrintable(a->id() + ": with Star Wars kept as an alias"),
+              a->searchAliases().contains("Star Wars"),
+              a->searchAliases().join(','));
+        check(qPrintable(a->id() + ": so both names find it"),
+              game_visibility::matchesSearch(a->displayName(), a->id(),
+                                             a->searchAliases(), "kotor")
+                  && game_visibility::matchesSearch(a->displayName(), a->id(),
+                                                    a->searchAliases(), "star wars"));
+    }
+    check("and the two are told apart by the sequel's number",
+          game_visibility::matchesSearch(k2->displayName(), k2->id(),
+                                         k2->searchAliases(), "kotor 2")
+              && !game_visibility::matchesSearch(k1->displayName(), k1->id(),
+                                                 k1->searchAliases(), "kotor 2"));
+
+    // The GOG side. Heroic's library here calls them "STAR WARS™: Knights of
+    // the Old Republic" and "STAR WARS™ Knights of the Old Republic™ II: The
+    // Sith Lords™", which no exact candidate equals - the name pass is a
+    // subset test, so what matters is that each adapter's candidate is a
+    // subset of its own title.
+    const QString t1 = QStringLiteral("STAR WARS™: Knights of the Old Republic");
+    const QString t2 = QStringLiteral(
+        "STAR WARS™ Knights of the Old Republic™ II: The Sith Lords™");
+    check("each GOG candidate matches its own store title",
+          !k1->gogLayouts().isEmpty() && !k2->gogLayouts().isEmpty()
+              && store_scan::titleMatches(k1->gogLayouts().first().folder, t1)
+              && store_scan::titleMatches(k2->gogLayouts().first().folder, t2));
+    // The trap: the first game's name is INSIDE the second's, so its
+    // candidate matches the sequel's title too. The exe is what tells them
+    // apart, and the fuzzy pass only answers when that file exists.
+    check("the first game's candidate also matches the sequel's title",
+          store_scan::titleMatches(k1->gogLayouts().first().folder, t2));
+    check("so the two exes have to differ, and do",
+          k1->gogLayouts().first().exe == "swkotor.exe"
+              && k2->gogLayouts().first().exe == "swkotor2.exe");
+    check("while the sequel's candidate cannot match the first game",
+          !store_scan::titleMatches(k2->gogLayouts().first().folder, t1));
+
+    // Lutris: the first game's slug is a prefix of the sequel's
+    // ("star-wars-knights-of-the-old-republic" against "...-ii"), the token
+    // test is a substring match with no way to exclude, and the finder
+    // answers with the first config whose exe exists - so the first game
+    // declares no tokens rather than risk answering with the sequel.
+    check("KOTOR II matches its own Lutris slug and not the first game's",
+          k2->lutrisTokens() == QStringList{"knights-of-the-old-republic-ii"},
+          k2->lutrisTokens().join(','));
+    check("and KOTOR I declares none, because every token it could would "
+          "match the sequel too",
+          k1->lutrisTokens().isEmpty(), k1->lutrisTokens().join(','));
+}
+
+} // namespace kotor_section
+
+static void run_kotor_adapters()
+{
+    std::cout << "=== KOTOR adapter tests ===\n";
+    kotor_section::testKotorAdapters();
+}
+
+// === Avowed ===
+//
+// An Unreal game, so the deploy is the pak route and nothing else. The one
+// thing worth a test is that it points at the right folder: the Unreal
+// project is named for Obsidian's codename, Alabama, so an adapter that
+// guessed "Avowed" would create a folder the engine never reads and report
+// success. Written from Steam's own appinfo, then read off the Steam install
+// here and proven by a deploy into it.
+namespace avowed_section {
+
+static void testAvowedAdapter()
+{
+    std::cout << "\n[Avowed: an Unreal game whose project is called Alabama]\n";
+    const GameAdapter *a = GameAdapterRegistry::find("avowed");
+    check("it exists", a != nullptr);
+    if (!a) return;
+
+    check("Steam's own record: app 2457220, in a folder called Avowed",
+          a->steamAppId() == "2457220" && a->steamLayout().folder == "Avowed"
+              && a->steamLayout().exe == "Avowed.exe",
+          a->steamLayout().folder + "/" + a->steamLayout().exe);
+    // Avowed.exe is Unreal's launcher stub; the game is four folders down.
+    check("and the shipping exe is tried as well",
+          a->steamLayout().otherExes
+              == QStringList{"Alabama/Binaries/Win64/Avowed-Win64-Shipping.exe"},
+          a->steamLayout().otherExes.join(','));
+    check("Windows only, so there is no launcher of its own to offer",
+          !a->hasLauncher());
+
+    // The whole point of the adapter.
+    check("pak mods go under the project folder, not under the game's name",
+          a->pakModsSubdir() == "Alabama/Content/Paks/~mods", a->pakModsSubdir());
+    check("which is a tilde folder, or the engine loads none of it",
+          a->pakModsSubdir().contains("/~mods"));
+    // root_routes reads LogicMods off this path's parent, so the parent has
+    // to be the real Paks folder and not something a level out.
+    check("and its parent is Paks, which is where LogicMods lands",
+          QFileInfo(a->pakModsSubdir()).path() == "Alabama/Content/Paks",
+          QFileInfo(a->pakModsSubdir()).path());
+
+    check("the install root is both deploy root and game root",
+          a->dataSubdir() == "." && a->gameRootFromData() == ".",
+          a->dataSubdir() + " / " + a->gameRootFromData());
+    // Either executable has to resolve to the folder HOLDING Alabama. The
+    // shipping exe is three levels down, which is exactly as far as
+    // install_layout::dataDirForExe will walk.
+    check("found by the folder it must hold, so both exes resolve the same",
+          a->dataMarkerFolder() == "Alabama", a->dataMarkerFolder());
+
+    check("no plugin list, no LOOT, no extender loader",
+          a->loadOrderStyle() == LoadOrderStyle::Unknown && a->lootSlug().isEmpty()
+              && a->scriptExtenderLoaders().isEmpty());
+    check("its Nexus section is its id, and resolves back",
+          a->nexusDomains() == QStringList({QStringLiteral("avowed")})
+              && GameAdapterRegistry::findByNexusDomain("avowed") == a);
+    check("Nexus sends its files over nxm, so no download watcher",
+          !a->manualDownloadsOnly());
+    check("and a deploy has been through a real copy", a->deployProven());
+    // Read off that install: Alabama is the game, Engine is Unreal's own,
+    // and the two GamingRepair folders are the Game Pass repair tooling that
+    // ships in the Steam build too.
+    check("its folder list is the install's own",
+          a->gameFolders() == QStringList({"Alabama", "Engine", "GamingRepair",
+                                           "GamingRepairScript"}),
+          a->gameFolders().join(','));
+
+    // "avowed" is inside "unavowed" and "disavowed", both real games with
+    // real Lutris slugs, and the token test is a substring match.
+    check("and it declares no Lutris tokens, because every one would also "
+          "match Unavowed",
+          a->lutrisTokens().isEmpty(), a->lutrisTokens().join(','));
+}
+
+} // namespace avowed_section
+
+static void run_avowed_adapter()
+{
+    std::cout << "=== Avowed adapter tests ===\n";
+    avowed_section::testAvowedAdapter();
 }
 
 static void run_bethesda_archives()
@@ -3250,18 +3500,21 @@ static void testFarCrySeriesClassification()
               !a->pinned() && !a->builtin());
     }
 
-    // Only this family is modded by a separate installer. An exact set rather
-    // than "no other game", so a fourth Far Cry is expected here and a game
-    // outside the family still trips it.
+    // Which games say a separate tool installs their mods. An exact set
+    // rather than "no other game", so a fourth Far Cry is expected here and a
+    // game that grows one by accident still trips it. The two KOTORs are the
+    // other family: TSLPatcher merges rows into the game's own 2DAs and
+    // strings into dialog.tlk, which no amount of copying files does.
     QStringList modded;
     for (const GameAdapter *g : GameAdapterRegistry::all())
         if (!g->externalInstaller().isEmpty()) modded << g->id();
     modded.sort();
-    check("only the Dunia Far Crys are modded by a separate installer",
+    check("the Dunia Far Crys and the two KOTORs are modded by a separate installer",
           modded ==
               QStringList({QStringLiteral("farcry4"), QStringLiteral("farcry5"),
                            QStringLiteral("farcry6"), QStringLiteral("farcrynewdawn"),
-                           QStringLiteral("farcryprimal")}),
+                           QStringLiteral("farcryprimal"), QStringLiteral("kotor"),
+                           QStringLiteral("kotor2")}),
           modded.join(", "));
 
     // One Lutris config cannot be mistaken for another game's in the family.
@@ -4093,6 +4346,8 @@ int main(int argc, char **argv)
     run_fear_archcfg();
     run_valve_adapters();
     run_witcher_adapters();
+    run_kotor_adapters();
+    run_avowed_adapter();
     run_bethesda_custom_ini();
     run_deployment_report();
     run_proton_paths();
