@@ -54,6 +54,14 @@ public:
     // Label shown in menus / wizards. English-only for now.
     virtual QString displayName() const = 0;
 
+    // Other names this game answers to when you type in the game list's
+    // filter: what the storefronts call it, its scene abbreviation, the exe
+    // people know it by. Shown nowhere - game_visibility::matchesSearch reads
+    // them beside the display name, so a game whose shop title and whose
+    // common name share no word is still found by either. Both KOTORs are
+    // that case: the stores say STAR WARS and everyone else says KOTOR.
+    virtual QStringList searchAliases() const { return {}; }
+
     // Default mods-dir name the wizard suggests. Relative; the wizard
     // prepends a writable parent.
     virtual QString defaultModsDirName() const { return id() + "_mods"; }

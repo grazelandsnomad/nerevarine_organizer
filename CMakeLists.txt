@@ -185,6 +185,7 @@ set(CORE_SOURCES
     src/gtav_mods.cpp
     src/mod_order_list.cpp
     src/game_visibility.cpp
+    src/menu_search.cpp
     src/store_scan.cpp
     src/download_watch.cpp
     src/proton_paths.cpp

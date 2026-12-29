@@ -27,6 +27,7 @@
 #include <QFont>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QPushButton>
@@ -73,6 +74,18 @@ void MainWindow::onManageGames()
     auto *availLbl = new QLabel(T("games_dialog_available"), &dlg);
     vlay->addWidget(availLbl);
 
+    // Sixty games sorted by display name, and QListWidget's own type-ahead
+    // only jumps to a row STARTING with what you type - so a game whose name
+    // begins with a word you were not thinking of cannot be reached from the
+    // keyboard at all. This narrows instead of jumping
+    // (game_visibility::matchesSearch). Only this list: Your games above is
+    // short and is drag-to-reorder, and hiding rows under a drag is how an
+    // order gets scrambled.
+    auto *search = new QLineEdit(&dlg);
+    search->setPlaceholderText(T("games_dialog_search"));
+    search->setClearButtonEnabled(true);
+    vlay->addWidget(search);
+
     auto *avail = new QListWidget(&dlg);
     avail->setSelectionMode(QAbstractItemView::SingleSelection);
     vlay->addWidget(avail, 3);
@@ -109,9 +122,9 @@ void MainWindow::onManageGames()
             const GameProfile &gp = m_profiles->games()[i];
             QString label = gp.displayName;
             if (hidden.contains(gp.id))
-                label += QStringLiteral("   — ") + T("games_dialog_not_here");
+                label += QStringLiteral("   - ") + T("games_dialog_not_here");
             else if (m_gameDetect.value(gp.id).installed())
-                label += QStringLiteral("   — ") + T("games_dialog_found");
+                label += QStringLiteral("   - ") + T("games_dialog_found");
             auto *row = new QListWidgetItem(label, yours);
             row->setData(Qt::UserRole, gp.id);
             if (hidden.contains(gp.id)) row->setForeground(QPalette().placeholderText());
@@ -130,7 +143,30 @@ void MainWindow::onManageGames()
         hiddenLbl->setVisible(!hidden.isEmpty());
         filling = false;
     };
-    auto fillAvail = [this, avail]() {
+    // Hide what the typed text does not reach, and when exactly one game is
+    // left, select it - a query that has narrowed to one answer is then one
+    // Add away without touching the mouse. Called on every keystroke and at
+    // the end of every rebuild, or a filtered list would come back whole
+    // under a search box that still has text in it.
+    auto applyFilter = [avail, search]() {
+        const QString q = search->text();
+        QListWidgetItem *sole = nullptr;
+        int shown = 0;
+        for (int i = 0; i < avail->count(); ++i) {
+            QListWidgetItem *item = avail->item(i);
+            const bool keep = game_visibility::matchesSearch(
+                item->data(Qt::UserRole + 1).toString(),
+                item->data(Qt::UserRole).toString(),
+                item->data(Qt::UserRole + 2).toStringList(), q);
+            item->setHidden(!keep);
+            if (keep) { sole = item; ++shown; }
+        }
+        if (shown == 1) avail->setCurrentItem(sole);
+        else if (avail->currentItem() && avail->currentItem()->isHidden())
+            avail->setCurrentItem(nullptr);
+    };
+
+    auto fillAvail = [this, avail, &applyFilter]() {
         const QString keep = avail->currentItem()
             ? avail->currentItem()->data(Qt::UserRole).toString() : QString();
         avail->clear();
@@ -154,12 +190,17 @@ void MainWindow::onManageGames()
         });
         for (const Row &r : rows) {
             QString label = r.a->displayName();
-            if (r.found) label += QStringLiteral("   — ") + T("games_dialog_found");
+            if (r.found) label += QStringLiteral("   - ") + T("games_dialog_found");
             auto *item = new QListWidgetItem(label, avail);
             item->setData(Qt::UserRole, r.a->id());
             item->setData(Qt::UserRole + 1, r.a->displayName());
+            // The undecorated name, the id and the other names it answers to
+            // are what the filter reads; the label is not, or "found on this
+            // machine" would make every installed game match "found".
+            item->setData(Qt::UserRole + 2, r.a->searchAliases());
             if (r.a->id() == keep) avail->setCurrentItem(item);
         }
+        applyFilter();
     };
 
     // The list's order becomes the registry's. A drop is a remove and an
@@ -244,10 +285,20 @@ void MainWindow::onManageGames()
         syncRescan();
     });
 
+    connect(search, &QLineEdit::textChanged, &dlg,
+            [&applyFilter](const QString &) { applyFilter(); });
+    // Enter on the box adds whatever the query has settled on, which after a
+    // narrowing to one row is the one thing you meant.
+    connect(search, &QLineEdit::returnPressed, &dlg,
+            [addBtn]() { addBtn->click(); });
+
     fillYours();
     fillAvail();
     // The marks are the last sweep's until one has run this session.
     if (!m_gameDetectSwept && !m_gameDetectRunning) runGameDetectSweep(/*announce=*/false);
     syncRescan();
+    // Typing is how you find a game in a list this long, so the caret starts
+    // there rather than on whichever row happens to be first.
+    search->setFocus();
     dlg.exec();
 }

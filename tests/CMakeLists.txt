@@ -60,6 +60,8 @@ endfunction()
 #   test_creations              Bethesda.net Creations: the link, the game's
 #                               catalog, what to take over, the move
 #   test_toolbar_customization  a toolbar button's two gates, the saved choice
+#   test_menu_search            the type-to-filter row in a popup menu: what it
+#                               takes and what it leaves to the menu's own keyboard
 #   test_crash_report           the crash handler's block, the binary's identity
 #   test_separator_theme        a separator's colours in dark mode, the shared contrast maths
 #   test_nvrs                   Fallout: New Vegas under nv-rs: the adapter, the seeded
@@ -91,6 +93,7 @@ set(UNIT_TESTS
     test_vram_check
     test_save_check
     test_game_visibility
+    test_menu_search
     test_download_watch
     test_modlist
     test_profiles

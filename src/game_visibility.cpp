@@ -1,6 +1,31 @@
 #include "game_visibility.h"
 
+#include <QStringList>
+
 namespace game_visibility {
+namespace {
+
+// The words of a label, for word-start matching. Split on anything that is
+// not a letter or a digit, so "Fallout: New Vegas (nv-rs)" yields six words
+// and "Knights of the Old Republic (KOTOR)" yields six including KOTOR -
+// the parenthesis has to come off or no query would ever reach it.
+QStringList words(const QString &text)
+{
+    QStringList out;
+    QString cur;
+    for (const QChar c : text) {
+        if (c.isLetterOrNumber()) {
+            cur += c.toLower();
+        } else if (!cur.isEmpty()) {
+            out << cur;
+            cur.clear();
+        }
+    }
+    if (!cur.isEmpty()) out << cur;
+    return out;
+}
+
+} // namespace
 
 QSet<QString> hiddenIds(const QList<GameProfile> &added,
                         const QHash<QString, game_detect::Result> &detected,
@@ -41,6 +66,29 @@ QSet<QString> hiddenIds(const QList<GameProfile> &added,
     // Leave at least one entry standing, whatever the sweep says.
     if (out.size() >= added.size()) out.clear();
     return out;
+}
+
+bool matchesSearch(const QString &displayName, const QString &id,
+                   const QStringList &aliases, const QString &query)
+{
+    const QStringList wanted = words(query);
+    if (wanted.isEmpty()) return true;        // nothing typed hides nothing
+
+    // Everything this game answers to, as one bag of words. The id is in
+    // there because it is the shortest true name a game has - "kotor2" is
+    // one token, where the label spells it "KOTOR" and "2" separately.
+    QStringList have = words(displayName);
+    have += words(id);
+    for (const QString &alias : aliases) have += words(alias);
+
+    for (const QString &token : wanted) {
+        bool found = false;
+        for (const QString &word : std::as_const(have)) {
+            if (word.startsWith(token)) { found = true; break; }
+        }
+        if (!found) return false;             // every token has to land
+    }
+    return true;
 }
 
 } // namespace game_visibility

@@ -41,6 +41,7 @@
 #include "game_adapter.h"
 #include "game_detect.h"
 #include "game_visibility.h"
+#include "menu_search.h"
 #include "async_guarded.h"
 #include "conflict_inspector.h"
 #include "report_dialog.h"
@@ -1977,6 +1978,25 @@ void MainWindow::applyCurrentProfileToMirrors()
     QDir().mkpath(m_modsDir);
 }
 
+namespace {
+
+// A row of the game dropdown and the names it answers to while you type.
+// Carried so the filter can ask about the game rather than about the label,
+// which has a build number or a "found on this machine" mark stuck on it.
+struct GameMenuRow {
+    QAction    *action = nullptr;
+    QString     name;
+    QString     id;
+    QStringList aliases;
+};
+
+// How many games you have not added are offered at once before the rest are
+// left to Manage games. A one-letter query must not push the bottom of the
+// menu off the screen.
+constexpr int kMaxAddRows = 10;
+
+} // namespace
+
 void MainWindow::updateGameButton()
 {
     if (!m_gameBtn) return;
@@ -2020,6 +2040,14 @@ void MainWindow::updateGameButton()
         game_visibility::hiddenIds(m_profiles->games(), m_gameDetect, curId);
 
     auto *menu = new QMenu(m_gameBtn);
+
+    // Type to narrow, because a menu's own keyboard cannot: it jumps to an
+    // entry STARTING with the letter, so k in a list with no K entry moved
+    // nothing at all (2026-12-28). See menu_search.h for why the box never
+    // takes focus.
+    QLineEdit *search = menu_search::install(menu, T("games_menu_search"));
+
+    QList<GameMenuRow> gameRows;
     for (int i = 0; i < m_profiles->size(); ++i) {
         const GameProfile &g = m_profiles->games()[i];
         if (hidden.contains(g.id)) continue;
@@ -2036,14 +2064,99 @@ void MainWindow::updateGameButton()
         act->setCheckable(true);
         act->setChecked(i == curIdx);
         connect(act, &QAction::triggered, this, [this, i]() { switchToGame(i); });
+        const GameAdapter *a = GameAdapterRegistry::find(g.id);
+        gameRows.append({act, g.displayName, g.id,
+                         a ? a->searchAliases() : QStringList{}});
     }
+    QAction *noneRow = nullptr;
     if (m_profiles->isEmpty()) {
-        auto *none = menu->addAction(T("games_none_added"));
-        none->setEnabled(false);
+        noneRow = menu->addAction(T("games_none_added"));
+        noneRow->setEnabled(false);
     }
+
+    // The games you have NOT added, offered only to a query that names one.
+    //
+    // The dropdown stopped being a catalogue in 0.78 because a click on any
+    // game in it created that game's profile, which is how a config fills up
+    // with games nobody meant to add (game_visibility.h). That rule was about
+    // accidents, and typing a game's name is not one: with the box empty not
+    // one of these is visible and the menu is exactly what it was, and
+    // picking one runs addAndDetectGame, the same flow Manage games and an
+    // nxm:// link for an unconfigured game already use - find the install,
+    // confirm it, pick a mods folder, then switch.
+    //
+    // Built here and hidden rather than created when the query arrives: this
+    // function refuses to rebuild the menu while it is open, a few lines up,
+    // and a filter that rebuilt it would be that same bug.
+    QSet<QString> alreadyAdded;
+    for (const GameProfile &g : m_profiles->games()) alreadyAdded.insert(g.id);
+    QList<const GameAdapter *> addable;
+    for (const GameAdapter *a : GameAdapterRegistry::all())
+        if (!alreadyAdded.contains(a->id())) addable.append(a);
+    // Found on this machine first, then by name: the order Manage games uses.
+    std::stable_sort(addable.begin(), addable.end(),
+                     [this](const GameAdapter *x, const GameAdapter *y) {
+        const game_detect::Result dx = m_gameDetect.value(x->id());
+        const game_detect::Result dy = m_gameDetect.value(y->id());
+        const bool fx = dx.installed() && dx.detected();
+        const bool fy = dy.installed() && dy.detected();
+        if (fx != fy) return fx;
+        return x->displayName().compare(y->displayName(), Qt::CaseInsensitive) < 0;
+    });
+
+    QAction *addSep = menu->addSeparator();
+    addSep->setVisible(false);
+    QList<GameMenuRow> addRows;
+    for (const GameAdapter *a : std::as_const(addable)) {
+        const game_detect::Result det = m_gameDetect.value(a->id());
+        QString label = T("games_menu_add_one").arg(a->displayName());
+        if (det.installed() && det.detected())
+            label += QStringLiteral("   - ") + T("games_dialog_found");
+        auto *act = menu->addAction(label);
+        act->setVisible(false);
+        const QString id = a->id(), name = a->displayName();
+        connect(act, &QAction::triggered, this,
+                [this, id, name]() { addAndDetectGame(id, name); });
+        addRows.append({act, name, id, a->searchAliases()});
+    }
+    QAction *moreRow = menu->addAction(QString());
+    moreRow->setEnabled(false);
+    moreRow->setVisible(false);
+
     menu->addSeparator();
     menu->addAction(m_profiles->isEmpty() ? T("games_add") : T("games_manage"),
                     this, &MainWindow::onManageGames);
+
+    // One place decides what every row does with what has been typed. The
+    // games you have are matched on their own name and id; the ones you have
+    // not also answer to their adapter's other names, which is what lets
+    // "star wars" find a game labelled Knights of the Old Republic.
+    connect(search, &QLineEdit::textChanged, menu,
+            [menu, gameRows, addRows, addSep, moreRow, noneRow](const QString &q) {
+        for (const GameMenuRow &r : gameRows)
+            r.action->setVisible(
+                game_visibility::matchesSearch(r.name, r.id, r.aliases, q));
+        if (noneRow) noneRow->setVisible(q.trimmed().isEmpty());
+
+        const bool asking = !q.trimmed().isEmpty();
+        int shown = 0, matched = 0;
+        for (const GameMenuRow &r : addRows) {
+            const bool hit = asking &&
+                game_visibility::matchesSearch(r.name, r.id, r.aliases, q);
+            if (hit) ++matched;
+            const bool show = hit && shown < kMaxAddRows;
+            if (show) ++shown;
+            r.action->setVisible(show);
+        }
+        addSep->setVisible(shown > 0);
+        moreRow->setVisible(matched > shown);
+        if (matched > shown)
+            moreRow->setText(T("games_menu_add_more").arg(matched - shown));
+        // Belt and braces: QMenu resizes itself when an action's visibility
+        // changes, and a popup that did not would clip the rows it just
+        // revealed.
+        if (menu->isVisible()) menu->adjustSize();
+    });
 
     // Replace the old menu (avoid memory leak)
     delete m_gameBtn->menu();
