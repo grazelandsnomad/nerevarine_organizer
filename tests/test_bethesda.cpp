@@ -2462,12 +2462,81 @@ static void testAvowedAdapter()
           a->lutrisTokens().isEmpty(), a->lutrisTokens().join(','));
 }
 
+// Bloober's Unreal 5 horror game: the same deploy as Avowed, and the same
+// trap one folder along. Steam's record is the only place the two spellings
+// come from, and both are odd enough to be worth a test of their own.
+static void testCronosAdapter()
+{
+    std::cout << "\n[Cronos: a full stop in the folder, and a project of its own]\n";
+    const GameAdapter *a = GameAdapterRegistry::find("cronosthenewdawn");
+    check("it exists", a != nullptr);
+    if (!a) return;
+
+    // "Cronos. The New Dawn", with the full stop. Nobody types that by
+    // accident, and getting it wrong means the Steam copy is never found.
+    check("Steam's own installdir, full stop and all",
+          a->steamAppId() == "2101960"
+              && a->steamLayout().folder == "Cronos. The New Dawn",
+          a->steamLayout().folder);
+    // Both executables are called Cronos.exe; what tells them apart is the
+    // path. The root one is the launcher stub Steam starts.
+    check("the stub at the root is what Steam launches",
+          a->steamLayout().exe == "Cronos.exe", a->steamLayout().exe);
+    // Cronos.sh is what made the install here findable: Steam put down the
+    // native Linux depot, which has no .exe anywhere in it. The shipping
+    // binary's real name is Cronos-Linux-Shipping; Steam's record also lists
+    // a plain "Cronos" for an internal dev build that no depot ships.
+    check("and the real program, plus both halves of the native Linux build",
+          a->steamLayout().otherExes
+              == QStringList({"Cronos/Binaries/Win64/Cronos.exe", "Cronos.sh",
+                              "Cronos/Binaries/Linux/Cronos-Linux-Shipping"}),
+          a->steamLayout().otherExes.join(','));
+
+    // The Unreal project is plain Cronos, inside a folder that is not.
+    check("pak mods go under the project folder, not the install folder",
+          a->pakModsSubdir() == "Cronos/Content/Paks/~mods", a->pakModsSubdir());
+    check("and LogicMods lands beside it",
+          QFileInfo(a->pakModsSubdir()).path() == "Cronos/Content/Paks",
+          QFileInfo(a->pakModsSubdir()).path());
+    check("the install root is both deploy root and game root",
+          a->dataSubdir() == "." && a->gameRootFromData() == ".");
+    // Two exes of the same name at different depths: a count of folders
+    // cannot answer this, so the marker does.
+    check("found by the folder it must hold",
+          a->dataMarkerFolder() == "Cronos", a->dataMarkerFolder());
+    check("its folder list names the project and Unreal's own",
+          a->gameFolders() == QStringList({"Cronos", "Engine"}),
+          a->gameFolders().join(','));
+
+    check("no plugin list, no LOOT, no extender loader",
+          a->loadOrderStyle() == LoadOrderStyle::Unknown && a->lootSlug().isEmpty()
+              && a->scriptExtenderLoaders().isEmpty());
+    check("its Nexus section is its id, and resolves back",
+          a->nexusDomains() == QStringList({QStringLiteral("cronosthenewdawn")})
+              && GameAdapterRegistry::findByNexusDomain("cronosthenewdawn") == a);
+    check("Nexus sends its files over nxm, so no download watcher",
+          !a->manualDownloadsOnly());
+    check("and a deploy has been through a real copy", a->deployProven());
+
+    // No ReShade route here, unlike Avowed: the copy installed is the native
+    // Linux build, which has no Binaries/Win64 and cannot load a Windows dll
+    // anyway, so a route at that folder would invent one the game never had.
+    check("no ReShade route, because the build here is the native Linux one",
+          a->looseArchiveSubdir().isEmpty(), a->looseArchiveSubdir());
+    // Unlike KOTOR I and Avowed, the names its Lutris slug also matches are
+    // the same game in another package, so there is nothing to refuse.
+    check("and it keeps its Lutris token, which matches only itself",
+          a->lutrisTokens() == QStringList({"cronos-the-new-dawn"}),
+          a->lutrisTokens().join(','));
+}
+
 } // namespace avowed_section
 
 static void run_avowed_adapter()
 {
     std::cout << "=== Avowed adapter tests ===\n";
     avowed_section::testAvowedAdapter();
+    avowed_section::testCronosAdapter();
 }
 
 static void run_bethesda_archives()

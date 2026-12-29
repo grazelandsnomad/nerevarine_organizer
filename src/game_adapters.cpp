@@ -2074,6 +2074,73 @@ public:
     }
 };
 
+// Bloober Team's Unreal 5 horror game, and the same deploy as Avowed: a
+// `.pak` with its `.ucas` and `.utoc` into `Content/Paks/~mods`, a LogicMods
+// folder to `Paks/LogicMods`, nothing else needed - its mod pages say to
+// launch the game normally, with no loader and no launch options.
+//
+// Steam's own appinfo for 2101960 (2026-12-30), and the two things in it
+// nobody would have guessed. The install folder is **"Cronos. The New Dawn"**,
+// with a full stop after the first word, and the Unreal project inside it is
+// plain `Cronos` - so the real program is `Cronos/Binaries/Win64/Cronos.exe`
+// while `Cronos.exe` at the root is the launcher stub Steam starts. Both are
+// called Cronos.exe, which is why the marker folder below does the finding
+// rather than any count of folders.
+//
+// It also ships a NATIVE LINUX build, and that is what Steam installed here:
+// `Cronos.sh` at the root and `Cronos/Binaries/Linux/Cronos-Linux-Shipping`
+// under it, with no .exe anywhere in the tree. Declaring `Cronos.sh` is what
+// makes that install findable at all. Steam's record also lists
+// `Cronos/Binaries/Linux/Cronos` for its internal dev build, which no depot
+// ships; the shipping binary's real name is the one below.
+//
+// The Nexus section is cronosthenewdawn, which is what the id is spelled as,
+// and it has an official Vortex extension, so its files arrive over nxm like
+// anyone else's.
+//
+// Read off the Steam install here and proven by a deploy into it with
+// scratch/install-probe --deploy: a bare .pak buried a folder deep lands
+// flattened in ~mods, one in a LogicMods folder lands in Paks/LogicMods, one
+// was unticked and re-deployed, and the undeploy left the install as found.
+class CronosAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("cronosthenewdawn"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Cronos: The New Dawn");
+    }
+    QString     steamAppId() const override { return QStringLiteral("2101960"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Cronos. The New Dawn", "Cronos.exe", "",
+                {"Cronos/Binaries/Win64/Cronos.exe", "Cronos.sh",
+                 "Cronos/Binaries/Linux/Cronos-Linux-Shipping"}};
+    }
+    // Lutris's own slug. It also matches that game's demo and deluxe entries,
+    // which are the same game in a different package rather than a different
+    // game, so unlike KOTOR I and Avowed there is nothing here to refuse.
+    QStringList lutrisTokens() const override
+    {
+        return {QStringLiteral("cronos-the-new-dawn")};
+    }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    QString dataMarkerFolder() const override { return QStringLiteral("Cronos"); }
+    QString pakModsSubdir() const override
+    {
+        return QStringLiteral("Cronos/Content/Paks/~mods");
+    }
+    // The whole of the install's top level, and it is only these two.
+    QStringList gameFolders() const override { return {"Cronos", "Engine"}; }
+    // No ReShade route, unlike Avowed. The copy here is the native Linux
+    // build: there is no Binaries/Win64 in it, and ReShade is a Windows dll
+    // that does not run against a native binary at all, so pointing a route
+    // at that folder would invent one the game has never had. A preset is
+    // still not silent - reshade_check names the mod and the folder before
+    // launch - and if a Proton install of this game turns up, the rule is
+    // Avowed's, one line away.
+};
+
 // -- Registry: every game we support ----------------------------------
 // Lazily built to dodge static-init-order issues; callers use the accessors.
 
@@ -2147,6 +2214,7 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<BlackMesaAdapter>());
         out->push_back(std::make_unique<MortalShellAdapter>());
         out->push_back(std::make_unique<AvowedAdapter>());
+        out->push_back(std::make_unique<CronosAdapter>());
         out->push_back(std::make_unique<ConanExilesAdapter>());
         out->push_back(std::make_unique<Gta5EnhancedAdapter>());
         return out;
