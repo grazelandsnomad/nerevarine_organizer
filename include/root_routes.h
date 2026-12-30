@@ -68,6 +68,14 @@ struct Routes {
     // the mod wrapped it in (GameAdapter::extensionRoutes). First match wins;
     // a suffix in no pair is left alone. Empty = no such rule.
     QList<QPair<QString, QString>> extensionRoutes = {};
+    // UE4SS: a top-level folder of the mod that HOLDS one of these files is a
+    // script mod and goes under `ue4ssModsSubdir` keeping its own name, which
+    // is the name mods.txt has to use. Known by what is inside it rather than
+    // by what it is called, because the name is the mod's and nothing else.
+    // Empty = this game's script mods are not managed.
+    QString     ue4ssModsSubdir = {};
+    QStringList ue4ssMarkers = {QStringLiteral("Scripts/main.lua"),
+                                QStringLiteral("dlls/main.dll")};
 };
 
 // The routes a game's adapter asks for. One place, so the deploy and the

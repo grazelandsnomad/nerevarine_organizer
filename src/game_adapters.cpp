@@ -2008,13 +2008,13 @@ public:
 // the program resolve to the same install root (install_layout::dataDirForExe
 // walks up to three levels, and the shipping exe is exactly three down).
 //
-// Not covered, and worth saying out loud: UE4SS. Lua and DLL mods go to
-// `Alabama/Binaries/Win64/ue4ss/Mods/<name>` and are inert until a line is
-// added for them to `mods.txt`, which is a generated file this app would have
-// to own, as it owns Kingdom Come's mod_order.txt. A mod that ships the whole
-// path is placed correctly by the overlay today; one that ships only its own
-// folder is not, and writing the rule for it against no real example is how
-// you get a rule that fits nothing. It waits for a mod in hand.
+// Script mods are covered too, which the comment here used to say they were
+// not. UE4SS reads Lua and DLL mods from
+// `Alabama/Binaries/Win64/ue4ss/Mods/<name>` and loads only what `mods.txt`
+// names, so a folder placed and left out of that file does nothing at all;
+// ue4ss_mods writes it, keeping UE4SS's own entries and the player's. UE4SS
+// itself stays unmanaged - it is version-gated against the game build and two
+// copies at once stop the game - and the launch check says when it is missing.
 class AvowedAdapter : public GameAdapter {
 public:
     QString id()          const override { return QStringLiteral("avowed"); }
@@ -2041,6 +2041,12 @@ public:
     QString pakModsSubdir() const override
     {
         return QStringLiteral("Alabama/Content/Paks/~mods");
+    }
+    // Where UE4SS reads script mods from: beside the game's real program,
+    // which is where its installer puts it. Read off this install.
+    QString ue4ssModsSubdir() const override
+    {
+        return QStringLiteral("Alabama/Binaries/Win64/ue4ss/Mods");
     }
     // Not every Avowed mod is a pak. A good part of the scene is ReShade
     // presets - the nude mods among them - and a preset's whole payload is a
@@ -2183,6 +2189,12 @@ public:
     {
         return QStringLiteral("SHProto/Content/Paks/~mods");
     }
+    // Script mods, where UE4SS reads them: beside the game's real program,
+    // the same shape as Avowed's (ue4ss_mods.h).
+    QString ue4ssModsSubdir() const override
+    {
+        return QStringLiteral("SHProto/Binaries/Win64/ue4ss/Mods");
+    }
     QStringList gameFolders() const override { return {"SHProto", "Engine"}; }
 };
 
@@ -2202,6 +2214,12 @@ public:
     QString pakModsSubdir() const override
     {
         return QStringLiteral("SHf/Content/Paks/~mods");
+    }
+    // Script mods, where UE4SS reads them: beside the game's real program,
+    // the same shape as Avowed's (ue4ss_mods.h).
+    QString ue4ssModsSubdir() const override
+    {
+        return QStringLiteral("SHf/Binaries/Win64/ue4ss/Mods");
     }
     QStringList gameFolders() const override { return {"SHf", "Engine"}; }
 };

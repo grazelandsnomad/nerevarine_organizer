@@ -35,6 +35,8 @@ endfunction()
 #                               AppImage env scrub, the reboot heuristic
 #   test_translator             the shipped translations load, and a key a
 #                               translation lacks falls back to English
+#   test_ue4ss                  UE4SS script mods: the folder and the mods.txt
+#                               that makes them load at all
 #   test_save_check             whether the save behind Continue can still load
 #   test_game_visibility        which added games the dropdown leaves out
 #   test_download_watch         catching a manual download
@@ -100,6 +102,7 @@ set(UNIT_TESTS
     test_conflict_scan
     test_helpers
     test_translator
+    test_ue4ss
     test_vram_check
     test_save_check
     test_game_visibility

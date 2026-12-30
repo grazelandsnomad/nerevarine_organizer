@@ -135,7 +135,8 @@ Routes forAdapter(const ::GameAdapter *adapter)
             adapter->looseArchiveSubdir(), adapter->looseScriptSubdir(),
             adapter->gameFolders(),        adapter->looseArchiveExts(),
             adapter->looseContentSubdir(), adapter->rootMarkerFiles(),
-            adapter->folderPrefixRoutes(),  adapter->extensionRoutes()};
+            adapter->folderPrefixRoutes(),  adapter->extensionRoutes(),
+            adapter->ue4ssModsSubdir()};
 }
 
 QHash<QString, QString> destinations(const QString &modPath, const Routes &routes)
@@ -265,6 +266,36 @@ QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
             if (name.compare(rule.second, Qt::CaseInsensitive) == 0) continue;
             out.append({label, top.filePath(), {}, {},
                         rule.second + QLatin1Char('/') + name});
+            QDirIterator it(top.filePath(),
+                            QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
+                            QDirIterator::Subdirectories);
+            while (it.hasNext()) claimed << base.relativeFilePath(it.next());
+        }
+    }
+
+    // UE4SS script mods: a top-level folder holding Scripts/main.lua or
+    // dlls/main.dll, which goes under ue4ss/Mods keeping its own name -
+    // because that name is what mods.txt has to say, and ue4ss_mods writes
+    // the file from these destinations.
+    //
+    // Known by what is INSIDE the folder rather than by what it is called: a
+    // script mod's folder name is the mod's own and follows no pattern, so
+    // there is nothing to match on. A mod that already ships the whole
+    // ue4ss/Mods/<Name> path has that folder under one of gameFolders and is
+    // left alone by the overlay, as it should be.
+    if (!routes.ue4ssModsSubdir.isEmpty()) {
+        const QDir base(modPath);
+        for (const QFileInfo &top :
+             base.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+            bool isMod = false;
+            for (const QString &marker : routes.ue4ssMarkers)
+                if (!caseless::resolve(top.filePath(), marker).isEmpty()) {
+                    isMod = true;
+                    break;
+                }
+            if (!isMod) continue;
+            out.append({label, top.filePath(), {}, {},
+                        routes.ue4ssModsSubdir + QLatin1Char('/') + top.fileName()});
             QDirIterator it(top.filePath(),
                             QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
                             QDirIterator::Subdirectories);

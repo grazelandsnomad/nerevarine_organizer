@@ -182,6 +182,7 @@ set(CORE_SOURCES
     src/fomod_fomm.cpp
     src/fommwizard.cpp
     src/kcd_mods.cpp
+    src/ue4ss_mods.cpp
     src/gtav_mods.cpp
     src/mod_order_list.cpp
     src/game_visibility.cpp
@@ -376,6 +377,7 @@ set(CORE_SOURCES
     include/openmwconfigwriter.h
     include/openmw_paths.h
     include/kcd_mods.h
+    include/ue4ss_mods.h
     include/gtav_mods.h
     include/mod_order_list.h
     include/game_visibility.h

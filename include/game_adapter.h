@@ -359,6 +359,22 @@ public:
     // Empty = this game has no such rule, which is every other game here.
     virtual QList<QPair<QString, QString>> extensionRoutes() const { return {}; }
 
+    // -- UE4SS script mods -------------------------------------------------
+    //
+    // Where UE4SS reads its Lua and DLL mods from, relative to the deploy
+    // root: `<project>/Binaries/Win64/ue4ss/Mods`. A mod there is a folder
+    // with Scripts/main.lua or dlls/main.dll inside, and UE4SS loads ONLY
+    // what mods.txt names - one `<FolderName> : 1` a line - so the folder
+    // alone does nothing and the file has to be written (ue4ss_mods.h).
+    //
+    // This is NOT the pak route. An Unreal game usually has both: a .pak mod
+    // needs no loader at all, a script mod needs UE4SS installed, and the
+    // same download sometimes carries one of each.
+    //
+    // Empty = this game's script mods are not managed, which is every Unreal
+    // game whose install nobody here has read.
+    virtual QString ue4ssModsSubdir() const { return {}; }
+
     // The same folder for an engine that is NATIVE on Linux and so keeps its
     // documents outside any prefix (as nativeIniDir does for the engine ini).
     // Absolute, $HOME expanded by the caller via QDir::homePath(). Non-empty
