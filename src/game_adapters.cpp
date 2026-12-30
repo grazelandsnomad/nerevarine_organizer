@@ -554,9 +554,20 @@ public:
     // redscript only reads from r6/scripts.
     QString          looseArchiveSubdir() const override { return QStringLiteral("archive/pc/mod"); }
     QString          looseScriptSubdir()  const override { return QStringLiteral("r6/scripts"); }
+    // Read off the GOG install here (2026-12-30): archive, bin, engine, GOG,
+    // mods, r6, tools. `red4ext` is in the list and NOT in a fresh install -
+    // RED4ext's own installer makes it - and it is declared for the same
+    // reason Sekiro's mods/ is: a mod that ships the whole red4ext/plugins
+    // path has to keep it rather than have its files routed out of it.
+    //
+    // GOG/ and tools/ were missing, which the install probe caught. They
+    // matter narrowly but really: gameFolders is what stops the .archive
+    // route claiming a file, so an .archive a mod happened to ship inside
+    // either folder was being swept into archive/pc/mod instead of left where
+    // its author put it.
     QStringList      gameFolders() const override
     {
-        return {"archive", "r6", "red4ext", "mods", "bin", "engine"};
+        return {"archive", "r6", "red4ext", "mods", "bin", "engine", "tools", "GOG"};
     }
     bool             pinned() const override { return true; }
 };

@@ -3858,6 +3858,19 @@ static void testCyberpunkClassification()
               a->gogLayouts().first().exe == a->steamLayout().exe);
     check("no plugin list to write", a->loadOrderStyle() == LoadOrderStyle::Unknown);
     check("no script extender", a->scriptExtenderLoaders().isEmpty());
+    // Read off the GOG install here (2026-12-30), where the install probe
+    // found two of them missing. The list is what stops the .archive route
+    // claiming a file, so an .archive a mod ships inside one of the game's
+    // own folders was being swept into archive/pc/mod instead of left alone.
+    for (const char *f : {"archive", "bin", "engine", "mods", "r6", "tools", "GOG"})
+        check(qPrintable(QStringLiteral("the install's %1 is declared").arg(f)),
+              a->gameFolders().contains(QLatin1String(f)),
+              a->gameFolders().join(','));
+    // And one that a fresh install does NOT have: RED4ext's own installer
+    // makes it, and declaring it is what lets a mod shipping the whole
+    // red4ext/plugins path keep it, exactly as Sekiro's mods/ does.
+    check("and red4ext, which a tool rather than the game creates",
+          a->gameFolders().contains(QStringLiteral("red4ext")));
     // The game and its launcher are different exes, which is what lets Start
     // skip REDprelauncher and the Launcher button show it.
     check("the prelauncher is named, and is not the game",
