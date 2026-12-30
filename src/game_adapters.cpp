@@ -2141,6 +2141,265 @@ public:
     // Avowed's, one line away.
 };
 
+// -- The two Silent Hills ----------------------------------------------
+//
+// Bloober's remake and Konami's new one, both Unreal 5, both the same deploy
+// as Avowed and Cronos: a .pak with its .ucas and .utoc into
+// `<project>/Content/Paks/~mods`, a LogicMods folder beside it, nothing else.
+//
+// And both hide behind a project folder that is not the game's name, which is
+// the only part of an Unreal adapter that cannot be worked out from the title.
+// Read off the installs here, and the same spelling the mod pages use:
+//
+//   SILENT HILL 2    SHProto   (the remake kept its prototype codename)
+//   SILENT HILL f    SHf
+//
+// The root .exe is Unreal's launcher stub in both, which is what the store
+// starts; the game itself is `<project>/Binaries/Win64/<project>-Win64-
+// Shipping.exe`. Steam's record names a dev build at a third path that no
+// depot ships, so what is declared below is the stub and the shipping binary
+// that is actually on disk.
+class SilentHill2Adapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("silenthill2"); }
+    QString displayName() const override { return QStringLiteral("Silent Hill 2"); }
+    QString steamAppId()  const override { return QStringLiteral("2124490"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"SILENT HILL 2", "SHProto.exe", "",
+                {"SHProto/Binaries/Win64/SHProto-Win64-Shipping.exe"}};
+    }
+    // The copy here is GOG's, in a folder Heroic calls "Silent Hill 2" while
+    // its library title is "SILENT HILL 2"; the name pass is a subset test,
+    // so either spelling finds it.
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"Silent Hill 2", "SHProto.exe", ""}};
+    }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    QString dataMarkerFolder() const override { return QStringLiteral("SHProto"); }
+    QString pakModsSubdir() const override
+    {
+        return QStringLiteral("SHProto/Content/Paks/~mods");
+    }
+    QStringList gameFolders() const override { return {"SHProto", "Engine"}; }
+};
+
+class SilentHillFAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("silenthillf"); }
+    QString displayName() const override { return QStringLiteral("Silent Hill f"); }
+    QString steamAppId()  const override { return QStringLiteral("2947440"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"SILENT HILL f", "SHf.exe", "",
+                {"SHf/Binaries/Win64/SHf-Win64-Shipping.exe"}};
+    }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    QString dataMarkerFolder() const override { return QStringLiteral("SHf"); }
+    QString pakModsSubdir() const override
+    {
+        return QStringLiteral("SHf/Content/Paks/~mods");
+    }
+    QStringList gameFolders() const override { return {"SHf", "Engine"}; }
+};
+
+// -- Rebellion's Asura engine ------------------------------------------
+//
+// Atomfall looks like the awkward one and is the simplest in this file. It is
+// not Unreal, it has no mod loader and no manager integration, and its mods
+// are plain overlays of the install: a mod ships `gui/`, `misc/`, `envs/` or
+// `bin/` and every page says the same thing - copy them in, replace when
+// asked, and back up the originals first because a game patch will put its
+// own back.
+//
+// Which is this app's ordinary overlay, the Mafia III shape, with the two
+// warnings answered by machinery that is already here: the deploy backs up
+// every file it displaces and undeploy puts them back, and Repair deployment
+// re-places everything after a patch has rewritten a file behind the record's
+// back. No routes at all.
+//
+// Steam's own record: app 801800, installdir Atomfall, and what it starts is
+// `launcher\Atomfall.exe` - one folder down, which is why the install root is
+// found by the folder it must hold rather than from the exe's own.
+class AtomfallAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("atomfall"); }
+    QString displayName() const override { return QStringLiteral("Atomfall"); }
+    QString steamAppId()  const override { return QStringLiteral("801800"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Atomfall", "launcher/Atomfall.exe", "", {"bin/Atomfall_dx12.exe"}};
+    }
+    QStringList lutrisTokens() const override { return {QStringLiteral("atomfall")}; }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    // Both executables are a folder down, so neither answers "where is the
+    // root" on its own; bin/ is in it and in nothing else nearby.
+    QString dataMarkerFolder() const override { return QStringLiteral("bin"); }
+    // The whole top level, off the install (2026-12-30). Every one of them is
+    // somewhere a mod legitimately ships files into, which is the point of
+    // naming them: an overlay leaves a mod's own `gui/` or `envs/` alone.
+    QStringList gameFolders() const override
+    {
+        return {"bin",        "chars",  "dlcsystem", "envs",   "fg3",
+                "fmv",        "fonts",  "gui",       "launcher", "legal",
+                "misc",       "parameters", "rewards", "sounds", "stat",
+                "text",       "textures", "tutorials", "world"};
+    }
+};
+
+// -- FromSoftware ------------------------------------------------------
+//
+// Sekiro is a flat folder: sekiro.exe, five Data<N>.bdt/bhd archives, movie/
+// and sound/. Nothing in it reads a mod; what does is Mod Engine, an injected
+// dinput8.dll that redirects the game's file reads into a **`mods/`** folder
+// at the root holding the game's own structure - `parts/`, `obj/`, `sfx/`,
+// `menu/`, `msg/`.
+//
+// So a mod ships that structure bare and it belongs under `mods/`, which is
+// `looseContentSubdir`, the field The Witcher and Half-Life use. It answers
+// the pitfall on every guide for this game, the doubled `mods\MODS\obj`: a
+// mod that already ships `mods/...` is left exactly where it is, because the
+// route skips a tree that is already at its destination.
+//
+// Mod Engine itself is NOT managed. It is version-gated against the game
+// build - the usual build wants Sekiro 1.02 to 1.04 and 1.6 needs a patched
+// one - and when two mods want the same dll name they have to be chainloaded
+// by hand. A mod that ships it is overlaid like any other file; nothing here
+// pretends to own it, for the same reason GTA V's ASI loader is left alone.
+class SekiroAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("sekiro"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Sekiro: Shadows Die Twice");
+    }
+    QString     steamAppId() const override { return QStringLiteral("814380"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Sekiro", "sekiro.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {QStringLiteral("sekiro")}; }
+    QString dataSubdir()        const override { return QStringLiteral("."); }
+    QString gameRootFromData()  const override { return QStringLiteral("."); }
+    QString looseContentSubdir() const override { return QStringLiteral("mods"); }
+    // The install's own two, plus the folder Mod Engine reads. `mods` is not
+    // in a fresh install - the first mod makes it - and it is named here all
+    // the same, so a mod shipping the whole path keeps it.
+    QStringList gameFolders() const override { return {"movie", "sound", "mods"}; }
+};
+
+// -- Troika ------------------------------------------------------------
+//
+// Bloodlines is a Source game from 2004 and it mods like one: a content
+// folder at the install root, chosen at launch with `-game <folder>`. The
+// install ships two of them - `Vampire`, the vanilla content, and
+// `Unofficial_Patch`, which the current GOG build includes - and the big mods
+// (Clan Quest, Camarilla Edition, The Final Nights) each add a third of their
+// own. So a mod IS a root folder, the deploy overlays the root as it stands,
+// and Launch Settings already knows how to pass `-game`.
+//
+// Read off the stores' own records rather than an install, since there is no
+// copy on this machine (2026-12-30):
+//
+//   Steam app 2600   installdir "Vampire The Masquerade - Bloodlines",
+//                    launch vampire.exe
+//   GOG  1207659240  installDirectory "VtMB", and its build manifest lists
+//                    Vampire.exe, Loader.exe, Bin/, Docs/, Vampire/ and
+//                    Unofficial_Patch/ at the root - note the capital V,
+//                    which Steam's copy does not have.
+//
+// No looseContentSubdir, and that is the open question for the day it is
+// installed. A mod shipping a bare `materials/` or `models/` tree belongs in
+// whichever content folder the user launches, and nothing here can know which
+// - the folders carry no marker file to tell them apart, unlike GoldSrc's
+// liblist.gam. Overlaying the root puts such a tree where it does nothing,
+// which is at least visible; routing it into the wrong content folder would
+// be silently shadowed by the other one.
+class BloodlinesAdapter : public GameAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id() const override { return QStringLiteral("vampirebloodlines"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Vampire: The Masquerade - Bloodlines");
+    }
+    QString     steamAppId() const override { return QStringLiteral("2600"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Vampire The Masquerade - Bloodlines", "vampire.exe", "",
+                {"Vampire.exe"}};
+    }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"VtMB", "Vampire.exe", ""},
+                {"VtMB", "vampire.exe", ""},
+                {"Vampire The Masquerade - Bloodlines", "Vampire.exe", ""}};
+    }
+    QStringList lutrisTokens() const override { return {"vampire", "bloodlines"}; }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    QStringList gameFolders() const override
+    {
+        return {"Bin", "Docs", "Vampire", "Unofficial_Patch"};
+    }
+};
+
+// -- Daggerfall Workshop -----------------------------------------------
+//
+// The GOG Cut is Daggerfall Unity with the original game data beside it, and
+// its mods are single `.dfmod` files - a Unity asset bundle - dropped into
+// `DaggerfallUnity_Data/StreamingAssets/Mods`. One fixed folder, whatever the
+// download wrapped the file in: the Cyberpunk route with another suffix.
+//
+// Off GOG's own build manifest for 1782995089, installDirectory "Daggerfall
+// Unity" (2026-12-30): DAGGER/, DaggerfallUnity_Data/, MonoBleedingEdge/,
+// reshade-shaders/ and screenshots/ at the root, with DaggerfallUnity.exe,
+// and StreamingAssets holding Mods/, Quests/, QuestPacks/, Textures/,
+// SoundFonts/, Presets/, Fonts/, Tables/, Text/, WorldData/ and the rest.
+//
+// Which is why looseContentSubdir is StreamingAssets and not the root: the
+// other mod shape here is a loose pack, a bare `Textures/` or `Quests/` tree
+// the engine reads from there. A mod that already ships the full
+// DaggerfallUnity_Data/... path keeps it, since that folder is declared.
+//
+// The GOG Cut ships ReShade itself - dxgi.dll, ReShade.ini and
+// reshade-shaders/ are in the depot - so a preset-only mod works here out of
+// the box, and reshade_check will say so.
+//
+// Not proven: nobody has it installed. GOG-only, no Steam app.
+class DaggerfallUnityAdapter : public GameAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id() const override { return QStringLiteral("daggerfallunity"); }
+    QString displayName() const override { return QStringLiteral("Daggerfall Unity"); }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"Daggerfall Unity", "DaggerfallUnity.exe", ""},
+                {"Daggerfall Unity - GOG Cut", "DaggerfallUnity.exe", ""}};
+    }
+    QStringList lutrisTokens() const override { return {"daggerfall", "unity"}; }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    QString looseArchiveSubdir() const override
+    {
+        return QStringLiteral("DaggerfallUnity_Data/StreamingAssets/Mods");
+    }
+    QStringList looseArchiveExts() const override { return {QStringLiteral(".dfmod")}; }
+    QString looseContentSubdir() const override
+    {
+        return QStringLiteral("DaggerfallUnity_Data/StreamingAssets");
+    }
+    QStringList gameFolders() const override
+    {
+        return {"DAGGER", "DaggerfallUnity_Data", "MonoBleedingEdge",
+                "reshade-shaders", "screenshots"};
+    }
+};
+
 // -- Registry: every game we support ----------------------------------
 // Lazily built to dodge static-init-order issues; callers use the accessors.
 
@@ -2203,6 +2462,7 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<DarkSouls2Adapter>());
         out->push_back(std::make_unique<DarkSouls2SOTFSAdapter>());
         out->push_back(std::make_unique<DarkSouls3Adapter>());
+        out->push_back(std::make_unique<SekiroAdapter>());
         out->push_back(std::make_unique<FearAdapter>());
         out->push_back(std::make_unique<FearExtractionPointAdapter>());
         out->push_back(std::make_unique<FearPerseusMandateAdapter>());
@@ -2215,6 +2475,11 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<MortalShellAdapter>());
         out->push_back(std::make_unique<AvowedAdapter>());
         out->push_back(std::make_unique<CronosAdapter>());
+        out->push_back(std::make_unique<SilentHill2Adapter>());
+        out->push_back(std::make_unique<SilentHillFAdapter>());
+        out->push_back(std::make_unique<AtomfallAdapter>());
+        out->push_back(std::make_unique<BloodlinesAdapter>());
+        out->push_back(std::make_unique<DaggerfallUnityAdapter>());
         out->push_back(std::make_unique<ConanExilesAdapter>());
         out->push_back(std::make_unique<Gta5EnhancedAdapter>());
         return out;

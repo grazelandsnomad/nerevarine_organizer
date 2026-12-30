@@ -2539,6 +2539,249 @@ static void run_avowed_adapter()
     avowed_section::testCronosAdapter();
 }
 
+// === Six more off the shelf (2026-12-30) ===
+//
+// Four of them are installed here and were proven by a deploy into the real
+// copy before these were written; two are owned and not installed, written
+// from the stores' own records and carrying "(experimental)" until a real
+// install has been through them. What each test pins is the one fact that
+// cannot be worked out from the game's name.
+namespace shelf_section {
+
+// Both Silent Hills hide behind an Unreal project named for something else,
+// the Avowed trap twice over. Read off the installs here.
+static void testSilentHillAdapters()
+{
+    std::cout << "\n[The two Silent Hills: SHProto and SHf]\n";
+    const GameAdapter *two = GameAdapterRegistry::find("silenthill2");
+    const GameAdapter *f   = GameAdapterRegistry::find("silenthillf");
+    check("both exist", two != nullptr && f != nullptr);
+    if (!two || !f) return;
+
+    check("Silent Hill 2's project is SHProto, the remake's codename",
+          two->pakModsSubdir() == "SHProto/Content/Paks/~mods", two->pakModsSubdir());
+    check("Silent Hill f's is SHf",
+          f->pakModsSubdir() == "SHf/Content/Paks/~mods", f->pakModsSubdir());
+    for (const GameAdapter *a : {two, f}) {
+        check("the tilde folder, or the engine loads none of it",
+              a->pakModsSubdir().contains("/~mods"), a->id());
+        check("and its parent is Paks, where LogicMods lands",
+              QFileInfo(a->pakModsSubdir()).path().endsWith("/Content/Paks"),
+              QFileInfo(a->pakModsSubdir()).path());
+        check("the install root is both deploy root and game root",
+              a->dataSubdir() == "." && a->gameRootFromData() == ".", a->id());
+        // The root exe is Unreal's stub and the real one is three folders
+        // down; the marker is what makes both resolve the same root.
+        check("found by the project folder it must hold",
+              a->dataMarkerFolder() == QFileInfo(a->pakModsSubdir()).path().section('/', 0, 0),
+              a->dataMarkerFolder());
+        check("the project and Unreal's own are the folder list",
+              a->gameFolders() == QStringList({a->dataMarkerFolder(), "Engine"}),
+              a->gameFolders().join(','));
+        check("no plugin list, no LOOT, no extender loader",
+              a->loadOrderStyle() == LoadOrderStyle::Unknown && a->lootSlug().isEmpty()
+                  && a->scriptExtenderLoaders().isEmpty(), a->id());
+        check("its Nexus section is its id, and resolves back",
+              GameAdapterRegistry::findByNexusDomain(a->id()) == a, a->id());
+        check("and a deploy has been through a real copy", a->deployProven(), a->id());
+    }
+
+    // Steam's record for SH2 names a dev build at a path no depot ships; what
+    // is declared is the stub and the shipping binary that is on disk.
+    check("Silent Hill 2: Steam 2124490, GOG's folder as Heroic names it",
+          two->steamAppId() == "2124490" && two->steamLayout().folder == "SILENT HILL 2"
+              && two->gogLayouts().size() == 1
+              && two->gogLayouts().first().folder == "Silent Hill 2",
+          two->steamLayout().folder + " | " + two->gogLayouts().first().folder);
+    check("and both its executables are tried",
+          two->steamLayout().exe == "SHProto.exe"
+              && two->steamLayout().otherExes
+                     == QStringList{"SHProto/Binaries/Win64/SHProto-Win64-Shipping.exe"},
+          two->steamLayout().otherExes.join(','));
+    check("Silent Hill f: Steam 2947440, Steam only",
+          f->steamAppId() == "2947440" && f->steamLayout().folder == "SILENT HILL f"
+              && f->gogLayouts().isEmpty(),
+          f->steamLayout().folder);
+    check("and both its executables are tried",
+          f->steamLayout().exe == "SHf.exe"
+              && f->steamLayout().otherExes
+                     == QStringList{"SHf/Binaries/Win64/SHf-Win64-Shipping.exe"},
+          f->steamLayout().otherExes.join(','));
+}
+
+// Atomfall is the one with no routes at all, and the test is that it stays
+// that way: a route invented for it would move files the mod placed by hand.
+static void testAtomfallAdapter()
+{
+    std::cout << "\n[Atomfall: a plain overlay, and an exe one folder down]\n";
+    const GameAdapter *a = GameAdapterRegistry::find("atomfall");
+    check("it exists", a != nullptr);
+    if (!a) return;
+
+    check("Steam's own record: app 801800, in a folder called Atomfall",
+          a->steamAppId() == "801800" && a->steamLayout().folder == "Atomfall",
+          a->steamLayout().folder);
+    // Steam starts launcher\Atomfall.exe, so nothing is at the root to find
+    // the install by - hence a marker, unlike every other overlay game.
+    check("what Steam starts is a folder down, with the dx12 exe beside it",
+          a->steamLayout().exe == "launcher/Atomfall.exe"
+              && a->steamLayout().otherExes == QStringList{"bin/Atomfall_dx12.exe"},
+          a->steamLayout().exe + " | " + a->steamLayout().otherExes.join(','));
+    check("so the root is found by a folder it must hold, not by the exe's own",
+          a->dataMarkerFolder() == "bin", a->dataMarkerFolder());
+    check("the install root is both deploy root and game root",
+          a->dataSubdir() == "." && a->gameRootFromData() == ".");
+
+    // Asura, not Unreal: its mods are the game's own folders with files
+    // replaced, which is what the deploy does by default.
+    check("no pak route, no loose route, no archive route: a plain overlay",
+          a->pakModsSubdir().isEmpty() && a->looseContentSubdir().isEmpty()
+              && a->looseArchiveSubdir().isEmpty(),
+          a->pakModsSubdir() + a->looseContentSubdir() + a->looseArchiveSubdir());
+    // The whole top level of the install, so a mod shipping any of them is
+    // left exactly where its author put it.
+    check("its folder list is the install's own nineteen",
+          a->gameFolders().size() == 19 && a->gameFolders().contains("gui")
+              && a->gameFolders().contains("envs") && a->gameFolders().contains("bin")
+              && a->gameFolders().contains("launcher"),
+          QString::number(a->gameFolders().size()) + ": " + a->gameFolders().join(','));
+    check("no plugin list, no LOOT, no extender loader",
+          a->loadOrderStyle() == LoadOrderStyle::Unknown && a->lootSlug().isEmpty()
+              && a->scriptExtenderLoaders().isEmpty());
+    check("its Nexus section is its id, and resolves back",
+          GameAdapterRegistry::findByNexusDomain("atomfall") == a);
+    check("and a deploy has been through a real copy", a->deployProven());
+}
+
+// Sekiro's mods/ folder is the point: it is not in a fresh install, and it is
+// declared all the same so a mod that already ships it is not doubled.
+static void testSekiroAdapter()
+{
+    std::cout << "\n[Sekiro: Mod Engine's mods/ folder, declared before it exists]\n";
+    const GameAdapter *a = GameAdapterRegistry::find("sekiro");
+    check("it exists", a != nullptr);
+    if (!a) return;
+
+    check("Steam's own record: app 814380, folder Sekiro, sekiro.exe at its root",
+          a->steamAppId() == "814380" && a->steamLayout().folder == "Sekiro"
+              && a->steamLayout().exe == "sekiro.exe",
+          a->steamLayout().folder + "/" + a->steamLayout().exe);
+    check("the install root is both deploy root and game root",
+          a->dataSubdir() == "." && a->gameRootFromData() == ".");
+    check("a bare parts/ or obj/ tree goes where Mod Engine reads it",
+          a->looseContentSubdir() == "mods", a->looseContentSubdir());
+    // Without this, a mod shipping mods/obj/... would be routed into
+    // mods/mods/obj/..., the doubled path every guide for this game warns
+    // about. The folder is not in a fresh install; the first deploy makes it.
+    check("and mods/ is declared a game folder, so a full path is left alone",
+          a->gameFolders().contains("mods"), a->gameFolders().join(','));
+    check("beside the install's own two",
+          a->gameFolders() == QStringList({"movie", "sound", "mods"}),
+          a->gameFolders().join(','));
+    // Mod Engine is version-gated against the game build and chainloads
+    // awkwardly; it is overlaid like any other file, not managed.
+    check("the dll loader is not managed: no extender, no load order",
+          a->scriptExtenderLoaders().isEmpty()
+              && a->loadOrderStyle() == LoadOrderStyle::Unknown);
+    check("its Nexus section is its id, and resolves back",
+          GameAdapterRegistry::findByNexusDomain("sekiro") == a);
+    check("and a deploy has been through a real copy", a->deployProven());
+}
+
+// Owned, not installed. Both are written from the stores' own records, and
+// what the test pins is that they say so.
+static void testBloodlinesAdapter()
+{
+    std::cout << "\n[Bloodlines: a Source game whose mods are root folders]\n";
+    const GameAdapter *a = GameAdapterRegistry::find("vampirebloodlines");
+    check("it exists", a != nullptr);
+    if (!a) return;
+
+    check("Steam's own record: app 2600, and its installdir spelled out",
+          a->steamAppId() == "2600"
+              && a->steamLayout().folder == "Vampire The Masquerade - Bloodlines"
+              && a->steamLayout().exe == "vampire.exe",
+          a->steamLayout().folder + "/" + a->steamLayout().exe);
+    // GOG's build manifest calls the folder VtMB and the exe Vampire.exe,
+    // with a capital V that the Steam copy does not have; on this filesystem
+    // that is a different file, so both spellings are tried.
+    check("GOG's installDirectory is VtMB, which is what Heroic names it too",
+          !a->gogLayouts().isEmpty() && a->gogLayouts().first().folder == "VtMB",
+          a->gogLayouts().isEmpty() ? QString() : a->gogLayouts().first().folder);
+    bool capital = false, lower = false;
+    for (const auto &g : a->gogLayouts()) {
+        if (g.exe == "Vampire.exe") capital = true;
+        if (g.exe == "vampire.exe") lower = true;
+    }
+    check("and both spellings of the exe are candidates", capital && lower);
+
+    check("the install root is both deploy root and game root",
+          a->dataSubdir() == "." && a->gameRootFromData() == ".");
+    // A mod here IS a root folder, launched with -game. Routing a loose tree
+    // would have to guess which content folder the user plays, and the two
+    // carry no marker file to tell them apart.
+    check("a plain overlay: no loose route to guess a content folder with",
+          a->looseContentSubdir().isEmpty() && a->rootMarkerFiles().isEmpty()
+              && a->looseArchiveSubdir().isEmpty());
+    check("the install's own four folders, the patch's among them",
+          a->gameFolders()
+              == QStringList({"Bin", "Docs", "Vampire", "Unofficial_Patch"}),
+          a->gameFolders().join(','));
+    check("its Nexus section is vampirebloodlines, and resolves back",
+          GameAdapterRegistry::findByNexusDomain("vampirebloodlines") == a);
+    check("and it says so: nobody here has it installed yet",
+          !a->deployProven());
+}
+
+static void testDaggerfallUnityAdapter()
+{
+    std::cout << "\n[Daggerfall Unity: a .dfmod into StreamingAssets/Mods]\n";
+    const GameAdapter *a = GameAdapterRegistry::find("daggerfallunity");
+    check("it exists", a != nullptr);
+    if (!a) return;
+
+    check("GOG only, installDirectory \"Daggerfall Unity\"",
+          a->steamAppId().isEmpty() && !a->gogLayouts().isEmpty()
+              && a->gogLayouts().first().folder == "Daggerfall Unity"
+              && a->gogLayouts().first().exe == "DaggerfallUnity.exe",
+          a->gogLayouts().isEmpty() ? QString() : a->gogLayouts().first().folder);
+    check("the install root is both deploy root and game root",
+          a->dataSubdir() == "." && a->gameRootFromData() == ".");
+    check("a .dfmod goes to one fixed folder, wherever the download kept it",
+          a->looseArchiveSubdir() == "DaggerfallUnity_Data/StreamingAssets/Mods"
+              && a->looseArchiveExts() == QStringList({".dfmod"}),
+          a->looseArchiveSubdir() + " <- " + a->looseArchiveExts().join(','));
+    // The other shape: a loose pack of textures or quests, which the engine
+    // reads from StreamingAssets and not from the install root.
+    check("and a bare Textures/ or Quests/ tree goes to StreamingAssets",
+          a->looseContentSubdir() == "DaggerfallUnity_Data/StreamingAssets",
+          a->looseContentSubdir());
+    check("which is inside a declared folder, so a full path is left alone",
+          a->gameFolders().contains("DaggerfallUnity_Data"),
+          a->gameFolders().join(','));
+    check("the folder list is GOG's own depot listing",
+          a->gameFolders()
+              == QStringList({"DAGGER", "DaggerfallUnity_Data", "MonoBleedingEdge",
+                              "reshade-shaders", "screenshots"}),
+          a->gameFolders().join(','));
+    check("its Nexus section is daggerfallunity, and resolves back",
+          GameAdapterRegistry::findByNexusDomain("daggerfallunity") == a);
+    check("and it says so: nobody here has it installed yet",
+          !a->deployProven());
+}
+
+} // namespace shelf_section
+
+static void run_shelf_adapters()
+{
+    std::cout << "=== Six more adapters ===\n";
+    shelf_section::testSilentHillAdapters();
+    shelf_section::testAtomfallAdapter();
+    shelf_section::testSekiroAdapter();
+    shelf_section::testBloodlinesAdapter();
+    shelf_section::testDaggerfallUnityAdapter();
+}
+
 static void run_bethesda_archives()
 {
     std::cout << "=== bethesda_archives tests ===\n";
@@ -4441,6 +4684,7 @@ int main(int argc, char **argv)
     run_witcher_adapters();
     run_kotor_adapters();
     run_avowed_adapter();
+    run_shelf_adapters();
     run_bethesda_custom_ini();
     run_deployment_report();
     run_proton_paths();
