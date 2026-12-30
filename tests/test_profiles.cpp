@@ -1099,6 +1099,96 @@ static void mp_testRenameCarriesTranslationLanguage()
               .isEmpty());
 }
 
+// What removeGame leaves behind, and what createGameProfile is offered back.
+// Each case is one shape a user's state folder has been found in.
+static void mp_testLeftBehindFindsOrphanedLists()
+{
+    std::cout << "\n[leftBehind: the lists a removed game left in the state folder]\n";
+    const QString id = QStringLiteral("skyrimspecialedition");
+    const QByteArray header = "{\"format\":\"nerevarine_modlist\",\"version\":2}\n";
+    const QByteArray sep    = "{\"name\":\"Textures\",\"type\":\"sep\"}\n";
+    const QByteArray mod    = "{\"enabled\":true,\"name\":\"SMIM\",\"path\":\"/x\",\"type\":\"mod\"}\n";
+
+    mp_clearHarness();
+    check("a clean state folder has nothing to adopt",
+          GameProfileRegistry::leftBehind(id).isEmpty());
+    check("and an empty id has nothing either",
+          GameProfileRegistry::leftBehind(QString()).isEmpty());
+
+    // A game set up before modlist profiles existed: the legacy pair.
+    mp_clearHarness();
+    mp_writeFile(mp_stateRoot() + "/modlist_" + id + ".txt", header + sep + mod + mod);
+    Settings::setModsDirFor(id, mp_stateRoot() + "/mods");
+    {
+        const auto left = GameProfileRegistry::leftBehind(id);
+        check("the legacy list is found", !left.isEmpty());
+        if (!left.isEmpty()) {
+            check("as one profile called Default", left.profiles.size() == 1
+                      && left.profiles[0].name == "Default");
+            check("keeping the legacy filenames, as load()'s migration does",
+                  left.profiles[0].modlistFilename == "modlist_" + id + ".txt"
+                      && left.profiles[0].loadOrderFilename == "loadorder_" + id + ".txt",
+                  left.profiles[0].modlistFilename);
+            check("with the game's recorded mods dir",
+                  left.profiles[0].modsDir == mp_stateRoot() + "/mods");
+            check("counting mods, not separators or the header", left.mods == 2,
+                  QString::number(left.mods));
+        }
+    }
+
+    // A game from after: a __Default file and nothing in Settings.
+    mp_clearHarness();
+    mp_writeFile(mp_stateRoot() + "/modlist_" + id + "__Default.txt", header + mod);
+    {
+        const auto left = GameProfileRegistry::leftBehind(id);
+        check("a __Default list is found", !left.isEmpty() && left.mods == 1);
+        if (!left.isEmpty())
+            check("on the canonical filename scheme",
+                  left.profiles[0].modlistFilename == "modlist_" + id + "__Default.txt"
+                      && left.profiles[0].loadOrderFilename
+                             == "loadorder_" + id + "__Default.txt",
+                  left.profiles[0].modlistFilename);
+    }
+
+    // Settings still naming two profiles, one of whose files is gone.
+    mp_clearHarness();
+    Settings::setModlistProfileNames(id, {"Default", "Wabbajack Test", "Gone"});
+    Settings::setModlistFilename(id, "Default", "modlist_" + id + ".txt");
+    Settings::setLoadOrderFilename(id, "Default", "loadorder_" + id + ".txt");
+    Settings::setModlistProfileModsDir(id, "Wabbajack Test", "/mnt/wj");
+    Settings::setModlistTranslationLanguage(id, "Wabbajack Test", "spanish");
+    mp_writeFile(mp_stateRoot() + "/modlist_" + id + ".txt", header + mod + mod + mod);
+    mp_writeFile(mp_stateRoot() + "/modlist_" + id + "__Wabbajack_Test.txt", header + mod);
+    {
+        const auto left = GameProfileRegistry::leftBehind(id);
+        check("both profiles with a file come back, in Settings' order",
+              left.profiles.size() == 2 && left.profiles[0].name == "Default"
+                  && left.profiles[1].name == "Wabbajack Test",
+              QString::number(left.profiles.size()));
+        check("the one whose list is gone is not offered",
+              std::none_of(left.profiles.begin(), left.profiles.end(),
+                           [](const ModlistProfile &m) { return m.name == "Gone"; }));
+        if (left.profiles.size() == 2) {
+            check("recorded filenames win over the scheme",
+                  left.profiles[0].modlistFilename == "modlist_" + id + ".txt");
+            check("an unrecorded filename falls back to the scheme",
+                  left.profiles[1].modlistFilename == "modlist_" + id + "__Wabbajack_Test.txt",
+                  left.profiles[1].modlistFilename);
+            check("mods dir and translation language ride along",
+                  left.profiles[1].modsDir == "/mnt/wj"
+                      && left.profiles[1].translationLanguage == "spanish");
+        }
+        check("mods are counted across all of them", left.mods == 4,
+              QString::number(left.mods));
+    }
+
+    // A list with no mod rows at all is nothing a fresh Default would not be.
+    mp_clearHarness();
+    mp_writeFile(mp_stateRoot() + "/modlist_" + id + ".txt", header + sep);
+    check("separators alone are not worth a question",
+          GameProfileRegistry::leftBehind(id).isEmpty());
+}
+
 static void run_modlist_profiles()
 {
     mp_harness();   // set up the temp INI / state root
@@ -1121,6 +1211,7 @@ static void run_modlist_profiles()
     mp_testGameDetectSplitsSkyrimEditions();
     mp_testGameDetectCacheRoundTrip();
     mp_testReorderAndRemoveGames();
+    mp_testLeftBehindFindsOrphanedLists();
 }
 
 int main(int argc, char **argv)

@@ -336,6 +336,17 @@ fomod::FileStateFn MainWindow::fomodFileFacts()
         for (const QString &held : std::as_const(m_suppressedPlugins))
             p.heldBack.insert(held.toLower());
     }
+    // The picture the installer's conditions are answered from. Once (2026-12-11)
+    // a list that should have answered them answered nothing, and the cause
+    // could not be read off a screenshot: the silence is correct when the
+    // picture is incomplete, and this says whether it was and why.
+    qCInfo(logging::lcFomod).noquote()
+        << "fomod facts:"
+        << (p.layout == fomod_facts::Profile::Layout::DataFolder ? "data-folder" : "openmw")
+        << "dataDir=" << (p.dataDir.isEmpty() ? QStringLiteral("(none)") : p.dataDir)
+        << "complete=" << p.complete << "modRoots=" << p.modRoots.size()
+        << "deployed=" << p.deployed.size() << "content=" << p.content.size()
+        << "heldBack=" << p.heldBack.size();
     return fomod_facts::fileState(p);
 }
 

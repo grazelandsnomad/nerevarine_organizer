@@ -975,6 +975,7 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     // has none of them; one present mod is reason enough for
                     // the option to exist.
                     QString     present;
+                    QString     presentRow;   // the modlist's own spelling, when found by name
                     QStringList missing;
                     for (const NexusModRef &ref : cited) {
                         const QString key = ref.game.toLower() + u'/'
@@ -986,6 +987,34 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                             missing.clear();
                             break;
                         }
+                        // The key set is built from rows that recorded a
+                        // Nexus URL, so a mod installed from a hand-dropped
+                        // archive is in the list and not in the keys, and
+                        // was reported "not installed" over the user's own
+                        // row (2026-12-30). The label is the best name this
+                        // pass has for the cited mod; it is tried against the
+                        // modlist the way Pass C tries an option's name,
+                        // under Pass C's guard - the installer's own
+                        // vocabulary ("Core", "Main Files") names nobody's
+                        // mod - and anchored the same way.
+                        if (label.length() >= 4 && !fomod::isGenericInstallerWord(label)) {
+                            QString row = mod_match::installedUnderAnyName(
+                                label, ctx.installedModNames);
+                            for (const QString &needle : needlesFor(label)) {
+                                if (!row.isEmpty()) break;
+                                for (const QString &modName : std::as_const(ctx.installedModNames))
+                                    if (mod_match::needleMatchesName(needle, modName)) {
+                                        row = modName;
+                                        break;
+                                    }
+                            }
+                            if (!row.isEmpty()) {
+                                present    = label;
+                                presentRow = row;
+                                missing.clear();
+                                break;
+                            }
+                        }
                         missing << label;
                     }
 
@@ -995,6 +1024,17 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     const quint64 key = (quint64(si) << 32) | (quint64(gi) << 16)
                                       | quint64(pi);
                     const bool settle = tickable && btn->isEnabled();
+
+                    // Pass C found this option's mod in the list by its name
+                    // and said so on the row. A citation whose page no row
+                    // recorded is then no evidence against it - the row is one
+                    // installed without a Nexus URL - and the warning below
+                    // would contradict the badge above it. Recorded as a
+                    // presence so the pass that can move a radio knows.
+                    if (recommendedInstalledPlugins.contains(key)) {
+                        namedPresence.insert(key, true);
+                        continue;
+                    }
                     const QString tip = btn->toolTip();
                     auto addTip = [&](const QString &detail) {
                         btn->setToolTip((tip.isEmpty() ? QString()
@@ -1007,10 +1047,6 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                         // nothing here may move it, so the pass that CAN move
                         // a radio knows which option the modlist answers.
                         namedPresence.insert(key, true);
-                        // Pass C already ticked this one and said why, having
-                        // matched the option's own name against the modlist. A
-                        // second tick and a second badge add nothing.
-                        if (recommendedInstalledPlugins.contains(key)) continue;
                         if (settle) {
                             btn->setChecked(true);
                             modlistSettledPlugins.insert(key, true);
@@ -1018,9 +1054,17 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                         // Neither the options nor the group yielded a name
                         // worth printing, so say it without one - as the
                         // warning below does.
-                        const QString what = present.isEmpty()
+                        // Found by name rather than by page: say which row
+                        // answered, since the row's spelling may not be the
+                        // installer's ("Ashfall - Survival Sim" for "Ashfall").
+                        const QString how =
+                            (presentRow.isEmpty()
+                             || presentRow.compare(present, Qt::CaseInsensitive) == 0)
+                                ? QString()
+                                : QStringLiteral(" (as \"%1\" in this modlist)").arg(presentRow);
+                        const QString what = (present.isEmpty()
                             ? QStringLiteral("The mod this option is for")
-                            : present;
+                            : present) + how;
                         btn->setText(btn->text() + (present.isEmpty()
                             ? QStringLiteral(" ✅ the mod this is for is installed")
                             : QStringLiteral(" ✅ %1 ✓").arg(present)));

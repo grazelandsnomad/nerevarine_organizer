@@ -85,6 +85,27 @@ public:
     // game (switch away first) and the last one. Persists. True on success.
     bool removeGame(int idx);
 
+    // What an earlier profile for `gameId` left behind. removeGame() drops
+    // the registry entry and nothing else: the modlist files stay in the
+    // state folder and the per-profile settings stay under games/<id>/, and
+    // re-adding the game then wrote a fresh, empty Default beside them. The
+    // list was never deleted; it was orphaned, and the dropdown hides games
+    // rather than pruning them for exactly that reason. createGameProfile
+    // asks this first and offers what it finds.
+    //
+    // Profiles come back with the filenames they have on disk - the legacy
+    // modlist_<id>.txt pair for a Default from before profiles existed, the
+    // __<name> scheme after - the way load()'s migration keeps them. A
+    // profile whose list file is gone is not returned, and a set of lists
+    // with no mod rows in any of them is empty: there is nothing to adopt
+    // that a fresh Default would not be.
+    struct LeftBehind {
+        QList<ModlistProfile> profiles;   // in the order Settings names them
+        int                   mods = 0;   // rows of type "mod" across them
+        bool isEmpty() const { return profiles.isEmpty(); }
+    };
+    static LeftBehind leftBehind(const QString &gameId);
+
     QList<GameProfile>&       games()       { return m_games; }
     const QList<GameProfile>& games() const { return m_games; }
 

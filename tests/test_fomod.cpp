@@ -3299,6 +3299,82 @@ static void wizardui_testMissingCitedMod()
         delete w;
     }
 
+    std::cout << "\n[a cited mod installed without a Nexus URL is still installed]\n";
+    {
+        // The modlist has the mod, installed from a hand-dropped archive, so
+        // no row recorded its page and the key set is empty. The variant
+        // shape from the screenshot again: the label comes from the group,
+        // and the group's name is what finds the row (2026-12-30).
+        FomodGroup g = wizardui_mkGroup("SelectAny", {
+            withDesc("Core", kAshfall),
+            withDesc("HD",   kAshfall),
+        });
+        g.name = QStringLiteral("Ashfall");
+        FomodStep st;
+        st.name   = QStringLiteral("Compatibility Options");
+        st.groups = { g };
+        auto *w = FomodWizardTestHook::build({ st }, {}, { "Ashfall - Survival Sim" });
+        const QString core = FomodWizardTestHook::btn(w, 0, 0, 0)->text();
+        check("no warning: the row is in the list under its own name",
+              !core.contains(QString::fromUtf8("⚠")), core);
+        check("the option is ticked for it",
+              FomodWizardTestHook::btn(w, 0, 0, 0)->isChecked());
+        check("and badged with the installer's name for the mod",
+              core.contains(QString::fromUtf8("✅ Ashfall ✓")), core);
+        check("the tooltip names the row that answered",
+              FomodWizardTestHook::btn(w, 0, 0, 0)->toolTip()
+                  .contains(QStringLiteral("as \"Ashfall - Survival Sim\"")),
+              FomodWizardTestHook::btn(w, 0, 0, 0)->toolTip());
+        check("the HD variant gets the same answer",
+              FomodWizardTestHook::btn(w, 0, 0, 1)->isChecked()
+                  && !FomodWizardTestHook::btn(w, 0, 0, 1)->text()
+                          .contains(QString::fromUtf8("⚠")));
+        delete w;
+    }
+
+    std::cout << "\n[Pass C's own answer is not contradicted]\n";
+    {
+        // An option named for the mod: Pass C finds the row by name and
+        // badges it "currently present". The citation has no key, and before
+        // the fix the same row then read "Ashfall is not installed" and was
+        // unticked - two answers to one question, the wrong one moving the tick.
+        FomodGroup g = wizardui_mkGroup("SelectAny", {
+            withDesc("Ashfall", kAshfall, "Recommended"),
+        });
+        g.name = QStringLiteral("Compatibility Options");
+        FomodStep st;
+        st.name   = QStringLiteral("Compatibility Options");
+        st.groups = { g };
+        auto *w = FomodWizardTestHook::build({ st }, {}, { "Ashfall - Survival Sim" });
+        const QString t = FomodWizardTestHook::btn(w, 0, 0, 0)->text();
+        check("Pass C's badge is there", t.contains("currently present"), t);
+        check("and no 'not installed' beside it",
+              !t.contains(QStringLiteral("not installed")), t);
+        check("ticked", FomodWizardTestHook::btn(w, 0, 0, 0)->isChecked());
+        delete w;
+    }
+
+    std::cout << "\n[the installer's own vocabulary vouches for nothing]\n";
+    {
+        // A group called "Main Files" with variant options citing a page: the
+        // label is "Main Files", the installer naming its own parts, and a
+        // modlist row called "Main Files Framework" is not that mod.
+        FomodGroup g = wizardui_mkGroup("SelectAny", {
+            withDesc("Core", kGlowset),
+            withDesc("HD",   kGlowset),
+        });
+        g.name = QStringLiteral("Main Files");
+        FomodStep st;
+        st.name   = QStringLiteral("Compatibility Options");
+        st.groups = { g };
+        auto *w = FomodWizardTestHook::build({ st }, {}, { "Main Files Framework" });
+        check("still reported missing",
+              FomodWizardTestHook::btn(w, 0, 0, 0)->text().contains("not installed"),
+              FomodWizardTestHook::btn(w, 0, 0, 0)->text());
+        check("and not ticked", !FomodWizardTestHook::btn(w, 0, 0, 0)->isChecked());
+        delete w;
+    }
+
     std::cout << "\n[a stored choice does not put back a tick for a missing mod]\n";
     {
         // Re-installing the same FOMOD replays the previous run's choices. That
