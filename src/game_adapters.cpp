@@ -2400,6 +2400,192 @@ public:
     }
 };
 
+// -- The games whose mods live in Documents, not in the install --------
+//
+// Three games, one shape, and it is the shape this app did not have: the
+// engine reads its mods out of the user's Documents folder, so the install
+// folder - where every other deploy here writes - is the one place a mod
+// will certainly not be seen.
+//
+// Under Proton that means the prefix's emulated Documents, which is also
+// where the game itself writes its saves and its settings, so the folder
+// exists only once the game has been run. `documentsSubdir` names the path
+// inside it and `bethesdaDeployRoot` finds it, trying Steam's compatdata and
+// then the prefix Heroic keeps for a GOG copy.
+//
+// All three are owned here and none is installed, so all three are
+// deployProven false. The paths below are Vortex's own game extensions
+// (Nexus-Mods/vortex-games, read 2026-12-30) plus each store's record of the
+// install folder; what an install has to settle is noted per game.
+
+// Dragon Age: Origins. A mod is a plain drop into the override folder, and
+// the game reads every file it finds there - no list, no manifest, nothing
+// to generate.
+//
+// What this does NOT do is .dazip, and that is the whole of the caveat. A
+// dazip is a package for BioWare's own installer, which also writes the mod
+// into Settings/AddIns.xml; dropped into override it does nothing at all. So
+// it is declared as an external installer, the way TSLPatcher is for KOTOR:
+// named as what it is rather than placed where it will be ignored.
+class DragonAgeOriginsAdapter : public GameAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id() const override { return QStringLiteral("dragonage"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Dragon Age: Origins");
+    }
+    // Steam sells the Ultimate Edition as 47810; 17450 is the original, which
+    // the Ultimate Edition replaced for everyone who had it.
+    QString     steamAppId() const override { return QStringLiteral("47810"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Dragon Age Ultimate Edition", "bin_ship/DAOrigins.exe", "",
+                {"bin_ship/daorigins.exe"}};
+    }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"Dragon Age Ultimate Edition", "bin_ship/DAOrigins.exe", ""},
+                {"Dragon Age Origins", "bin_ship/DAOrigins.exe", ""}};
+    }
+    QStringList lutrisTokens() const override { return {"dragon", "age"}; }
+    // The install is still found and still launched; only the deploy moves.
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    QString documentsSubdir()  const override
+    {
+        return QStringLiteral("BioWare/Dragon Age/packages/core/override");
+    }
+    ExternalInstaller externalInstaller() const override
+    {
+        return {{QStringLiteral(".dazip")}, QStringLiteral("DAModder or DAO-Modmanager"),
+                QStringLiteral("https://www.nexusmods.com/dragonage/mods/4890"), {}};
+    }
+};
+
+// Divinity: Original Sin 2, Definitive Edition. A mod is a .pak dropped into
+// a Mods folder in Documents, which is the Cyberpunk route with another
+// suffix and another root - so it needs no new mechanism, only the field
+// above to point the root somewhere else.
+//
+// What an install has to settle: the load order. The game keeps one in
+// modsettings.lsx beside the Mods folder, and a .pak the file does not name
+// is present but not loaded. Vortex's extension does not write it either -
+// its users go through the in-game menu - so this does not pretend to.
+class DivinityOriginalSin2Adapter : public GameAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id() const override { return QStringLiteral("divinityoriginalsin2"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Divinity: Original Sin 2");
+    }
+    QString     steamAppId() const override { return QStringLiteral("435150"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Divinity Original Sin 2", "DefEd/bin/EoCApp.exe", "",
+                {"bin/EoCApp.exe"}};
+    }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"Divinity Original Sin 2", "DefEd/bin/EoCApp.exe", ""}};
+    }
+    QStringList lutrisTokens() const override { return {"divinity", "original-sin-2"}; }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    QString documentsSubdir()  const override
+    {
+        return QStringLiteral(
+            "Larian Studios/Divinity Original Sin 2 Definitive Edition/Mods");
+    }
+};
+
+// Neverwinter Nights: Enhanced Edition. The one that needed new machinery:
+// the game keeps a folder per KIND of file under Documents/Neverwinter
+// Nights - hak/, modules/, tlk/, override/ and the rest - and a mod ships
+// the files bare, so what decides where a file goes is its suffix.
+//
+// Hence extensionRoutes. The suffixes have to be disjoint and there can be
+// no catch-all (root_routes.cpp says why), so the table below names the
+// extensions that have a home of their own and the common override ones one
+// by one. Anything not named is left where the mod has it, which overlays
+// Documents/Neverwinter Nights at the mod's own path - so a mod that ships
+// the full `override/...` tree is placed correctly whatever this table says.
+//
+// The Diamond edition is a different game that reads its mods from the
+// INSTALL folder; this adapter is the Enhanced Edition only.
+class NeverwinterNightsEEAdapter : public GameAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id() const override { return QStringLiteral("neverwinter"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Neverwinter Nights: Enhanced Edition");
+    }
+    QString     steamAppId() const override { return QStringLiteral("704450"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Neverwinter Nights", "bin/win32/nwmain.exe", "",
+                {"bin/linux-x86_64/nwmain-linux"}};
+    }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"Neverwinter Nights Enhanced Edition", "bin/win32/nwmain.exe", ""}};
+    }
+    QStringList lutrisTokens() const override { return {"neverwinter", "nights"}; }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    QString documentsSubdir()  const override
+    {
+        return QStringLiteral("Neverwinter Nights");
+    }
+    // The engine ships a native Linux build, and that one keeps its documents
+    // outside any prefix. Which of the two a copy runs is the user's choice,
+    // so this is left empty: the prefix is probed, and a native player points
+    // the deploy at the folder themselves. Settled off a real install.
+    QStringList gameFolders() const override
+    {
+        return {"bin", "data", "lang", "ovr", "hak", "modules", "tlk", "override",
+                "portraits", "music", "ambient", "database", "movies", "development"};
+    }
+    QList<QPair<QString, QString>> extensionRoutes() const override
+    {
+        return {
+            // The three with a folder of their own, by what they are.
+            {QStringLiteral(".hak"), QStringLiteral("hak")},
+            {QStringLiteral(".mod"), QStringLiteral("modules")},
+            {QStringLiteral(".tlk"), QStringLiteral("tlk")},
+            {QStringLiteral(".bmu"), QStringLiteral("music")},
+            // Everything the engine reads loose goes to override/. Named one
+            // by one because a catch-all is not possible here, and because
+            // naming them is what keeps a mod's readme and its .ini out of a
+            // folder the engine would then try to read.
+            {QStringLiteral(".2da"), QStringLiteral("override")},
+            {QStringLiteral(".tga"), QStringLiteral("override")},
+            {QStringLiteral(".dds"), QStringLiteral("override")},
+            {QStringLiteral(".txi"), QStringLiteral("override")},
+            {QStringLiteral(".mdl"), QStringLiteral("override")},
+            {QStringLiteral(".plt"), QStringLiteral("override")},
+            {QStringLiteral(".nss"), QStringLiteral("override")},
+            {QStringLiteral(".ncs"), QStringLiteral("override")},
+            {QStringLiteral(".dlg"), QStringLiteral("override")},
+            {QStringLiteral(".set"), QStringLiteral("override")},
+            {QStringLiteral(".itp"), QStringLiteral("override")},
+            {QStringLiteral(".ssf"), QStringLiteral("override")},
+            {QStringLiteral(".wav"), QStringLiteral("override")},
+            {QStringLiteral(".utc"), QStringLiteral("override")},
+            {QStringLiteral(".uti"), QStringLiteral("override")},
+            {QStringLiteral(".utp"), QStringLiteral("override")},
+            {QStringLiteral(".utd"), QStringLiteral("override")},
+            {QStringLiteral(".ute"), QStringLiteral("override")},
+            {QStringLiteral(".utm"), QStringLiteral("override")},
+            {QStringLiteral(".uts"), QStringLiteral("override")},
+            {QStringLiteral(".utt"), QStringLiteral("override")},
+            {QStringLiteral(".utw"), QStringLiteral("override")},
+        };
+    }
+};
+
 // -- Registry: every game we support ----------------------------------
 // Lazily built to dodge static-init-order issues; callers use the accessors.
 
@@ -2480,6 +2666,9 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<AtomfallAdapter>());
         out->push_back(std::make_unique<BloodlinesAdapter>());
         out->push_back(std::make_unique<DaggerfallUnityAdapter>());
+        out->push_back(std::make_unique<DragonAgeOriginsAdapter>());
+        out->push_back(std::make_unique<DivinityOriginalSin2Adapter>());
+        out->push_back(std::make_unique<NeverwinterNightsEEAdapter>());
         out->push_back(std::make_unique<ConanExilesAdapter>());
         out->push_back(std::make_unique<Gta5EnhancedAdapter>());
         return out;

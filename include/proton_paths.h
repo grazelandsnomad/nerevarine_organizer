@@ -37,6 +37,15 @@ QString localAppData(const QString &prefixUserDir, const QString &folder = {});
 // "My Documents/My Games".  Where the engine .ini lives.  `folder` optional.
 QStringList myGamesDirs(const QString &prefixUserDir, const QString &folder = {});
 
+// Candidate "Documents[/<sub>]" dirs under the prefix user dir, in probe
+// order: the newer "Documents" first, then the XP-era "My Documents".
+//
+// The sibling of myGamesDirs, for the games that keep their MODS there rather
+// than their ini (GameAdapter::documentsSubdir): Dragon Age's
+// BioWare/Dragon Age/packages/core/override, Divinity's Larian Studios/...
+// /Mods. `sub` may name several levels; it is appended as given.
+QStringList documentsDirs(const QString &prefixUserDir, const QString &sub = {});
+
 // Map "<lib>/steamapps/common" roots (the shape game_profiles hands out for
 // installed games) to their sibling "<lib>/steamapps/compatdata" roots.
 // Inputs that don't end in "/steamapps/common" are skipped; result is

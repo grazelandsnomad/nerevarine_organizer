@@ -524,6 +524,58 @@ static QString resolveUserRegPath(const GameAdapter *adapter, const QString &dat
     return {};
 }
 
+// Where this game's mods GO, which is not always where the game is.
+//
+// For every game in the list until now it is the install: Data/ for a Bethesda
+// one, the install root for an overlay one, and that is what
+// bethesdaResolveDataDir answers. A family of games reads its mods out of the
+// user's Documents instead (GameAdapter::documentsSubdir), and for those the
+// install folder is simply the wrong place - a mod put there is never seen.
+//
+// This is deliberately a SECOND function rather than a change to the first.
+// bethesdaResolveDataDir's answer is also what the prefix lookup, the store
+// lookup, the moved-game follower and the exe checks are derived from: the
+// Steam library is read off the path, and Heroic's installed.json is matched
+// against it. A Documents path answers none of those questions, so the call
+// sites that ask them keep asking the old one, and only the handful that mean
+// "where the mods go" ask this. For an adapter with no documentsSubdir the
+// two are the same string, which is every game that exists today.
+static QString bethesdaDeployRoot(QWidget *parent, const QString &id,
+                                  const GameAdapter *adapter, bool allowPrompt)
+{
+    const QString install = bethesdaResolveDataDir(parent, id, adapter, allowPrompt);
+    if (!adapter || adapter->documentsSubdir().isEmpty()) return install;
+
+    // A native engine keeps its documents outside any prefix, as nativeIniDir
+    // does for the ini.
+    if (!adapter->nativeDocumentsDir().isEmpty())
+        return adapter->nativeDocumentsDir();
+    if (install.isEmpty()) return {};
+
+    // Under Proton the game writes into the prefix's emulated Documents, and
+    // that is the only folder it ever reads mods from - so the prefix has to
+    // be there, which means the game has had to run once. Both stores:
+    // Steam's compatdata keyed on the app id, then the prefix Heroic keeps
+    // for a GOG copy, which is the only one a GOG-only game has at all.
+    const QString sub = adapter->documentsSubdir();
+    QStringList   candidates;
+    for (const QString &pu : bethesdaPrefixUserDirs(adapter, install))
+        candidates += proton::documentsDirs(pu, sub);
+    const QString heroic = store_scan::heroicPrefixForInstall(install);
+    if (!heroic.isEmpty())
+        candidates += proton::documentsDirs(
+            heroic + QStringLiteral("/pfx/drive_c/users/steamuser"), sub);
+
+    for (const QString &dir : std::as_const(candidates))
+        if (QDir(dir).exists()) return dir;
+    // The PARENT existing is enough: the mods folder itself is often the one
+    // thing a fresh install does not have, and creating it is the deploy's
+    // job. A prefix that is not there at all is a different answer.
+    for (const QString &dir : std::as_const(candidates))
+        if (QDir(QFileInfo(dir).path()).exists()) return dir;
+    return {};
+}
+
 // Tell the game's Proton prefix to prefer the wrapper DLLs this deployment put
 // beside the .exe (dxgi.dll and friends - see dll_overrides for why the files
 // alone do nothing under Wine).  Returns the names actually added, which the
@@ -2174,7 +2226,7 @@ void DeployFlow::startDeploy(bool repair)
     }
 
     const QString dataDir =
-        bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/true);
+        bethesdaDeployRoot(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/true);
     if (dataDir.isEmpty()) return;
 
     // Deploy the load order the list implies now, as a save would write it.
@@ -2256,7 +2308,7 @@ void DeployFlow::deployNow(bool quiet, std::function<void(const DeployReport &)>
         fail(T("deploy_not_supported"));
         return;
     }
-    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
+    const QString dataDir = bethesdaDeployRoot(m_shell.dialogParent(), id, adapter,
                                                    /*allowPrompt=*/!quiet);
     if (dataDir.isEmpty()) {
         fail(T("deploy_no_data_dir"));
@@ -2632,7 +2684,7 @@ void DeployFlow::onUndeployBethesda()
         return;
     }
     QString dataDir =
-        bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/true);
+        bethesdaDeployRoot(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/true);
     if (dataDir.isEmpty()) return;
     // The deployment is where it was made: in the old folder, if the game
     // has moved since.
@@ -2720,7 +2772,7 @@ void DeployFlow::maybeDeployBeforeLaunch(const QString &id, std::function<void()
     }
     QString manifestPath, backupDir;
     bethesdaStatePaths(m_shell.modlistPath(), manifestPath, backupDir);
-    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
+    const QString dataDir = bethesdaDeployRoot(m_shell.dialogParent(), id, adapter,
                                                    /*allowPrompt=*/false);
     if (dataDir.isEmpty()) {
         go();
@@ -2860,7 +2912,7 @@ void DeployFlow::onInspectDeployment()
         break;
     }
 
-    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
+    const QString dataDir = bethesdaDeployRoot(m_shell.dialogParent(), id, adapter,
                                                    /*allowPrompt=*/false);
     f.dataFolder          = {dataDir, !dataDir.isEmpty() && QDir(dataDir).exists()};
 
@@ -3090,7 +3142,7 @@ DeployFlow::GameData DeployFlow::gameData()
     const QString      id      = m_shell.currentGameId();
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
     if (!adapter || adapter->dataSubdir().isEmpty()) return out;
-    out.dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
+    out.dataDir = bethesdaDeployRoot(m_shell.dialogParent(), id, adapter,
                                          /*allowPrompt=*/false);
     if (out.dataDir.isEmpty()) return out;
 

@@ -2772,6 +2772,124 @@ static void testDaggerfallUnityAdapter()
 
 } // namespace shelf_section
 
+// The three games whose mods live in the user's Documents rather than in the
+// install. What each test pins is that the adapter sends the deploy OUT of
+// the game folder, because putting a mod in the install is not a smaller
+// mistake here - it is the one place the engine will certainly not look.
+static void testDocumentsGames()
+{
+    std::cout << "\n[the games that read their mods from Documents]\n";
+    const GameAdapter *da  = GameAdapterRegistry::find("dragonage");
+    const GameAdapter *dos = GameAdapterRegistry::find("divinityoriginalsin2");
+    const GameAdapter *nwn = GameAdapterRegistry::find("neverwinter");
+    check("all three exist", da && dos && nwn);
+    if (!da || !dos || !nwn) return;
+
+    for (const GameAdapter *a : {da, dos, nwn}) {
+        // dataSubdir non-empty is what makes a Deploy entry appear at all, so
+        // these still declare it even though the deploy goes elsewhere.
+        check("it deploys, and its install root is its game root",
+              a->dataSubdir() == "." && a->gameRootFromData() == ".", a->id());
+        check("and it says the mods go to Documents",
+              !a->documentsSubdir().isEmpty(), a->id());
+        check("a relative path, no leading slash, no drive letter",
+              !a->documentsSubdir().startsWith('/')
+                  && !a->documentsSubdir().contains(':')
+                  && !a->documentsSubdir().contains('\\'),
+              a->documentsSubdir());
+        check("nobody here has it installed, so it says experimental",
+              !a->deployProven(), a->id());
+        check("its Nexus section is its id, and resolves back",
+              GameAdapterRegistry::findByNexusDomain(a->id()) == a, a->id());
+    }
+
+    check("Dragon Age's override folder, four levels into Documents",
+          da->documentsSubdir() == "BioWare/Dragon Age/packages/core/override",
+          da->documentsSubdir());
+    // A .dazip is a package for BioWare's own installer, which also writes
+    // the mod into AddIns.xml. Dropped into override it does nothing, so it
+    // is named as what it is rather than placed where it will be ignored.
+    check("and a .dazip is declared as somebody else's installer",
+          da->externalInstaller().exts == QStringList{".dazip"}
+              && !da->externalInstaller().name.isEmpty(),
+          da->externalInstaller().exts.join(','));
+    check("Steam's Ultimate Edition app id, and the exe in bin_ship",
+          da->steamAppId() == "47810"
+              && da->steamLayout().exe == "bin_ship/DAOrigins.exe",
+          da->steamLayout().exe);
+
+    check("Divinity's Mods folder, under the Definitive Edition's own name",
+          dos->documentsSubdir()
+              == "Larian Studios/Divinity Original Sin 2 Definitive Edition/Mods",
+          dos->documentsSubdir());
+    check("Steam 435150, and the Definitive Edition exe tried first",
+          dos->steamAppId() == "435150"
+              && dos->steamLayout().exe == "DefEd/bin/EoCApp.exe"
+              && dos->steamLayout().otherExes == QStringList{"bin/EoCApp.exe"},
+          dos->steamLayout().exe);
+
+    // The one that needed new machinery.
+    check("Neverwinter's folder is Documents/Neverwinter Nights itself",
+          nwn->documentsSubdir() == "Neverwinter Nights", nwn->documentsSubdir());
+    check("Steam 704450, and both the Windows and the native Linux program",
+          nwn->steamAppId() == "704450"
+              && nwn->steamLayout().exe == "bin/win32/nwmain.exe"
+              && nwn->steamLayout().otherExes
+                     == QStringList{"bin/linux-x86_64/nwmain-linux"},
+          nwn->steamLayout().otherExes.join(','));
+    const auto routes = nwn->extensionRoutes();
+    check("it files a mod's files by suffix", !routes.isEmpty(),
+          QString::number(routes.size()));
+    const auto destOf = [&routes](const QString &ext) {
+        for (const auto &r : routes) if (r.first == ext) return r.second;
+        return QString();
+    };
+    check("a .hak goes to hak/, a .mod to modules/, a .tlk to tlk/",
+          destOf(".hak") == "hak" && destOf(".mod") == "modules"
+              && destOf(".tlk") == "tlk",
+          destOf(".hak") + "/" + destOf(".mod") + "/" + destOf(".tlk"));
+    check("and the loose resources go to override/",
+          destOf(".2da") == "override" && destOf(".dds") == "override"
+              && destOf(".utc") == "override",
+          destOf(".2da"));
+    // root_routes runs one looseRoute per rule and none of them reads what an
+    // earlier one took, so two rules claiming one file would both place it.
+    // Disjointness is what makes the table unambiguous, not its order.
+    QSet<QString> seen;
+    bool          disjoint = true;
+    for (const auto &r : routes) {
+        if (r.first.isEmpty() || !r.first.startsWith('.')) disjoint = false;
+        if (seen.contains(r.first)) disjoint = false;
+        seen.insert(r.first);
+    }
+    check("every suffix appears once and starts with a dot", disjoint,
+          QString::number(seen.size()) + " of " + QString::number(routes.size()));
+    // A file whose suffix is in no rule must be left alone rather than swept
+    // into override, or a readme ends up in a folder the engine reads.
+    check("a readme's suffix is deliberately not in the table",
+          destOf(".txt").isEmpty() && destOf(".ini").isEmpty()
+              && destOf(".md").isEmpty());
+    check("the folder list names the game's own and the mod folders",
+          nwn->gameFolders().contains("override") && nwn->gameFolders().contains("hak")
+              && nwn->gameFolders().contains("data"),
+          nwn->gameFolders().join(','));
+
+    // No other game may acquire either field by accident: both change where
+    // a deploy writes, which is the one thing a mod manager must not get
+    // wrong quietly.
+    QStringList withDocs, withExts;
+    for (const GameAdapter *a : GameAdapterRegistry::all()) {
+        if (!a->documentsSubdir().isEmpty())  withDocs << a->id();
+        if (!a->extensionRoutes().isEmpty())  withExts << a->id();
+    }
+    withDocs.sort();
+    check("exactly three games deploy into Documents",
+          withDocs == QStringList({"divinityoriginalsin2", "dragonage", "neverwinter"}),
+          withDocs.join(','));
+    check("and exactly one files its mods by suffix",
+          withExts == QStringList{"neverwinter"}, withExts.join(','));
+}
+
 static void run_shelf_adapters()
 {
     std::cout << "=== Six more adapters ===\n";
@@ -2780,6 +2898,7 @@ static void run_shelf_adapters()
     shelf_section::testSekiroAdapter();
     shelf_section::testBloodlinesAdapter();
     shelf_section::testDaggerfallUnityAdapter();
+    testDocumentsGames();
 }
 
 static void run_bethesda_archives()
@@ -2949,6 +3068,29 @@ static void run_proton_paths()
               d.value(1) == pu + "/My Documents/My Games/Oblivion", d.value(1));
         check("myGamesDirs without folder stops at My Games",
               proton::myGamesDirs(pu).value(0) == pu + "/Documents/My Games");
+    }
+
+    // documentsDirs: where a game that keeps its MODS in Documents reads them
+    // (GameAdapter::documentsSubdir). One level up from My Games, same two
+    // spellings, and `sub` may be several levels deep - Dragon Age's is four.
+    {
+        const QString pu = "/p/users/steamuser";
+        const QStringList d =
+            proton::documentsDirs(pu, "BioWare/Dragon Age/packages/core/override");
+        check("documentsDirs returns two candidates", d.size() == 2,
+              QString::number(d.size()));
+        check("documentsDirs[0] = Documents (newer Proton)",
+              d.value(0) == pu + "/Documents/BioWare/Dragon Age/packages/core/override",
+              d.value(0));
+        check("documentsDirs[1] = My Documents (older)",
+              d.value(1)
+                  == pu + "/My Documents/BioWare/Dragon Age/packages/core/override",
+              d.value(1));
+        check("documentsDirs without a sub stops at Documents",
+              proton::documentsDirs(pu).value(0) == pu + "/Documents",
+              proton::documentsDirs(pu).value(0));
+        check("and an empty prefix gives nothing, not /Documents",
+              proton::documentsDirs(QString(), "Larian Studios").isEmpty());
     }
 
     {
@@ -3840,15 +3982,20 @@ static void testFarCrySeriesClassification()
     // rather than "no other game", so a fourth Far Cry is expected here and a
     // game that grows one by accident still trips it. The two KOTORs are the
     // other family: TSLPatcher merges rows into the game's own 2DAs and
-    // strings into dialog.tlk, which no amount of copying files does.
+    // strings into dialog.tlk, which no amount of copying files does. Dragon
+    // Age is the third: a .dazip is a package for BioWare's own installer,
+    // which also registers the mod in AddIns.xml, so dropped into override it
+    // does nothing at all.
     QStringList modded;
     for (const GameAdapter *g : GameAdapterRegistry::all())
         if (!g->externalInstaller().isEmpty()) modded << g->id();
     modded.sort();
-    check("the Dunia Far Crys and the two KOTORs are modded by a separate installer",
+    check("the Dunia Far Crys, the two KOTORs and Dragon Age are modded by a "
+          "separate installer",
           modded ==
-              QStringList({QStringLiteral("farcry4"), QStringLiteral("farcry5"),
-                           QStringLiteral("farcry6"), QStringLiteral("farcrynewdawn"),
+              QStringList({QStringLiteral("dragonage"), QStringLiteral("farcry4"),
+                           QStringLiteral("farcry5"), QStringLiteral("farcry6"),
+                           QStringLiteral("farcrynewdawn"),
                            QStringLiteral("farcryprimal"), QStringLiteral("kotor"),
                            QStringLiteral("kotor2")}),
           modded.join(", "));

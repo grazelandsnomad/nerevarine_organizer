@@ -328,6 +328,43 @@ public:
     // ever throw such a path away. Empty: the ini is in the prefix, as usual.
     virtual QString nativeIniDir() const { return {}; }
 
+    // -- Games whose mods do NOT live in the game folder ------------------
+    //
+    // Every deploy above writes into the install: Data/ for a Bethesda game,
+    // the install root for an overlay one. A family of games reads its mods
+    // out of the user's Documents instead, and for those the install folder
+    // is the wrong place entirely - a mod put there is simply never seen.
+    //
+    //   Dragon Age: Origins   Documents/BioWare/Dragon Age/packages/core/override
+    //   Divinity: OS 2 DE     Documents/Larian Studios/<edition>/Mods
+    //   Neverwinter Nights EE Documents/Neverwinter Nights/<kind per extension>
+    //
+    // Non-empty means: the deploy target is this path under the user's
+    // Documents, not under the install. Under Proton that is the prefix's
+    // emulated Documents, which is also where the game itself writes, so the
+    // prefix has to exist - the game must have been run once. The install
+    // folder is still found and still used for everything else: launching,
+    // the exe checks, the store lookup.
+    //
+    // Relative, '/'-separated, no leading slash.
+    virtual QString documentsSubdir() const { return {}; }
+
+    // A game that files a mod's content by EXTENSION rather than by path.
+    // Neverwinter Nights keeps one folder per kind of thing - hak/, modules/,
+    // tlk/, override/ - and a mod ships the files bare, so what decides where
+    // a file goes is its suffix and nothing else. Pairs of (suffix with the
+    // dot, destination folder relative to the deploy root); the first match
+    // wins, and a file matching none is left where the mod has it.
+    //
+    // Empty = this game has no such rule, which is every other game here.
+    virtual QList<QPair<QString, QString>> extensionRoutes() const { return {}; }
+
+    // The same folder for an engine that is NATIVE on Linux and so keeps its
+    // documents outside any prefix (as nativeIniDir does for the engine ini).
+    // Absolute, $HOME expanded by the caller via QDir::homePath(). Non-empty
+    // replaces the prefix probe entirely.
+    virtual QString nativeDocumentsDir() const { return {}; }
+
     // How this engine has to be told to load the content we deployed, and in
     // which ini. Getting this wrong is invisible: the mods land in Data/, the
     // plugin list is right, and nothing happens in game.

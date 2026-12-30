@@ -42,6 +42,24 @@ QStringList myGamesDirs(const QString &prefixUserDir, const QString &folder)
     return out;
 }
 
+QStringList documentsDirs(const QString &prefixUserDir, const QString &sub)
+{
+    if (prefixUserDir.isEmpty()) return {};
+    // Same two spellings myGamesDirs probes, one level up: what differs
+    // between Proton versions is the Documents folder itself, not what a
+    // game puts inside it.
+    const QStringList bases = {
+        prefixUserDir + "/Documents",
+        prefixUserDir + "/My Documents",
+    };
+    QStringList out;
+    for (const QString &b : bases) {
+        const QString p = sub.isEmpty() ? b : b + "/" + sub;
+        out << QDir::cleanPath(p);
+    }
+    return out;
+}
+
 QStringList compatdataRootsFromCommon(const QStringList &commonRoots)
 {
     static const QString kSuffix = QStringLiteral("/steamapps/common");

@@ -135,7 +135,7 @@ Routes forAdapter(const ::GameAdapter *adapter)
             adapter->looseArchiveSubdir(), adapter->looseScriptSubdir(),
             adapter->gameFolders(),        adapter->looseArchiveExts(),
             adapter->looseContentSubdir(), adapter->rootMarkerFiles(),
-            adapter->folderPrefixRoutes()};
+            adapter->folderPrefixRoutes(),  adapter->extensionRoutes()};
 }
 
 QHash<QString, QString> destinations(const QString &modPath, const Routes &routes)
@@ -219,6 +219,25 @@ QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
         const QString obse = extenderFolder(modPath);
         if (!obse.isEmpty())
             out.append({label, obse, {}, {}, routes.extenderPluginsSubdir});
+    }
+
+    // Filed by suffix: Neverwinter Nights keeps one folder per kind of thing
+    // and a mod ships the files bare, so the suffix is the whole of what says
+    // where a file goes. Each rule is a looseRoute of its own over one
+    // extension, which brings with it the two things that matter: a file the
+    // mod already shipped under its destination stays put, and one under
+    // another of the game's own folders is left alone.
+    //
+    // The suffixes have to be DISJOINT. looseRoute records what it took but
+    // does not read what an earlier call took, so two rules matching one file
+    // would both place it; there is no "first wins" here and no catch-all
+    // rule is possible. A suffix no rule names is left where the mod has it,
+    // which is the safe direction - it overlays at its own path rather than
+    // being swept somewhere nothing reads.
+    for (const auto &rule : routes.extensionRoutes) {
+        if (rule.first.isEmpty() || rule.second.isEmpty()) continue;
+        looseRoute(label, modPath, {rule.first}, rule.second, routes.gameFolders,
+                   /*keepFolders=*/false, out, &claimed);
     }
 
     looseRoute(label, modPath, routes.looseArchiveExts, routes.looseArchiveSubdir,

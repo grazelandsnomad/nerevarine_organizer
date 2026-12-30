@@ -63,6 +63,11 @@ struct Routes {
     // "mod" belongs under mods/ keeping its own name, one starting with
     // "dlc" under dlc/ (GameAdapter::folderPrefixRoutes). "" = no such rule.
     QList<QPair<QString, QString>> folderPrefixRoutes = {};
+    // Neverwinter Nights: a file goes to the folder its SUFFIX names - a .hak
+    // to hak/, a .mod to modules/, everything else to override/ - whatever
+    // the mod wrapped it in (GameAdapter::extensionRoutes). First match wins;
+    // a suffix in no pair is left alone. Empty = no such rule.
+    QList<QPair<QString, QString>> extensionRoutes = {};
 };
 
 // The routes a game's adapter asks for. One place, so the deploy and the

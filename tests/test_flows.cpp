@@ -1285,6 +1285,110 @@ void testDeployFlowPlacesWitcherMods()
     }
 }
 
+// Neverwinter Nights: Enhanced Edition - the two things this game needed that
+// nothing else here did.
+//
+// Its mods do not go in the install at all: the engine reads them out of
+// Documents/Neverwinter Nights, which under Proton is inside the prefix. And
+// within that folder a file is filed by its SUFFIX, not by the path the mod
+// shipped it at - hak/, modules/, override/ - because a mod ships them bare.
+//
+// So the fixture is a Steam library with a prefix in it, laid out the way
+// Steam really lays one out, because that is the thing being tested: the
+// deploy has to find a folder that is nowhere near the game.
+void testDeployFlowFilesNeverwinterModsByExtension()
+{
+    std::cout << "testDeployFlowFilesNeverwinterModsByExtension\n";
+    QSettings().clear();
+    quietVramCheck();
+    QTemporaryDir tmp;
+    // <lib>/steamapps/common/<game> is what makes the sibling compatdata
+    // findable - proton::compatdataRootForInstall reads it off the path.
+    const QString lib  = tmp.path() + "/lib/steamapps";
+    const QString root = lib + "/common/Neverwinter Nights";
+    const QString docs = lib + "/compatdata/704450/pfx/drive_c/users/steamuser"
+                               "/Documents/Neverwinter Nights";
+    writeFile(root + "/bin/win32/nwmain.exe", "MZ");
+    writeFile(root + "/data/base.key", "vanilla");
+    QDir().mkpath(docs);                       // the game has been run once
+
+    const QString mods = tmp.path() + "/mods";
+    FakeShell shell;
+    shell.gameId       = QStringLiteral("neverwinter");
+    shell.modsDirValue = mods;
+    const QList<QPair<QString, QString>> modFiles{
+        {QStringLiteral("Bare"),   QStringLiteral("mytextures.hak")},
+        {QStringLiteral("Module"), QStringLiteral("adventure.mod")},
+        {QStringLiteral("Loose"),  QStringLiteral("portraits.2da")},
+        {QStringLiteral("Shaped"), QStringLiteral("override/already.2da")},
+        {QStringLiteral("Readme"), QStringLiteral("readme.txt")},
+    };
+    for (const auto &f : modFiles) {
+        writeFile(mods + "/" + f.first + "/" + f.second, "x");
+        ModEntry e      = ModEntry::named(f.first);
+        e.modPath       = mods + "/" + f.first;
+        e.installStatus = 1;
+        e.checked       = true;
+        shell.modelStore.append(e);
+    }
+    Settings::setDataDir(QStringLiteral("neverwinter"), root);
+    const QString manifest = resolveUserStatePath("deploy_manifest_modlist.json");
+    writeFile(manifest, "{}");
+
+    DeployFlow flow(shell);
+    bool ran = false;
+    flow.maybeDeployBeforeLaunch(QStringLiteral("neverwinter"), [&] { ran = true; });
+
+    check("the deploy ran", ran);
+    // The whole point: not one file went into the install.
+    check("nothing was put in the game folder",
+          !QFileInfo::exists(root + "/hak/mytextures.hak")
+              && !QFileInfo::exists(root + "/override/portraits.2da")
+              && !QFileInfo::exists(root + "/mytextures.hak"));
+    check("a bare .hak goes to hak/ inside the prefix's Documents",
+          QFileInfo::exists(docs + "/hak/mytextures.hak"),
+          QDir(docs).entryList(QDir::Dirs | QDir::NoDotAndDotDot).join(','));
+    check("a .mod goes to modules/", QFileInfo::exists(docs + "/modules/adventure.mod"));
+    check("a loose .2da goes to override/",
+          QFileInfo::exists(docs + "/override/portraits.2da")
+              && !QFileInfo::exists(docs + "/portraits.2da"));
+    check("one already shipped under override/ is left exactly there",
+          QFileInfo::exists(docs + "/override/already.2da"));
+    // The reason the table names its suffixes instead of sweeping everything:
+    // a readme has no business in a folder the engine reads.
+    check("and a suffix no rule names is left where the mod had it",
+          QFileInfo::exists(docs + "/readme.txt")
+              && !QFileInfo::exists(docs + "/override/readme.txt"));
+
+    // No prefix at all is not "deploy into the install": the game has never
+    // run, there is nowhere to put a mod, and the deploy says so rather than
+    // filling the game folder with files nothing will read.
+    QFile::remove(manifest);
+    QDir(resolveUserStatePath("deploy_backup_modlist")).removeRecursively();
+    QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
+    QTemporaryDir bare;
+    const QString bareRoot = bare.path() + "/lib/steamapps/common/Neverwinter Nights";
+    writeFile(bareRoot + "/bin/win32/nwmain.exe", "MZ");
+    writeFile(bareRoot + "/data/base.key", "vanilla");
+    Settings::setDataDir(QStringLiteral("neverwinter"), bareRoot);
+    writeFile(manifest, "{}");
+    FakeShell bareShell;
+    bareShell.gameId       = QStringLiteral("neverwinter");
+    bareShell.modsDirValue = mods;
+    bareShell.modelStore.append(shell.modelStore.at(0));
+    DeployFlow bareFlow(bareShell);
+    bareFlow.maybeDeployBeforeLaunch(QStringLiteral("neverwinter"), [] {});
+    check("with no prefix, nothing is written into the game folder",
+          !QFileInfo::exists(bareRoot + "/hak/mytextures.hak")
+              && !QFileInfo::exists(bareRoot + "/mytextures.hak"));
+
+    QFile::remove(manifest);
+    QFile::remove(resolveUserStatePath("deploy_manifest_modlist.fingerprint"));
+    QDir(resolveUserStatePath("deploy_backup_modlist")).removeRecursively();
+    QSettings().clear();
+    quietVramCheck();
+}
+
 // The shape that reported a clean deploy and changed nothing in game: a mod
 // that is ONE bare .archive, no folders at all, which is how most single-file
 // Cyberpunk mods ship. Mirrored where it sat, it landed at the install root,
@@ -2601,6 +2705,7 @@ int main(int argc, char **argv)
     testDeployFlowFillsSourceCustomFolder();
     testDeployFlowFillsGoldSrcAddonFolder();
     testDeployFlowPlacesWitcherMods();
+    testDeployFlowFilesNeverwinterModsByExtension();
     testDeployFlowOverlaysCyberpunkIntoItsInstallFolder();
     testPreLaunchDeployStandsDownUntilInstallStatusIsMeasured();
     testDeployFlowRoutesABareCyberpunkArchive();
