@@ -218,6 +218,151 @@ void testImportFlowReplacesTheListFromAnMO2File()
     check("a refused replace changes nothing", m.count() == 4 && shell.saves == 1);
 }
 
+// The umo import, end to end, against a replay of what umo 0.11.5 printed on
+// 2026-12-30 for the expanded-vanilla list after one real download - MOMW
+// Lua Settings, which momw hosts itself, so no Nexus account was involved -
+// and a replica of the archive-cache it left behind: one file, named with the
+// version umo appended, which the list's own data never mentions. The fake
+// `umo` on PATH prints that output verbatim; the records are the real ones,
+// trimmed to the fields the parser reads. With NRV_UMO_LIVE set, the real umo
+// on PATH is run instead and only what cannot change is asserted.
+void testImportFlowInstallsWhatUmoDownloaded()
+{
+    std::cout << "testImportFlowInstallsWhatUmoDownloaded\n";
+    const bool live = qEnvironmentVariableIsSet("NRV_UMO_LIVE");
+    QTemporaryDir tmp;
+    const QString cache   = tmp.filePath("cache/umomwd");
+    const QString archive = cache
+        + QStringLiteral("/archive-cache/MOMWLuaSettings/MOMWLuaSettings_4.9.1.archive");
+    writeFile(archive, QStringLiteral("stands in for the 7z umo fetched"));
+
+    // Two real records of expanded-vanilla: the one downloaded (a gitlab
+    // mod, whose url is its own page) and one that was not.
+    const QString dump = tmp.filePath("dump.json");
+    writeFile(dump, QStringLiteral(R"JSON([
+  {
+    "name": "Patch for Purists",
+    "url": "https://www.nexusmods.com/morrowind/mods/45096",
+    "category": "PatchesFixesandConsistency",
+    "dir": "PatchforPurists",
+    "slug": "patch-for-purists",
+    "download_info": [ { "direct_download": null, "file_name": "Patch for Purists",
+                         "extract_to": "PatchforPurists", "actions": [],
+                         "nexus_file_id": null, "pinned": false, "content_link": null } ],
+    "data_paths": [ "PatchforPurists" ],
+    "plugins": [ "Patch for Purists.esm" ],
+    "handler": "nexus",
+    "nexus_id": 45096,
+    "nexus_game": "morrowind"
+  },
+  {
+    "name": "MOMW Lua Settings",
+    "url": "https://modding-openmw.gitlab.io/momw-lua-settings/",
+    "category": "Tools",
+    "dir": "MOMWLuaSettings",
+    "slug": "momw-lua-settings",
+    "download_info": [ { "direct_download": null, "file_name": "MOMW Lua Settings",
+                         "extract_to": "MOMWLuaSettings", "actions": [],
+                         "nexus_file_id": null, "pinned": false, "content_link": null } ],
+    "data_paths": [ "MOMWLuaSettings/00 Core" ],
+    "plugins": [ "momw-lua-settings-EV.omwscripts" ],
+    "handler": "gitlab",
+    "nexus_id": null,
+    "nexus_game": "morrowind"
+  }
+])JSON"));
+
+    // `umo info` and `umo cache dump <list>`, as umo 0.11.5 prints them.
+    const QString bin = tmp.filePath("bin");
+    writeFile(bin + QStringLiteral("/umo"), QStringLiteral(
+        "#!/bin/sh\n"
+        "if [ \"$1\" = info ]; then\n"
+        "  printf \"Most of these paths can be updated by running 'umo reconfig' or by "
+        "editing the config at %1/conf/config.json\\n\"\n"
+        "  printf 'version:\\t\\tumo-0.11.5.post1.dev1+g95779599d\\n'\n"
+        "  printf 'cache dir:\\t\\t%2\\n'\n"
+        "  printf 'config dir:\\t\\t%1/conf\\n'\n"
+        "  printf 'basepath dir:\\t\\t%1/OpenMWMods\\n'\n"
+        "  printf 'tes3cmd executable:\\t%1/tes3cmd\\n'\n"
+        "  printf '\\nSupport for optional features:\\nimagemagick support:\\tyes\\n'\n"
+        "elif [ \"$1\" = cache ] && [ \"$2\" = dump ]; then\n"
+        "  [ \"$3\" = expanded-vanilla ] && cat '%3'\n"
+        "fi\n"
+        "exit 0\n").arg(tmp.path(), cache, dump));
+    QFile::setPermissions(bin + QStringLiteral("/umo"),
+                          QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner
+                              | QFileDevice::ReadGroup | QFileDevice::ExeGroup
+                              | QFileDevice::ReadOther | QFileDevice::ExeOther);
+    const QByteArray oldPath = qgetenv("PATH");
+    if (!live) qputenv("PATH", (bin + QLatin1Char(':') + QString::fromUtf8(oldPath)).toUtf8());
+
+    FakeShell shell;
+    shell.modsDirValue = tmp.filePath("library");
+    shell.textAnswer   = QStringLiteral("expanded-vanilla");
+    ImportFlow flow(shell);
+    flow.onImportFromUmo();
+
+    check("the modlist's name was asked once and remembered",
+          shell.textsAsked.size() == 1
+              && Settings::umoLastModlist() == QStringLiteral("expanded-vanilla"));
+    check("a new profile named after the list was offered, made and switched to",
+          shell.importTargetAsked == 1
+              && shell.newProfiles == QStringList{QStringLiteral("expanded-vanilla")}
+              && shell.switchedTo == 101,
+          shell.newProfiles.join(QLatin1Char('|')));
+    check("nothing was reported as wrong", shell.reports.isEmpty(),
+          shell.reports.isEmpty() ? QString() : shell.reports.first().second);
+    if (!live) {
+        // The downloaded one is listed under its own name; the missing one
+        // goes through a translated template, which this binary loads none
+        // of, so only its position and its greyed flag can be asserted.
+        check("the list shown is momw's, in its order, the missing one greyed",
+              shell.lastChoiceItems.size() == 2
+                  && shell.lastChoiceItems[1] == QStringLiteral("MOMW Lua Settings")
+                  && shell.lastChoiceAvailable == QList<bool>({false, true}),
+              shell.lastChoiceItems.join(QLatin1Char('|')));
+        check("and a note counts the one not downloaded",
+              shell.lastChoiceNotes.size() == 1);
+        check("exactly the downloaded archive was handed over, by its versioned name",
+              shell.installedArchives == QStringList{archive},
+              shell.installedArchives.join(QLatin1Char('|')));
+        check("with the mod's own page, a gitlab one here",
+              shell.installedArchiveUrls
+                  == QStringList{QStringLiteral("https://modding-openmw.gitlab.io/momw-lua-settings/")},
+              shell.installedArchiveUrls.join(QLatin1Char('|')));
+    } else {
+        check("live: at least one archive came back from the real cache",
+              !shell.installedArchives.isEmpty(), shell.installedArchives.join(QLatin1Char('|')));
+        check("live: MOMW Lua Settings is among them under umo's versioned name",
+              std::any_of(shell.installedArchives.begin(), shell.installedArchives.end(),
+                          [](const QString &p) {
+                              return p.contains(QStringLiteral("/MOMWLuaSettings/MOMWLuaSettings_"));
+                          }));
+    }
+    check("a status was shown at the end", !shell.statuses.isEmpty(),
+          shell.statuses.join(QLatin1Char('|')));
+
+    // Cancelling at the profile question installs nothing.
+    const int before = shell.installedArchives.size();
+    shell.importTargetAnswer = ImportTarget::Cancel;
+    flow.onImportFromUmo();
+    check("cancel at the profile question installs nothing",
+          shell.installedArchives.size() == before && shell.reports.isEmpty());
+
+    if (!live) {
+        // A list umo has not synced: it prints nothing, and that is said as
+        // "no such list", not as a broken install.
+        shell.importTargetAnswer = ImportTarget::NewProfile;
+        shell.textAnswer         = QStringLiteral("no-such-list");
+        flow.onImportFromUmo();
+        check("an unknown list is reported as unknown and installs nothing",
+              shell.reports.size() == 1 && shell.installedArchives.size() == before,
+              shell.reports.isEmpty() ? QString() : shell.reports.first().second);
+    }
+
+    qputenv("PATH", oldPath);
+}
+
 void testImportFlowRoutesANerevarineFileToTheLoader()
 {
     std::cout << "testImportFlowRoutesANerevarineFileToTheLoader\n";
@@ -2587,6 +2732,7 @@ int main(int argc, char **argv)
     testSniffAndBase();
     testImportFlowReplacesTheListFromAnMO2File();
     testImportFlowRoutesANerevarineFileToTheLoader();
+    testImportFlowInstallsWhatUmoDownloaded();
     testDeployFlowFingerprintAndQuietPaths();
     testLibraryFlowMovesFoldersAndRepointsRows();
     testDeployHintWaitsForTheInstallProbe();

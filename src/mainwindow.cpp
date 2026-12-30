@@ -4016,6 +4016,67 @@ int MainWindow::createNewModlistProfile(const QString &suggestedName)
     return idx;
 }
 
+// The three questions a flow may put to the user (window_shell.h). Plain
+// Qt dialogs; the flows decide what to do with the answers.
+
+QString MainWindow::askText(const QString &title, const QString &label,
+                            const QString &initial)
+{
+    bool ok = false;
+    const QString text =
+        QInputDialog::getText(this, title, label, QLineEdit::Normal, initial, &ok).trimmed();
+    return ok ? text : QString();
+}
+
+ImportTarget MainWindow::askImportTarget(const QString &title, const QString &body)
+{
+    QMessageBox box(this);
+    box.setWindowTitle(title);
+    box.setIcon(QMessageBox::Question);
+    box.setText(body);
+    auto *newBtn     = box.addButton(T("import_wabbajack_btn_new_profile"),
+                                     QMessageBox::ActionRole);
+    auto *replaceBtn = box.addButton(T("import_wabbajack_btn_replace"),
+                                     QMessageBox::DestructiveRole);
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(newBtn);
+    box.exec();
+    if (box.clickedButton() == newBtn)     return ImportTarget::NewProfile;
+    if (box.clickedButton() == replaceBtn) return ImportTarget::Replace;
+    return ImportTarget::Cancel;
+}
+
+QList<int> MainWindow::chooseFromList(const QString &title, const QString &header,
+                                      const QStringList &items, const QList<bool> &available,
+                                      const QStringList &notes, bool *cancelled)
+{
+    QDialog dlg(this);
+    dlg.setWindowTitle(title);
+    auto *lay = new QVBoxLayout(&dlg);
+    lay->addWidget(new QLabel(header, &dlg));
+    auto *list = new QListWidget(&dlg);
+    for (int i = 0; i < items.size(); ++i) {
+        const bool have = i < available.size() ? available[i] : true;
+        auto *it = new QListWidgetItem(items[i], list);
+        it->setFlags(have ? (it->flags() | Qt::ItemIsUserCheckable)
+                          : (it->flags() & ~Qt::ItemIsEnabled));
+        it->setCheckState(have ? Qt::Checked : Qt::Unchecked);
+    }
+    lay->addWidget(list, 1);
+    for (const QString &note : notes) lay->addWidget(new QLabel(note, &dlg));
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    lay->addWidget(bb);
+    const bool ok = dlg.exec() == QDialog::Accepted;
+    if (cancelled) *cancelled = !ok;
+    QList<int> picked;
+    if (!ok) return picked;
+    for (int i = 0; i < list->count(); ++i)
+        if (list->item(i)->checkState() == Qt::Checked) picked << i;
+    return picked;
+}
+
 
 bool MainWindow::addAndDetectGame(const QString &gameId, const QString &displayName)
 {

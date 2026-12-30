@@ -177,27 +177,21 @@ void ImportFlow::doImportWabbajack(const QString &path)
     // see if it works, and switch back to their daily-driver profile from
     // the toolbar without losing anything.
     if (m_shell.model().count() > 0 && m_shell.hasProfile()) {
-        QMessageBox box(m_shell.dialogParent());
-        box.setWindowTitle(T("import_wabbajack_title"));
-        box.setIcon(QMessageBox::Question);
-        box.setText(T("import_wabbajack_route_body"));
-        auto *newBtn = box.addButton(T("import_wabbajack_btn_new_profile"),
-                                     QMessageBox::ActionRole);
-        auto *replaceBtn = box.addButton(T("import_wabbajack_btn_replace"),
-                                         QMessageBox::DestructiveRole);
-        box.addButton(QMessageBox::Cancel);
-        box.setDefaultButton(newBtn);
-        box.exec();
-        if (box.clickedButton() == newBtn) {
+        switch (m_shell.askImportTarget(T("import_wabbajack_title"),
+                                        T("import_wabbajack_route_body"))) {
+        case ImportTarget::NewProfile: {
             // Suggest a name based on the .wabbajack filename.
             const QString suggest = QFileInfo(path).completeBaseName();
             const int idx = m_shell.createNewModlistProfile(suggest);
             if (idx < 0) return;
             m_shell.switchToModlistProfile(idx);
             // Fresh profile: the list is empty, no need to confirmReplace.
-        } else if (box.clickedButton() == replaceBtn) {
+            break;
+        }
+        case ImportTarget::Replace:
             if (!m_shell.confirmReplaceModList()) return;
-        } else {
+            break;
+        case ImportTarget::Cancel:
             return;
         }
     } else if (!m_shell.confirmReplaceModList()) {
@@ -675,8 +669,15 @@ void ImportFlow::doImportOpenMWConfig(const QString &cfgPath)
 
 namespace {
 
-// Run umo and give back stdout, or empty with `why` set. Short timeouts: both
-// commands are local and `info` does no network work.
+// Run umo and give back stdout, or empty with `why` set.
+//
+// `info` is not purely local, which is worth knowing: run against an umo that
+// has never been configured, it starts a Nexus SSO login and then asks for a
+// tes3cmd path (umo 0.11.5, measured 2026-12-30). Through QProcess the child's
+// stdin is closed, so it aborts at the first question instead of hanging, and
+// prints nothing this can parse - which lands on the documented-default path
+// below and says so. The timeout is sized for that round trip rather than for
+// a local read.
 QString runUmo(const QStringList &args, QString *why)
 {
     QProcess proc;
@@ -719,8 +720,6 @@ QString findArchive(const QString &archiveCacheDir, const QString &relPath)
 
 void ImportFlow::onImportFromUmo()
 {
-    QWidget *parent = m_shell.dialogParent();
-
     // 1. Where umo keeps things. If umo cannot be run we carry on with its
     //    documented default rather than stopping: the cache may well be
     //    there even when the program is not on PATH (an AppImage install).
@@ -732,41 +731,41 @@ void ImportFlow::onImportFromUmo()
 
     const QString archiveCache = paths.archiveCacheDir();
     if (archiveCache.isEmpty() || !QDir(archiveCache).exists()) {
-        ui::warn(parent, T("umo_title"),
-                 T("umo_no_cache").arg(QDir::toNativeSeparators(archiveCache),
-                                       why.isEmpty() ? T("umo_not_found") : why));
+        m_shell.reportResult(T("umo_title"),
+                             T("umo_no_cache").arg(QDir::toNativeSeparators(archiveCache),
+                                                   why.isEmpty() ? T("umo_not_found") : why),
+                             /*warning=*/true);
         return;
     }
 
     // 2. Which modlist. umo exposes its local list names only to shell
     //    completion, not as a command, so this asks rather than guesses at a
     //    listing CLI that may not exist.
-    bool ok = false;
-    const QString last = Settings::umoLastModlist();
-    const QString modlist = QInputDialog::getText(
-        parent, T("umo_title"), T("umo_which_list"), QLineEdit::Normal, last, &ok)
-                                .trimmed();
-    if (!ok || modlist.isEmpty()) return;
+    const QString modlist =
+        m_shell.askText(T("umo_title"), T("umo_which_list"), Settings::umoLastModlist());
+    if (modlist.isEmpty()) return;
     Settings::setUmoLastModlist(modlist);
 
     // 3. What is in it.
     const QString dumpOut =
         runUmo({QStringLiteral("cache"), QStringLiteral("dump"), modlist}, &why);
     if (!why.isEmpty()) {
-        ui::warn(parent, T("umo_title"), why);
+        m_shell.reportResult(T("umo_title"), why, /*warning=*/true);
         return;
     }
     QString parseErr;
     const QList<umo_cache::Mod> mods =
         umo_cache::parseDump(dumpOut.toUtf8(), &parseErr);
     if (!parseErr.isEmpty()) {
-        ui::warn(parent, T("umo_title"), T("umo_bad_dump").arg(parseErr));
+        m_shell.reportResult(T("umo_title"), T("umo_bad_dump").arg(parseErr),
+                             /*warning=*/true);
         return;
     }
     if (mods.isEmpty()) {
         // umo prints nothing for a name it has not synced. That is a typo or
         // an un-synced list, not a broken install, and it says which.
-        ui::info(parent, T("umo_title"), T("umo_no_such_list").arg(modlist));
+        m_shell.reportResult(T("umo_title"), T("umo_no_such_list").arg(modlist),
+                             /*warning=*/false);
         return;
     }
 
@@ -781,66 +780,46 @@ void ImportFlow::onImportFromUmo()
     for (const umo_cache::Pick &p : picks)
         if (!p.complete) ++missing;
     if (picks.isEmpty()) {
-        ui::info(parent, T("umo_title"), T("umo_nothing_downloadable").arg(modlist));
+        m_shell.reportResult(T("umo_title"), T("umo_nothing_downloadable").arg(modlist),
+                             /*warning=*/false);
         return;
     }
 
     // 5. Where it should land. Offered the same way the Wabbajack import
     //    offers it, and for the same reason: trying a list should not cost
     //    you the list you play. A new profile is the default.
-    {
-        QMessageBox box(parent);
-        box.setWindowTitle(T("umo_title"));
-        box.setIcon(QMessageBox::Question);
-        box.setText(T("umo_route_body").arg(modlist));
-        auto *newBtn = box.addButton(T("import_wabbajack_btn_new_profile"),
-                                     QMessageBox::ActionRole);
-        auto *replaceBtn = box.addButton(T("import_wabbajack_btn_replace"),
-                                         QMessageBox::DestructiveRole);
-        box.addButton(QMessageBox::Cancel);
-        box.setDefaultButton(newBtn);
-        box.exec();
-        if (box.clickedButton() == newBtn) {
-            const int idx = m_shell.createNewModlistProfile(modlist);
-            if (idx < 0) return;
-            m_shell.switchToModlistProfile(idx);
-        } else if (box.clickedButton() == replaceBtn) {
-            if (!m_shell.confirmReplaceModList()) return;
-        } else {
-            return;
-        }
+    switch (m_shell.askImportTarget(T("umo_title"), T("umo_route_body").arg(modlist))) {
+    case ImportTarget::NewProfile: {
+        const int idx = m_shell.createNewModlistProfile(modlist);
+        if (idx < 0) return;
+        m_shell.switchToModlistProfile(idx);
+        break;
+    }
+    case ImportTarget::Replace:
+        if (!m_shell.confirmReplaceModList()) return;
+        break;
+    case ImportTarget::Cancel:
+        return;
     }
     if (!m_shell.ensureModsDirForActiveProfile()) return;
 
     // 6. Which of them. Everything present is ticked; anything umo has not
     //    downloaded is shown greyed and unticked rather than hidden, so the
     //    list the user sees is the list momw published.
-    QDialog dlg(parent);
-    dlg.setWindowTitle(T("umo_title"));
-    auto *lay = new QVBoxLayout(&dlg);
-    lay->addWidget(new QLabel(T("umo_pick_header").arg(modlist), &dlg));
-    auto *list = new QListWidget(&dlg);
+    QStringList items;
+    QList<bool> available;
     for (const umo_cache::Pick &p : picks) {
-        const bool have = p.complete;
-        auto *it = new QListWidgetItem(
-            have ? p.mod.name
-                 : T("umo_pick_missing").arg(p.mod.name), list);
-        it->setFlags(have ? (it->flags() | Qt::ItemIsUserCheckable)
-                          : (it->flags() & ~Qt::ItemIsEnabled));
-        it->setCheckState(have ? Qt::Checked : Qt::Unchecked);
-        if (!p.mod.category.isEmpty()) it->setToolTip(p.mod.category);
+        items << (p.complete ? p.mod.name : T("umo_pick_missing").arg(p.mod.name));
+        available << p.complete;
     }
-    lay->addWidget(list, 1);
-    if (missing > 0)
-        lay->addWidget(new QLabel(T("umo_pick_missing_note").arg(missing), &dlg));
-    if (!askedUmo)
-        lay->addWidget(new QLabel(T("umo_guessed_cache"), &dlg));
-    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
-                                    &dlg);
-    QObject::connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    QObject::connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    lay->addWidget(bb);
-    if (dlg.exec() != QDialog::Accepted) return;
+    QStringList notes;
+    if (missing > 0) notes << T("umo_pick_missing_note").arg(missing);
+    if (!askedUmo)   notes << T("umo_guessed_cache");
+    bool cancelled = false;
+    const QList<int> picked = m_shell.chooseFromList(
+        T("umo_title"), T("umo_pick_header").arg(modlist), items, available, notes,
+        &cancelled);
+    if (cancelled) return;
 
     // 7. Hand them over IN LIST ORDER. The order is most of why a curated
     //    modlist is worth using, and rebuilding it by hand afterwards is the
@@ -848,8 +827,8 @@ void ImportFlow::onImportFromUmo()
     //    cache is left exactly as it was.
     m_shell.undo()->pushUndo();
     int sent = 0;
-    for (int i = 0; i < picks.size(); ++i) {
-        if (list->item(i)->checkState() != Qt::Checked) continue;
+    for (int i : picked) {
+        if (i < 0 || i >= picks.size() || !picks[i].complete) continue;
         const umo_cache::Pick &p = picks[i];
         const QString page =
             umo_cache::isUsableModPageUrl(p.mod.url) ? p.mod.url : QString();

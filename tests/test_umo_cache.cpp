@@ -103,14 +103,25 @@ void testArchivePathUsesBothNames()
               == QStringLiteral("JammingsOff/Jammingsoff.archive"),
           archiveRelPath(QStringLiteral("Jammings Off"),
                          QStringLiteral("Jammings_off")));
-    check("a version goes before the extension, as umo writes it",
+    // The version is appended as it came, dots included: helper.py writes
+    // f"{a}_{version}.archive", and the file umo 0.11.5 really put down for
+    // MOMW Lua Settings is MOMWLuaSettings_4.9.1.archive (2026-12-30).
+    check("a version goes before the extension, unsanitized, as umo writes it",
           archiveRelPath(QStringLiteral("Patch for Purists"),
                          QStringLiteral("Patch for Purists"),
                          QStringLiteral("4.0.1"))
-              == QStringLiteral("PatchforPurists/PatchforPurists_401.archive"),
+              == QStringLiteral("PatchforPurists/PatchforPurists_4.0.1.archive"),
           archiveRelPath(QStringLiteral("Patch for Purists"),
                          QStringLiteral("Patch for Purists"),
                          QStringLiteral("4.0.1")));
+    check("the real one: MOMW Lua Settings at 4.9.1",
+          archiveRelPath(QStringLiteral("MOMW Lua Settings"),
+                         QStringLiteral("MOMW Lua Settings"),
+                         QStringLiteral("4.9.1"))
+              == QStringLiteral("MOMWLuaSettings/MOMWLuaSettings_4.9.1.archive"),
+          archiveRelPath(QStringLiteral("MOMW Lua Settings"),
+                         QStringLiteral("MOMW Lua Settings"),
+                         QStringLiteral("4.9.1")));
     // Never a path that would point at the archive-cache root itself.
     check("an empty mod name gives nothing, not a bare file",
           archiveRelPath(QString(), QStringLiteral("x")).isEmpty());

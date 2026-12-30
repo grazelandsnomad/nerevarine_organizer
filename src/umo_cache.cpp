@@ -54,9 +54,14 @@ QString archiveRelPath(const QString &modName, const QString &fileName,
     const QString dir  = sanitize(modName);
     const QString base = sanitize(fileName);
     if (dir.isEmpty() || base.isEmpty()) return {};
+    // The version is NOT sanitized: helper.py's download_paths writes
+    // f"{a}_{version}.archive" with the version as it came, and the real
+    // thing on disk is MOMWLuaSettings/MOMWLuaSettings_4.9.1.archive, dots
+    // and all (umo 0.11.5, 2026-12-30). Earlier this stripped them, which
+    // would have named a file that never exists.
     const QString tail = version.isEmpty()
                              ? QString()
-                             : QStringLiteral("_") + sanitize(version);
+                             : QStringLiteral("_") + version;
     return dir + QLatin1Char('/') + base + tail + QStringLiteral(".archive");
 }
 

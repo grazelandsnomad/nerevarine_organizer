@@ -266,6 +266,12 @@ private slots:
     // New empty profile (profile menu, Wabbajack-into-new-profile flow).
     // Returns the new index, or -1 if cancelled / bad name. Does NOT switch.
     int  createNewModlistProfile(const QString &suggestedName = QString()) override;
+    QString      askText(const QString &title, const QString &label,
+                         const QString &initial) override;
+    ImportTarget askImportTarget(const QString &title, const QString &body) override;
+    QList<int>   chooseFromList(const QString &title, const QString &header,
+                                const QStringList &items, const QList<bool> &available,
+                                const QStringList &notes, bool *cancelled) override;
     // Make sure the active profile has a modsDir before installing into it;
     // fires the "where to store this profile's mods?" prompt when empty. True if
     // a dir exists after, false on cancel. No-op when set.
