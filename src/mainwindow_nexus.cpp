@@ -289,7 +289,7 @@ void MainWindow::handleNxmUrl(const QString &url)
     }
     const QString  game    = parsed->game;
     const int      modId   = parsed->modId;
-    const int      fileId  = parsed->fileId;
+    const qint64   fileId  = parsed->fileId;
     const QString &key     = parsed->key;
     const QString &expires = parsed->expires;
 
@@ -1169,7 +1169,7 @@ void MainWindow::onFileListFetched(const QUuid &rowKey,
     if (!sel) return;
     item = replyRow(rowKey, "file picker");
     if (!item) return;
-    const int     fileId = sel->data(Qt::UserRole).toInt();
+    const qint64  fileId = sel->data(Qt::UserRole).toLongLong();
     const QString md5    = sel->data(Qt::UserRole + 1).toString();
     const qint64  sz     = sel->data(Qt::UserRole + 2).toLongLong();
     const QString cat    = sel->data(Qt::UserRole + 3).toString();

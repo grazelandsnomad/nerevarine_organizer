@@ -1508,7 +1508,7 @@ void MainWindow::applyInstalledStateToStrandedPlaceholder(
 
 
 
-void MainWindow::onExpectedChecksumFetched(const QUuid &row, int fileId,
+void MainWindow::onExpectedChecksumFetched(const QUuid &row, qint64 fileId,
                                             const QString &fileName, const QString &md5,
                                             qint64 sizeBytes)
 {

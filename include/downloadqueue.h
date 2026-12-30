@@ -87,7 +87,7 @@ public:
     // Full pipeline: fetch the CDN link from the Nexus API, then enqueue it.
     // `key`/`expires` are the signed nxms:// params from premium CDN links;
     // empty for the free-tier flow.
-    void fetchDownloadLink(const QString &game, int modId, int fileId,
+    void fetchDownloadLink(const QString &game, int modId, qint64 fileId,
                            const QString &key, const QString &expires,
                            const QUuid &row);
 

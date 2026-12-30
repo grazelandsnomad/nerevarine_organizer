@@ -49,11 +49,12 @@ ConflictMap scanConflicts(QList<ConflictScanInput>           mods,
                 all[dests.value(rel, rel)].append({m.modLabel, root, QString()});
 
                 // Peek inside .bsa so packed assets show up alongside loose
-                // files. listTes3BsaFiles returns empty for non-TES3 BSAs
-                // (Skyrim/Oblivion/Fallout); the inspector ignores those.
+                // files - Morrowind's, and Oblivion's, Fallout's and
+                // Skyrim's too. A Fallout 4 .ba2 is a different container
+                // and still lists nothing.
                 if (rel.endsWith(QStringLiteral(".bsa"))) {
                     const QString bsaName = QFileInfo(full).fileName();
-                    for (const QString &inner : bsa::listTes3BsaFiles(full)) {
+                    for (const QString &inner : bsa::listBsaFiles(full)) {
                         if (cancel->load()) return {};
                         if (!inner.isEmpty())
                             all[inner].append({m.modLabel, root, bsaName});

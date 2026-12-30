@@ -28,6 +28,11 @@ endfunction()
 #   test_store_scan             Heroic/GOG/Steam detection, title normalisation
 #   test_skse                   script-extender plugins against the installed game
 #   test_kid                    configs a distributor no longer reads in Data/
+#   test_conflict_scan          which mods provide the same file, loose and
+#                               packed, keyed by where the deploy lands it
+#   test_helpers                the small pure helpers: caseless paths, Nexus
+#                               folder stems, an engine's load-order file, the
+#                               AppImage env scrub, the reboot heuristic
 #   test_save_check             whether the save behind Continue can still load
 #   test_game_visibility        which added games the dropdown leaves out
 #   test_download_watch         catching a manual download
@@ -90,6 +95,8 @@ set(UNIT_TESTS
     test_store_scan
     test_skse
     test_kid
+    test_conflict_scan
+    test_helpers
     test_vram_check
     test_save_check
     test_game_visibility

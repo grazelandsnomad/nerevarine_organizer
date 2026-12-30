@@ -153,7 +153,7 @@ static void testFilesList()
               std::none_of(l.begin(), l.end(),
                            [](const auto &f) { return f.fileId == 7001 || f.fileId == 7002; }));
         check("the survivor knows every upload it replaces",
-              l.size() > 0 && l[0].replaces == QList<int>({7001, 7002, 8001}));
+              l.size() > 0 && l[0].replaces == QList<qint64>({7001, 7002, 8001}));
         check("a file in no chain replaces nothing",
               l.size() > 1 && l[1].replaces.isEmpty());
     }
@@ -210,7 +210,7 @@ static void testFilesListSuccession()
     })");
     const auto *head = byId(gaps, 300);
     check("deleted and listed ancestors all lead to the current file",
-          gaps.size() == 1 && head && head->replaces == QList<int>({50, 100, 200}),
+          gaps.size() == 1 && head && head->replaces == QList<qint64>({50, 100, 200}),
           head ? QString::number(head->replaces.size()) : QStringLiteral("no 300"));
 
     // A chain that runs on into a file the page no longer lists ends at the
@@ -224,7 +224,7 @@ static void testFilesListSuccession()
     })");
     const auto *f400 = byId(tail, 400);
     check("the head is the last listed file, not the end of the chain",
-          f400 && f400->replaces == QList<int>({390}));
+          f400 && f400->replaces == QList<qint64>({390}));
 
     const auto viaUnlisted = parse(R"({
         "files": [ { "file_id": 1, "name": "Mod", "category_name": "MAIN" } ],
@@ -234,7 +234,7 @@ static void testFilesListSuccession()
         ]
     })");
     const auto *f1 = byId(viaUnlisted, 1);
-    check("a cycle through an unlisted file ends", f1 && f1->replaces == QList<int>({9}));
+    check("a cycle through an unlisted file ends", f1 && f1->replaces == QList<qint64>({9}));
 
     const auto listedCycle = parse(R"({
         "files": [

@@ -110,7 +110,7 @@ void NexusController::fetchFileList(const QUuid &row,
 
 void NexusController::fetchExpectedChecksum(const QUuid &row,
                                             const QString &game,
-                                            int modId, int fileId)
+                                            int modId, qint64 fileId)
 {
     if (!m_client->hasApiKey() || row.isNull()) return;
     QNetworkReply *reply = m_client->requestModFiles(game, modId);
