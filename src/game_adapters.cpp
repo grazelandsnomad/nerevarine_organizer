@@ -2868,6 +2868,13 @@ public:
 // up will undo each other.
 class MassEffectAndromedaAdapter : public GameAdapter {
 public:
+    // The release audit caught this one claiming the opposite. "(experimental)"
+    // is the weakest claim this app makes and it is the right one here: no
+    // deploy has ever been run against this game, and for the .fbmod every mod
+    // for it ships as, one cannot usefully be - see above. Grand Theft Auto V
+    // Enhanced, whose engine reads no loose file for the same kind of reason,
+    // says the same thing, and so should this.
+    bool    deployProven() const override { return false; }
     // Lowercase, like every other id here: an id IS the Nexus section by
     // default and the profile key on disk, and Nexus's is masseffectandromeda.
     // Spelled with a capital E, an incoming nxm:// link for this game would

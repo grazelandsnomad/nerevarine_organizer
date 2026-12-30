@@ -3294,7 +3294,7 @@ static void testDeployProvenMarksOnlyTheUntriedGames()
     static const char *kReadOffDisk[] = {
         "sekiro", "eldenring", "silenthillf", "silenthill2", "ghostrunner2",
         "horizonzerodawn", "yakuzakiwami", "starcrawlers",
-        "starcrawlerschimera", "masseffectandromeda",
+        "starcrawlerschimera",
     };
     QStringList notRead;
     for (const char *id : kReadOffDisk) {
@@ -3303,6 +3303,24 @@ static void testDeployProvenMarksOnlyTheUntriedGames()
     }
     check("the ones read off a real install are not called experimental",
           notRead.isEmpty(), notRead.join(QStringLiteral(", ")));
+
+    // And the third case, which was in the list above until the 0.79 audit
+    // asked what the label is for. Its layout WAS read off the install, so by
+    // the rule above it should be proven - but the label is about the deploy,
+    // not the layout, and Frostbite reads no loose file: the .fbmod every mod
+    // for this game ships as does nothing whatsoever when deployed. There is
+    // no deploy here worth proving, so the entry says "(experimental)" and the
+    // release note says why. It keeps its own group rather than being dropped
+    // from the test, so that the exception is visible and has to be argued
+    // with rather than merely edited.
+    static const char *kReadOffDiskButNothingToProve[] = {"masseffectandromeda"};
+    QStringList overclaiming;
+    for (const char *id : kReadOffDiskButNothingToProve) {
+        const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(id));
+        if (!a || a->deployProven()) overclaiming << QLatin1String(id);
+    }
+    check("a game whose mods the deploy cannot use says experimental anyway",
+          overclaiming.isEmpty(), overclaiming.join(QStringLiteral(", ")));
     QStringList missing, wrong;
     for (const char *id : kUntried) {
         const GameAdapter *a = GameAdapterRegistry::find(QString::fromLatin1(id));
