@@ -11,8 +11,12 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QList>
+#include <QPair>
 #include <QTemporaryDir>
 
+#include <algorithm>
 #include <cstring>
 #include <iostream>
 
@@ -421,6 +425,207 @@ static void br_testAbsurdFileCount()
     check("huge fileCount → empty, no OOM", got.isEmpty());
 }
 
+// ===== TES4+ BSA (Oblivion, Fallout 3/NV, Skyrim, Skyrim SE) =====
+
+static QByteArray br_u64le(quint64 v)
+{
+    QByteArray b(8, '\0');
+    std::memcpy(b.data(), &v, 8);
+    return b;
+}
+
+// A "BSA\0" archive of `version` holding `folders` (folder name -> file
+// names). No file data: like the TES3 fixture, the reader never reads any.
+// The folder-record offsets are computed the way the format really writes
+// them - absolute, plus totalFileNameLength - so the fixture is a fair
+// stand-in even though the reader walks the blocks in order instead.
+static QByteArray br_buildTes4Bsa(quint32 version,
+                                  const QList<QPair<QString, QStringList>> &folders,
+                                  quint32 flags = 0x3)
+{
+    quint32 fileCount = 0, totalFolderNameLength = 0, totalFileNameLength = 0;
+    for (const auto &fo : folders) {
+        fileCount += quint32(fo.second.size());
+        totalFolderNameLength += quint32(fo.first.toLatin1().size() + 1);
+        for (const QString &n : fo.second)
+            totalFileNameLength += quint32(n.toLatin1().size() + 1);
+    }
+    const int recordSize = (version == 105) ? 24 : 16;
+    const quint32 blocksStart =
+        36 + quint32(folders.size()) * quint32(recordSize);
+
+    // Where each folder's FILE RECORDS begin, absolute.
+    QList<quint32> fileRecordAt;
+    quint32        at = blocksStart;
+    for (const auto &fo : folders) {
+        if (flags & 0x1) at += quint32(1 + fo.first.toLatin1().size() + 1);
+        fileRecordAt << at;
+        at += quint32(fo.second.size()) * 16;
+    }
+
+    QByteArray out;
+    out += QByteArrayLiteral("BSA\0");
+    out += br_u32le(version);
+    out += br_u32le(36);                      // folder records start here
+    out += br_u32le(flags);
+    out += br_u32le(quint32(folders.size()));
+    out += br_u32le(fileCount);
+    out += br_u32le(totalFolderNameLength);
+    out += br_u32le(totalFileNameLength);
+    out += br_u32le(0);                       // file flags
+
+    for (int i = 0; i < folders.size(); ++i) {
+        out += br_u64le(0x1122334455667788ULL);                 // name hash
+        out += br_u32le(quint32(folders[i].second.size()));     // count
+        if (version == 105) {
+            out += br_u32le(0);                                 // padding
+            out += br_u64le(fileRecordAt[i] + totalFileNameLength);
+        } else {
+            out += br_u32le(fileRecordAt[i] + totalFileNameLength);
+        }
+    }
+
+    for (const auto &fo : folders) {
+        if (flags & 0x1) {
+            const QByteArray name = fo.first.toLatin1();
+            out += char(name.size() + 1);     // bzstring: length counts the null
+            out += name;
+            out += '\0';
+        }
+        for (int i = 0; i < fo.second.size(); ++i) {
+            out += br_u64le(0x99AABBCCDDEEFF00ULL);  // name hash
+            out += br_u32le(0);                      // size
+            out += br_u32le(0);                      // offset
+        }
+    }
+
+    if (flags & 0x2)
+        for (const auto &fo : folders)
+            for (const QString &n : fo.second) { out += n.toLatin1(); out += '\0'; }
+
+    return out;
+}
+
+// Every generation lists, and the file paths come back in the same shape the
+// loose-file side uses: folder joined to name, forward slashes, lowercased.
+// The two record sizes are the whole reason this is version-aware - read a
+// 105 archive with 104's 16-byte folder records and every count after the
+// first is garbage.
+static void br_testTes4EveryVersionLists()
+{
+    std::cout << "testTes4EveryVersionLists\n";
+    QTemporaryDir dir;
+    const QList<QPair<QString, QStringList>> folders{
+        {QStringLiteral("meshes\\architecture"),
+         {QStringLiteral("wall.nif"), QStringLiteral("Roof.NIF")}},
+        {QStringLiteral("strings"), {QStringLiteral("skyrim_english.STRINGS")}},
+    };
+    const QStringList want{QStringLiteral("meshes/architecture/wall.nif"),
+                           QStringLiteral("meshes/architecture/roof.nif"),
+                           QStringLiteral("strings/skyrim_english.strings")};
+
+    for (quint32 v : {103U, 104U, 105U}) {
+        const QString path = br_writeBsa(dir, QStringLiteral("v%1.bsa").arg(v),
+                                         br_buildTes4Bsa(v, folders));
+        const QStringList got = bsa::listBsaFiles(path);
+        check(qPrintable(QStringLiteral("version %1 lists every file, folder and all")
+                             .arg(v)),
+              got == want, got.join(QLatin1Char(',')));
+    }
+
+    // A TES3 archive through the same door: the dispatcher reads the magic,
+    // not the caller's expectation.
+    const QString tes3 = br_writeBsa(dir, "morrowind.bsa",
+                                     br_buildTes3Bsa({"meshes\\x\\Thing.NIF"}));
+    check("and a Morrowind archive still lists through the same call",
+          bsa::listBsaFiles(tes3) == QStringList{QStringLiteral("meshes/x/thing.nif")},
+          bsa::listBsaFiles(tes3).join(QLatin1Char(',')));
+    // The Morrowind-only entry point keeps refusing a Skyrim archive, which
+    // is what lets the OpenMW side notice one in a Morrowind mod folder.
+    check("while the TES3-only reader refuses a TES4 one",
+          bsa::listTes3BsaFiles(br_writeBsa(dir, "sse.bsa",
+                                            br_buildTes4Bsa(105, folders)))
+              .isEmpty());
+}
+
+static void br_testTes4Edges()
+{
+    std::cout << "testTes4Edges\n";
+    QTemporaryDir dir;
+    const QList<QPair<QString, QStringList>> one{
+        {QStringLiteral("textures"), {QStringLiteral("a.dds")}}};
+
+    // Flag 0x2 off: the archive carries no names, which is the one thing
+    // this reader wants. Nothing is guessed from the hashes.
+    check("an archive with no file-name table lists nothing",
+          bsa::listBsaFiles(br_writeBsa(dir, "nonames.bsa",
+                                        br_buildTes4Bsa(104, one, /*flags=*/0x1)))
+              .isEmpty());
+    // Flag 0x1 off: no folder names, so the files are at the root. Rare, but
+    // the format allows it and the names are still there to read.
+    check("with no folder names the files list bare",
+          bsa::listBsaFiles(br_writeBsa(dir, "nofolders.bsa",
+                                        br_buildTes4Bsa(104, one, /*flags=*/0x2)))
+              == QStringList{QStringLiteral("a.dds")},
+          bsa::listBsaFiles(br_writeBsa(dir, "nofolders.bsa",
+                                        br_buildTes4Bsa(104, one, 0x2)))
+              .join(QLatin1Char(',')));
+
+    QByteArray blob = br_buildTes4Bsa(104, one);
+    blob.truncate(blob.size() - 3);
+    check("a truncated archive lists nothing and does not crash",
+          bsa::listBsaFiles(br_writeBsa(dir, "cut.bsa", blob)).isEmpty());
+
+    QByteArray badVer = br_buildTes4Bsa(104, one);
+    std::memcpy(badVer.data() + 4, br_u32le(2).constData(), 4);
+    check("an unknown version is refused rather than guessed at",
+          bsa::listBsaFiles(br_writeBsa(dir, "v2.bsa", badVer)).isEmpty());
+
+    // fileCount says more files than the folder records account for.
+    QByteArray liar = br_buildTes4Bsa(104, one);
+    std::memcpy(liar.data() + 20, br_u32le(9).constData(), 4);
+    check("a header that disagrees with its folder records is refused",
+          bsa::listBsaFiles(br_writeBsa(dir, "liar.bsa", liar)).isEmpty());
+
+    // An absurd count must not make it allocate for it.
+    QByteArray huge = br_buildTes4Bsa(104, one);
+    std::memcpy(huge.data() + 16, br_u32le(0xFFFFFFFFU).constData(), 4);
+    check("an absurd folder count is refused, no OOM",
+          bsa::listBsaFiles(br_writeBsa(dir, "huge.bsa", huge)).isEmpty());
+
+    check("a Fallout 4 .ba2 is not a BSA and says so by listing nothing",
+          bsa::listBsaFiles(br_writeBsa(dir, "f4.ba2",
+                                        QByteArrayLiteral("BTDX") + QByteArray(40, '\0')))
+              .isEmpty());
+    check("and a missing file is empty, not an error",
+          bsa::listBsaFiles("/definitely/not/here.bsa").isEmpty());
+}
+
+// The real thing, when the real thing is here: Skyrim's own Interface
+// archive is a version-105 BSA holding the English string tables, which is
+// exactly the case the translation check needs this reader for.
+static void br_testTes4AgainstTheInstalledSkyrim()
+{
+    std::cout << "testTes4AgainstTheInstalledSkyrim\n";
+    const QString path = QStringLiteral(
+        "/mnt/nvme_4TB/SteamLibrary/steamapps/common/"
+        "Skyrim Special Edition/Data/Skyrim - Interface.bsa");
+    if (!QFileInfo::exists(path)) {
+        std::cout << "  (skipped: no Skyrim install here)\n";
+        return;
+    }
+    const QStringList got = bsa::listBsaFiles(path);
+    check("the real archive lists a plausible number of files", got.size() > 10,
+          QString::number(got.size()));
+    check("including the English string table the translation check looks for",
+          got.contains(QStringLiteral("strings/skyrim_english.strings")),
+          got.filter(QStringLiteral("strings/")).join(QLatin1Char(',')).left(200));
+    check("every path is relative, forward-slashed and lowercased",
+          std::none_of(got.begin(), got.end(), [](const QString &p) {
+              return p.contains('\\') || p != p.toLower() || p.startsWith('/');
+          }));
+}
+
 static void run_bsa_reader()
 {
     br_testHappyPath();
@@ -434,6 +639,9 @@ static void run_bsa_reader()
     br_testNameOffsetOutOfRange();
     br_testHashOffsetTooSmall();
     br_testAbsurdFileCount();
+    br_testTes4EveryVersionLists();
+    br_testTes4Edges();
+    br_testTes4AgainstTheInstalledSkyrim();
 }
 
 // ===== master_satisfaction =====

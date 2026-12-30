@@ -96,11 +96,12 @@ Facts gather(const QList<ModInput> &mods, const QList<TranslationPair> &pairs,
 const QHash<QString, QString> &frameworkDlls();
 
 // One plugin as this check sees it: its file name, the records it overrides,
-// and the masters it declares.
+// the masters it declares, and whether the game will load it at all.
 struct PluginFacts {
     QString       file;
     QSet<QString> overrides;
     QStringList   masters;      // as declared, in order
+    bool          inGame = true; // false: the deploy holds it back (see below)
 };
 
 // Variants among one mod's plugins: pairs overriding at least `minShared`
@@ -110,6 +111,16 @@ struct PluginFacts {
 // whatever the overlap. That is not a heuristic: a plugin cannot load without
 // its masters, so the two can never be alternatives to each other, and
 // telling the user to "keep one" would stop the game loading.
+//
+// A plugin the game will not load (`inGame` false) is not paired either, for
+// the same reason the missing-masters diamond asks the load order and not the
+// mod folder (master_satisfaction::carriedBy): a plugin the deploy holds back
+// is not in the game, so two of them cannot both be active and there is
+// nothing to keep one of. The Spanish translation of JK's Interiors Patch
+// Collection is the case that exposed it - it ships all 556 patches of the
+// collection flat where the installer had chosen 51, so 508 landed in Data for
+// mods that are not installed, and the check reported 67 pairs of them. One
+// pair was real.
 //
 // The name test below catches the pairs that say "patch" out loud; this one
 // catches the far larger set that does not. Fallout 4 previs patches are the

@@ -2,6 +2,7 @@
 
 #include "fomod_choices.h"
 #include "fomod_hint.h"
+#include "game_dlc.h"
 #include "mod_aliases.h"
 #include "mod_match.h"
 #include "nxmurl.h"
@@ -198,6 +199,20 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
     // decided - and a stored pick does not overrule them.
     const auto decidedOption = [&](int si, int gi, int pi) {
         return verdicts[si][gi][pi].fromFacts;
+    };
+
+    // A heading made out of an option: FOMOD has no separator, so authors
+    // write one as an option called "INSTRUCTIONS" or "--- READ ME ---" with
+    // nothing attached to it. Its prose is addressed to the reader, not a
+    // description of files, so every pass that reads an option's words for
+    // the mod it is for has to walk past it - and nothing it installs can be
+    // installed for nothing, so there is no tick here worth correcting
+    // either. Both halves count: an option called "Notice" that ships files
+    // is an ordinary option with an odd name.
+    const auto isNoticeRow = [&](int si, int gi, int pi) {
+        const FomodPlugin &p = steps[si].groups[gi].plugins[pi];
+        return fomod::isNoticeOption(p.name)
+            && p.files.isEmpty() && p.folders.isEmpty();
     };
     QSet<quint64> decidedGroups;   // (si<<16)|gi: the group's start is the installer's answer
     QSet<quint64> touchedGroups;   // (si<<16)|gi: an exclusive group with a decided option
@@ -918,6 +933,15 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                 perPlugin.reserve(group.plugins.size());
                 for (int pi = 0; pi < group.plugins.size(); ++pi) {
                     const FomodPlugin &plugin = group.plugins[pi];
+                    // The Optimization Patches Collection's INSTRUCTIONS row
+                    // ends its prose on the collection's own article and mod
+                    // page, and reading those as the mod the option is for
+                    // labelled it "INSTRUCTIONS is not installed in this
+                    // modlist" (2026-12-27).
+                    if (isNoticeRow(si, gi, pi)) {
+                        perPlugin.append(QList<NexusModRef>{});
+                        continue;
+                    }
                     const QList<NexusModRef> &cited = facts[si][gi][pi].cited;
                     perPlugin.append(cited);
                     for (const NexusModRef &ref : cited) {
@@ -951,6 +975,7 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     // has none of them; one present mod is reason enough for
                     // the option to exist.
                     QString     present;
+                    QString     presentRow;   // the modlist's own spelling, when found by name
                     QStringList missing;
                     for (const NexusModRef &ref : cited) {
                         const QString key = ref.game.toLower() + u'/'
@@ -962,6 +987,34 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                             missing.clear();
                             break;
                         }
+                        // The key set is built from rows that recorded a
+                        // Nexus URL, so a mod installed from a hand-dropped
+                        // archive is in the list and not in the keys, and
+                        // was reported "not installed" over the user's own
+                        // row (2026-12-30). The label is the best name this
+                        // pass has for the cited mod; it is tried against the
+                        // modlist the way Pass C tries an option's name,
+                        // under Pass C's guard - the installer's own
+                        // vocabulary ("Core", "Main Files") names nobody's
+                        // mod - and anchored the same way.
+                        if (label.length() >= 4 && !fomod::isGenericInstallerWord(label)) {
+                            QString row = mod_match::installedUnderAnyName(
+                                label, ctx.installedModNames);
+                            for (const QString &needle : needlesFor(label)) {
+                                if (!row.isEmpty()) break;
+                                for (const QString &modName : std::as_const(ctx.installedModNames))
+                                    if (mod_match::needleMatchesName(needle, modName)) {
+                                        row = modName;
+                                        break;
+                                    }
+                            }
+                            if (!row.isEmpty()) {
+                                present    = label;
+                                presentRow = row;
+                                missing.clear();
+                                break;
+                            }
+                        }
                         missing << label;
                     }
 
@@ -971,6 +1024,17 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     const quint64 key = (quint64(si) << 32) | (quint64(gi) << 16)
                                       | quint64(pi);
                     const bool settle = tickable && btn->isEnabled();
+
+                    // Pass C found this option's mod in the list by its name
+                    // and said so on the row. A citation whose page no row
+                    // recorded is then no evidence against it - the row is one
+                    // installed without a Nexus URL - and the warning below
+                    // would contradict the badge above it. Recorded as a
+                    // presence so the pass that can move a radio knows.
+                    if (recommendedInstalledPlugins.contains(key)) {
+                        namedPresence.insert(key, true);
+                        continue;
+                    }
                     const QString tip = btn->toolTip();
                     auto addTip = [&](const QString &detail) {
                         btn->setToolTip((tip.isEmpty() ? QString()
@@ -983,10 +1047,6 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                         // nothing here may move it, so the pass that CAN move
                         // a radio knows which option the modlist answers.
                         namedPresence.insert(key, true);
-                        // Pass C already ticked this one and said why, having
-                        // matched the option's own name against the modlist. A
-                        // second tick and a second badge add nothing.
-                        if (recommendedInstalledPlugins.contains(key)) continue;
                         if (settle) {
                             btn->setChecked(true);
                             modlistSettledPlugins.insert(key, true);
@@ -994,9 +1054,17 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                         // Neither the options nor the group yielded a name
                         // worth printing, so say it without one - as the
                         // warning below does.
-                        const QString what = present.isEmpty()
+                        // Found by name rather than by page: say which row
+                        // answered, since the row's spelling may not be the
+                        // installer's ("Ashfall - Survival Sim" for "Ashfall").
+                        const QString how =
+                            (presentRow.isEmpty()
+                             || presentRow.compare(present, Qt::CaseInsensitive) == 0)
+                                ? QString()
+                                : QStringLiteral(" (as \"%1\" in this modlist)").arg(presentRow);
+                        const QString what = (present.isEmpty()
                             ? QStringLiteral("The mod this option is for")
-                            : present;
+                            : present) + how;
                         btn->setText(btn->text() + (present.isEmpty()
                             ? QStringLiteral(" ✅ the mod this is for is installed")
                             : QStringLiteral(" ✅ %1 ✓").arg(present)));
@@ -1705,6 +1773,12 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     // The installer's own condition answered this one: its
                     // file says more than a name read out of the prose.
                     if (decidedOption(si, gi, pi)) continue;
+                    // A heading is addressed to the reader: the Optimization
+                    // Patches Collection's "YOU NEED TO HAVE THE ORIGINAL
+                    // MOD(S) ACTIVATED" is a sentence about the page, and
+                    // reading a requirement out of it asks the modlist for a
+                    // mod called "TO HAVE THE ORIGINAL MOD(S".
+                    if (isNoticeRow(si, gi, pi)) continue;
 
                     // A requirement that names the option itself is only
                     // evidence when that mod is on the list, so it is tried
@@ -1713,7 +1787,25 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                     const QStringList &selfNamed =
                         facts[si][gi][pi].requiredSelfNamed;
                     const bool selfOnly = stated.isEmpty();
-                    const QStringList &needed = selfOnly ? selfNamed : stated;
+                    const QStringList &allNeeded = selfOnly ? selfNamed : stated;
+                    if (allNeeded.isEmpty()) continue;
+
+                    // One of the game's own add-ons is never a row in the
+                    // modlist, so "not installed in this modlist" is wrong
+                    // about it whatever the sentence says - and here the
+                    // sentence is read badly: Old World Radio's "THIS OPTION
+                    // REQUIRES THE CONTRAPTIONS WORKSHOP DLC INSTALLED" came
+                    // out as a mod called "CONTRAPTIONS WORKSHOP DLC
+                    // INSTALLED", warned about underneath the add-on pass's
+                    // own "✅ Contraptions Workshop ✓" on a machine that has
+                    // it (2026-12-27). The Data folder answers this, so Pass
+                    // J is left to it - in both directions, since a missing
+                    // add-on is exactly what Pass J warns about.
+                    QStringList needed;
+                    for (const QString &cand : allNeeded)
+                        if (game_dlc::namedIn(cand, group.plugins[pi].description,
+                                              ctx.gameId).isEmpty())
+                            needed << cand;
                     if (needed.isEmpty()) continue;
 
                     // Widen by the scene's acronyms, so "SMIM" finds a mod
@@ -2165,6 +2257,102 @@ Plan planSelections(const QList<FomodStep> &steps, const PlanContext &ctx)
                 gp.noneToolTip = why;
             }
             settledGroups.insert(gkey);
+        }
+    }
+
+    // Pass J: options named after one of the game's own add-ons.
+    //
+    // True Storms: Wasteland Edition opens on "Far Harbor DLC (optional)" and
+    // "Nuka-World DLC (optional)", both ticked, the second described "NUKA-
+    // WORLD DLC REQUIRED" - and the manager already knows the answer, because
+    // the add-on's plugin is in the game's Data folder or it is not. Ticked
+    // without it, that option installs a plugin whose master is missing and
+    // the game stops at launch; with it, the option is simply right and
+    // saying so saves the user checking their library (asked for 2026-12-25).
+    //
+    // Last of the passes, so the installer's own <fileDependency> (Pass I)
+    // and every name-matched verdict above have already spoken - and
+    // registered as settled, so a pick stored from an install made on a
+    // different set of add-ons does not come back. What the game has is a
+    // fact about this machine, not a preference.
+    //
+    // Only where fileState can answer: an empty one means the manager cannot
+    // see the game's Data folder, and nothing is said rather than guessed.
+    if (ctx.fileState) {
+        for (int si = 0; si < steps.size(); ++si) {
+            const FomodStep &step = steps[si];
+            for (int gi = 0; gi < step.groups.size() && gi < buttons[si].size(); ++gi) {
+                const FomodGroup &group = step.groups[gi];
+                // As Pass F: in an exclusive group unticking means picking
+                // something else, which is not ours to decide, so those are
+                // annotated only.
+                const bool tickable = group.type == QLatin1String("SelectAny")
+                                   || group.type == QLatin1String("SelectAtLeastOne");
+                const QString context = step.name + QLatin1Char(' ') + group.name;
+
+                for (int pi = 0; pi < group.plugins.size()
+                                 && pi < buttons[si][gi].size(); ++pi) {
+                    if (decidedOption(si, gi, pi)) continue;   // the installer said it
+                    const FomodPlugin &plugin = group.plugins[pi];
+                    const QList<game_dlc::Dlc> named = game_dlc::namedIn(
+                        plugin.name + QLatin1Char(' ') + plugin.description,
+                        context, ctx.gameId);
+                    if (named.isEmpty()) continue;
+
+                    // Missing beats installed: an option naming two add-ons
+                    // needs both, and the one you lack is what decides it.
+                    QStringList have, lack;
+                    bool unknown = false;
+                    for (const game_dlc::Dlc &dlc : named) {
+                        const std::optional<FileState> st = ctx.fileState(dlc.plugin);
+                        if (!st)                          unknown = true;
+                        else if (*st == FileState::Missing) lack << dlc.name;
+                        else                                have << dlc.name;
+                    }
+                    if (lack.isEmpty() && (unknown || have.isEmpty())) continue;
+
+                    Option *btn = buttons[si][gi][pi];
+                    if (!btn || !btn->isEnabled()) continue;
+                    // An earlier pass reaching the same verdict said it once
+                    // already; a second badge adds nothing (Pass F's rule).
+                    const QString already = btn->text();
+                    if (lack.isEmpty() && already.contains(QStringLiteral("✅"))) continue;
+                    if (!lack.isEmpty() && already.contains(QStringLiteral("⚠"))) continue;
+
+                    const quint64 key = fomod_choices::key(si, gi, pi);
+                    const QString tip = btn->toolTip();
+                    if (lack.isEmpty()) {
+                        if (tickable) {
+                            btn->setChecked(true);
+                            modlistSettledPlugins.insert(key, true);
+                        }
+                        btn->setText(btn->text()
+                            + QStringLiteral(" ✅ %1 ✓").arg(have.join(", ")));
+                        btn->setToolTip(
+                            (tip.isEmpty() ? QString() : tip + QStringLiteral("\n\n"))
+                            + QStringLiteral("You have %1, so this option works.")
+                                  .arg(have.join(QStringLiteral(" and "))));
+                    } else {
+                        // Unticked, not just warned about: this is the one
+                        // missing-dependency case the manager can be sure of,
+                        // and the plugin it would install has that add-on as
+                        // a master - the game will not load without it.
+                        if (tickable) {
+                            btn->setChecked(false);
+                            modlistSettledPlugins.insert(key, false);
+                        }
+                        btn->setText(btn->text()
+                            + QStringLiteral(" ⚠️ needs %1").arg(lack.join(", ")));
+                        btn->setToolTip(
+                            (tip.isEmpty() ? QString() : tip + QStringLiteral("\n\n"))
+                            + QStringLiteral("%1 %2 not installed, and this option's "
+                                             "files need it.")
+                                  .arg(lack.join(QStringLiteral(" and ")),
+                                       lack.size() == 1 ? QStringLiteral("is")
+                                                        : QStringLiteral("are")));
+                    }
+                }
+            }
         }
     }
 

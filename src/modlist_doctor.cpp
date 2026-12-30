@@ -1,10 +1,12 @@
 #include "modlist_doctor.h"
 
+#include "bethesda_loadorder.h"
 #include "caseless_fs.h"
 #include "plugin_records.h"
 
 #include <QDir>
 #include <QFileInfo>
+#include <QMap>
 #include <QRegularExpression>
 
 namespace modlist_doctor {
@@ -76,9 +78,9 @@ siblingVariants(int mod, const QList<PluginFacts> &plugins,
 {
     QList<SiblingVariants> out;
     for (int i = 0; i < plugins.size(); ++i) {
-        if (plugins[i].overrides.isEmpty()) continue;
+        if (plugins[i].overrides.isEmpty() || !plugins[i].inGame) continue;
         for (int j = i + 1; j < plugins.size(); ++j) {
-            if (plugins[j].overrides.isEmpty()) continue;
+            if (plugins[j].overrides.isEmpty() || !plugins[j].inGame) continue;
             if (mastersEachOther(plugins[i], plugins[j])) continue;
             if (isPatchPlugin(plugins[i].file) != isPatchPlugin(plugins[j].file))
                 continue;
@@ -122,6 +124,12 @@ Facts gather(const QList<ModInput> &mods, const QList<TranslationPair> &pairs,
     Facts f;
     f.mods  = mods;
     f.pairs = pairs;
+    // The plugins read, per mod, and every plugin file name the next deploy
+    // will have in Data/ - the mods' own and whatever is there already. Both
+    // are wanted whole before any pair is judged, because whether the game
+    // loads a plugin is a question about the list, not about its mod.
+    QMap<int, QList<PluginFacts>> perMod; // by row, so the findings keep list order
+    QSet<QString>                 presentLower;
     for (int i = 0; i < mods.size(); ++i) {
         const ModInput &m = mods.at(i);
         if (!m.isMod || !m.enabled) continue;
@@ -149,6 +157,7 @@ Facts gather(const QList<ModInput> &mods, const QList<TranslationPair> &pairs,
         inis.sort();
         if (!inis.isEmpty()) f.featureInis.insert(i, inis);
         if (!plugins.isEmpty()) f.rootPlugins.insert(i, plugins);
+        for (const QString &p : std::as_const(plugins)) presentLower.insert(p.toLower());
         if (plugins.size() >= 2) {
             QList<PluginFacts> sets;
             for (const QString &r : rootsOf(m))
@@ -159,11 +168,44 @@ Facts gather(const QList<ModInput> &mods, const QList<TranslationPair> &pairs,
                     const plugin_records::Plugin pl =
                         plugin_records::scan(r + QLatin1Char('/') + p);
                     // The masters come along: they are what says a plugin is
-                    // a patch of its neighbour rather than a rival to it.
-                    if (pl.valid) sets << PluginFacts{p, pl.overrides, pl.masters};
+                    // a patch of its neighbour rather than a rival to it, and
+                    // what says whether the game loads it at all.
+                    if (pl.valid) sets << PluginFacts{p, pl.overrides, pl.masters, true};
                 }
-            f.variants += siblingVariants(i, sets);
+            perMod.insert(i, sets);
         }
+    }
+
+    // Which of those the deploy would hold back, by its own rule
+    // (bethesda_loadorder::settle) and with the masters just read: a plugin
+    // whose master is in no file in Data/, and anything needing one of those.
+    // Only when Data/ is known - with nothing to compare against, every patch
+    // in the list would look unloadable and the check would go quiet.
+    QSet<QString> held;
+    if (!dataDir.isEmpty()) {
+        for (const QString &p :
+             QDir(dataDir).entryList({QStringLiteral("*.esp"), QStringLiteral("*.esm"),
+                                      QStringLiteral("*.esl")},
+                                     QDir::Files))
+            presentLower.insert(p.toLower());
+        QStringList                 candidates;
+        QHash<QString, QStringList> mastersOf;
+        for (auto it = perMod.constBegin(); it != perMod.constEnd(); ++it)
+            for (const PluginFacts &pf : it.value()) {
+                const QString low = pf.file.toLower();
+                if (mastersOf.contains(low)) continue;
+                mastersOf.insert(low, pf.masters);
+                candidates << pf.file;
+            }
+        for (const auto &h :
+             bethesda_loadorder::settle(candidates, mastersOf, presentLower).held)
+            held.insert(h.plugin.toLower());
+    }
+
+    for (auto it = perMod.begin(); it != perMod.end(); ++it) {
+        for (PluginFacts &pf : it.value())
+            pf.inGame = !held.contains(pf.file.toLower());
+        f.variants += siblingVariants(it.key(), it.value());
     }
 
     // Configs under SKSE/Plugins/<folder>/ whose framework DLL is nowhere.

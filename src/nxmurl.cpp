@@ -23,7 +23,7 @@ std::expected<NxmTarget, QString> parseNxmUrl(const QString &rawUrl)
 
     bool ok1 = false, ok2 = false;
     const int modId  = parts[1].toInt(&ok1);
-    const int fileId = parts[3].toInt(&ok2);
+    const qint64 fileId = parts[3].toLongLong(&ok2);
     if (!ok1 || !ok2)
         return std::unexpected(QStringLiteral("invalid-ids"));
 

@@ -560,6 +560,70 @@ static void testDirectedPairs()
           p.size() == 1 && p.value(0, -1) == 2);
 }
 
+// The per-mod merge, out of TranslationScanWorker::run: one verdict per
+// plugin in, one per mod out.
+static void testMergeByMod()
+{
+    std::cout << "\n[mergeByMod: a mod takes the worst of its plugins, unless part of it is done]\n";
+    using translation_coverage::Verdict;
+    using translation_coverage::mergeByMod;
+    auto v = [](int mod, const char *plugin, State st, const char *partner = "",
+                int translatable = 10, int common = 0, int identical = 0) {
+        Verdict x;
+        x.modIdx       = mod;
+        x.pluginName   = QLatin1String(plugin);
+        x.state        = st;
+        x.partnerMod   = QLatin1String(partner);
+        x.translatable = translatable;
+        x.common       = common;
+        x.identical    = identical;
+        return x;
+    };
+    const QStringList paths{"/mods/Saturalia", "/mods/Plain"};
+
+    // The Gift of Saturalia: the Spanish replaces the main plugin, the
+    // Creation Club patch is left in English. Red said "nothing translates
+    // this mod" about a mod that is 97% translated.
+    auto out = mergeByMod({v(0, "thegiftofsaturalia.esp", State::Ok, "Saturalia - Spanish", 585, 585, 30),
+                           v(0, "thegiftofsaturalia_cc_patch.esp", State::NoTranslation, "", 16),
+                           v(0, "thegiftofsaturalia_rs_patch.esp", State::Ok, "", 1)},
+                          paths);
+    check("one entry, for the one mod", out.size() == 1);
+    const TranslationCoverage cov = out.value("/mods/Saturalia");
+    check("some of it translated and some not is amber, not red",
+          cov.state == State::Partial);
+    check("and the plugin nobody translated is counted", cov.unpaired == 1);
+    check("named, so the caption can say which", cov.pluginNames == QStringList{"thegiftofsaturalia_cc_patch.esp"},
+          cov.pluginNames.join(','));
+    check("the partner is the mod that did translate it",
+          cov.partnerName == QLatin1String("Saturalia - Spanish"), cov.partnerName);
+    check("every plugin's strings are counted, covered or not",
+          cov.translatable == 602, QString::number(cov.translatable));
+
+    // A mod nothing pairs with is still red: that is the whole point of red.
+    out = mergeByMod({v(0, "a.esp", State::NoTranslation, "", 20),
+                      v(0, "b.esp", State::NoTranslation, "", 5)}, paths);
+    check("a mod that paired nothing stays red",
+          out.value("/mods/Saturalia").state == State::NoTranslation);
+    check("with both plugins counted", out.value("/mods/Saturalia").unpaired == 2);
+
+    // Partial in the other sense - a partner that left lines unchanged -
+    // reports no unpaired plugin, so the caption counts lines instead.
+    out = mergeByMod({v(0, "a.esp", State::Partial, "Half-Spanish", 20, 20, 18)}, paths);
+    check("a lazy translation is amber with nothing unpaired",
+          out.value("/mods/Saturalia").state == State::Partial
+              && out.value("/mods/Saturalia").unpaired == 0);
+
+    // Nothing to complain about is nothing to say.
+    out = mergeByMod({v(0, "a.esp", State::Ok, "Spanish", 20, 20, 0),
+                      v(1, "b.esp", State::NoTranslation, "", 3)}, paths);
+    check("a fully covered mod is left out of the map", !out.contains("/mods/Saturalia"));
+    check("and the one beside it is not", out.value("/mods/Plain").state == State::NoTranslation);
+
+    check("a mod index outside the list is ignored",
+          mergeByMod({v(9, "a.esp", State::NoTranslation)}, paths).isEmpty());
+}
+
 // vanilla_text::cached hands out a reference that callers keep using after
 // its lock is released. Each table now lives in its own allocation, so
 // caching more folders never moves one already handed out (a QHash moves its
@@ -592,6 +656,7 @@ int main(int argc, char **argv)
     testAModThatIsItselfTheTranslation();
     testTes3AndSecondaryNeverGoPartial();
     testDirectedPairs();
+    testMergeByMod();
 
     std::cout << "\n";
     if (s_failed == 0)

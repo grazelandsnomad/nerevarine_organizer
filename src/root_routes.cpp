@@ -134,7 +134,9 @@ Routes forAdapter(const ::GameAdapter *adapter)
     return {adapter->pakModsSubdir(),      adapter->extenderPluginsSubdir(),
             adapter->looseArchiveSubdir(), adapter->looseScriptSubdir(),
             adapter->gameFolders(),        adapter->looseArchiveExts(),
-            adapter->looseContentSubdir(), adapter->rootMarkerFiles()};
+            adapter->looseContentSubdir(), adapter->rootMarkerFiles(),
+            adapter->folderPrefixRoutes(),  adapter->extensionRoutes(),
+            adapter->ue4ssModsSubdir()};
 }
 
 QHash<QString, QString> destinations(const QString &modPath, const Routes &routes)
@@ -220,11 +222,86 @@ QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
             out.append({label, obse, {}, {}, routes.extenderPluginsSubdir});
     }
 
+    // Filed by suffix: Neverwinter Nights keeps one folder per kind of thing
+    // and a mod ships the files bare, so the suffix is the whole of what says
+    // where a file goes. Each rule is a looseRoute of its own over one
+    // extension, which brings with it the two things that matter: a file the
+    // mod already shipped under its destination stays put, and one under
+    // another of the game's own folders is left alone.
+    //
+    // The suffixes have to be DISJOINT. looseRoute records what it took but
+    // does not read what an earlier call took, so two rules matching one file
+    // would both place it; there is no "first wins" here and no catch-all
+    // rule is possible. A suffix no rule names is left where the mod has it,
+    // which is the safe direction - it overlays at its own path rather than
+    // being swept somewhere nothing reads.
+    for (const auto &rule : routes.extensionRoutes) {
+        if (rule.first.isEmpty() || rule.second.isEmpty()) continue;
+        looseRoute(label, modPath, {rule.first}, rule.second, routes.gameFolders,
+                   /*keepFolders=*/false, out, &claimed);
+    }
+
     looseRoute(label, modPath, routes.looseArchiveExts, routes.looseArchiveSubdir,
                routes.gameFolders, /*keepFolders=*/false, out, &claimed);
     // redscript compiles everything under r6/scripts, folders and all.
     looseRoute(label, modPath, {QStringLiteral(".reds")}, routes.looseScriptSubdir,
                routes.gameFolders, /*keepFolders=*/true, out, &claimed);
+
+    // Folders the engine reads from a place of their own, known by what they
+    // start with (The Witcher 3's mods/mod<Name>/ and dlc/dlc<Name>/). The
+    // folder keeps its own name: for that engine the name IS the load order,
+    // and the loader ignores one that does not start with "mod".
+    //
+    // Runs before the content route below, so what it places is already in
+    // `claimed` and the remainder source skips it.
+    for (const auto &rule : routes.folderPrefixRoutes) {
+        if (rule.first.isEmpty() || rule.second.isEmpty()) continue;
+        const QDir base(modPath);
+        for (const QFileInfo &top :
+             base.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+            const QString name = top.fileName();
+            if (!name.startsWith(rule.first, Qt::CaseInsensitive)) continue;
+            // "mods" starts with "mod": that is the author having shipped the
+            // whole path, and mods/modFoo overlays exactly where it belongs.
+            if (name.compare(rule.second, Qt::CaseInsensitive) == 0) continue;
+            out.append({label, top.filePath(), {}, {},
+                        rule.second + QLatin1Char('/') + name});
+            QDirIterator it(top.filePath(),
+                            QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
+                            QDirIterator::Subdirectories);
+            while (it.hasNext()) claimed << base.relativeFilePath(it.next());
+        }
+    }
+
+    // UE4SS script mods: a top-level folder holding Scripts/main.lua or
+    // dlls/main.dll, which goes under ue4ss/Mods keeping its own name -
+    // because that name is what mods.txt has to say, and ue4ss_mods writes
+    // the file from these destinations.
+    //
+    // Known by what is INSIDE the folder rather than by what it is called: a
+    // script mod's folder name is the mod's own and follows no pattern, so
+    // there is nothing to match on. A mod that already ships the whole
+    // ue4ss/Mods/<Name> path has that folder under one of gameFolders and is
+    // left alone by the overlay, as it should be.
+    if (!routes.ue4ssModsSubdir.isEmpty()) {
+        const QDir base(modPath);
+        for (const QFileInfo &top :
+             base.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+            bool isMod = false;
+            for (const QString &marker : routes.ue4ssMarkers)
+                if (!caseless::resolve(top.filePath(), marker).isEmpty()) {
+                    isMod = true;
+                    break;
+                }
+            if (!isMod) continue;
+            out.append({label, top.filePath(), {}, {},
+                        routes.ue4ssModsSubdir + QLatin1Char('/') + top.fileName()});
+            QDirIterator it(top.filePath(),
+                            QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
+                            QDirIterator::Subdirectories);
+            while (it.hasNext()) claimed << base.relativeFilePath(it.next());
+        }
+    }
 
     // The content route (Half-Life's valve_addon/, Half-Life 2's
     // hl2/custom/nerevarine/): the mod goes whole under that folder at its own

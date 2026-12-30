@@ -181,6 +181,89 @@ void testWhatMustNeverBeHidden()
     }
 }
 
+// What the add list keeps while you type. The reason this exists: that list
+// is sorted by display name and QListWidget jumps to the first row STARTING
+// with the typed letter, so KOTOR filed as "Star Wars: Knights of the Old
+// Republic" could not be reached by keyboard at all - k went to Kingdom Come
+// (2026-12-28).
+void testTypingNarrowsTheAddList()
+{
+    std::cout << "\n[matchesSearch: typing narrows the games you can add]\n";
+    const auto hit = [](const char *name, const char *id, const QStringList &aliases,
+                        const char *query) {
+        return game_visibility::matchesSearch(QString::fromUtf8(name),
+                                              QString::fromLatin1(id), aliases,
+                                              QString::fromUtf8(query));
+    };
+    const QStringList kotorAlias{"Star Wars", "swkotor"};
+    const QStringList kotor2Alias{"Star Wars", "swkotor2", "The Sith Lords"};
+    const char *k1 = "Knights of the Old Republic (KOTOR)";
+    const char *k2 = "Knights of the Old Republic II (KOTOR 2)";
+
+    check("nothing typed keeps everything",
+          hit(k1, "kotor", kotorAlias, "")
+              && hit("Skyrim Special Edition", "skyrimspecialedition", {}, "   "));
+
+    // One letter: the honest answer is every K game, not just the two asked
+    // for - Kingdom Come starts with K too, and no filter can pretend
+    // otherwise. What matters is that it is four rows and not sixty.
+    check("k keeps both KOTORs", hit(k1, "kotor", kotorAlias, "k")
+                                     && hit(k2, "kotor2", kotor2Alias, "k"));
+    check("and Kingdom Come, which also starts with k",
+          hit("Kingdom Come: Deliverance", "kingdomcome", {}, "k"));
+    check("but not Skyrim, which only contains one",
+          !hit("Skyrim Special Edition", "skyrimspecialedition", {}, "k"));
+
+    // Two letters is where it lands: "Kingdom" is k-i.
+    check("ko keeps the KOTORs", hit(k1, "kotor", kotorAlias, "ko")
+                                     && hit(k2, "kotor2", kotor2Alias, "ko"));
+    check("and drops Kingdom Come",
+          !hit("Kingdom Come: Deliverance", "kingdomcome", {}, "ko"));
+
+    // The parenthesis has to come off the label or no query reaches KOTOR,
+    // and the digit has to be its own word or "kotor 2" cannot work.
+    check("kotor matches through the brackets", hit(k1, "kotor", kotorAlias, "kotor"));
+    check("kotor 2 is the sequel and only the sequel",
+          hit(k2, "kotor2", kotor2Alias, "kotor 2")
+              && !hit(k1, "kotor", kotorAlias, "kotor 2"));
+    check("and kotor2 as one word finds it through the id",
+          hit(k2, "kotor2", kotor2Alias, "kotor2"));
+
+    // Several tokens, each of which has to land somewhere.
+    check("old republic matches both",
+          hit(k1, "kotor", kotorAlias, "old republic")
+              && hit(k2, "kotor2", kotor2Alias, "old republic"));
+    check("republic old matches too - order is not a word's business",
+          hit(k1, "kotor", kotorAlias, "republic old"));
+    check("old wars matches nothing here, because no label has both",
+          !hit("Kingdom Come: Deliverance", "kingdomcome", {}, "old wars"));
+
+    // The aliases: the shops say STAR WARS and the label does not.
+    check("star wars finds them through the alias",
+          hit(k1, "kotor", kotorAlias, "star wars")
+              && hit(k2, "kotor2", kotor2Alias, "star wars"));
+    check("sith finds the sequel only",
+          hit(k2, "kotor2", kotor2Alias, "sith")
+              && !hit(k1, "kotor", kotorAlias, "sith"));
+    check("and the exe name finds it, since that is the other name people see",
+          hit(k1, "kotor", kotorAlias, "swkotor"));
+
+    // Word-start, not substring: this is what makes one letter useful.
+    check("the middle of a word is not a match",
+          !hit(k1, "kotor", kotorAlias, "otor"));
+    check("nor is a word nobody has", !hit(k1, "kotor", kotorAlias, "witcher"));
+
+    // The list's labels carry a "found on this machine" suffix; the
+    // undecorated name is what gets passed, so that word is not searchable.
+    check("the found-here decoration is not part of the name",
+          !hit(k1, "kotor", kotorAlias, "found"));
+
+    // Case and punctuation are noise on both sides.
+    check("case does not matter", hit(k1, "kotor", kotorAlias, "KNIGHTS"));
+    check("nor does punctuation in the query",
+          hit("Fallout: New Vegas", "falloutnewvegas", {}, "fallout:"));
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -190,6 +273,7 @@ int main(int argc, char **argv)
     testTheProfileThatReportedThis();
     testAnInstallThatIsNotThisGame();
     testWhatMustNeverBeHidden();
+    testTypingNarrowsTheAddList();
 
     std::cout << "\n" << s_passed << " passed, " << s_failed << " failed\n";
     return s_failed == 0 ? 0 : 1;

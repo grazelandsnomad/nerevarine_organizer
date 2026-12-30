@@ -28,6 +28,15 @@ endfunction()
 #   test_store_scan             Heroic/GOG/Steam detection, title normalisation
 #   test_skse                   script-extender plugins against the installed game
 #   test_kid                    configs a distributor no longer reads in Data/
+#   test_conflict_scan          which mods provide the same file, loose and
+#                               packed, keyed by where the deploy lands it
+#   test_helpers                the small pure helpers: caseless paths, Nexus
+#                               folder stems, an engine's load-order file, the
+#                               AppImage env scrub, the reboot heuristic
+#   test_translator             the shipped translations load, and a key a
+#                               translation lacks falls back to English
+#   test_ue4ss                  UE4SS script mods: the folder and the mods.txt
+#                               that makes them load at all
 #   test_save_check             whether the save behind Continue can still load
 #   test_game_visibility        which added games the dropdown leaves out
 #   test_download_watch         catching a manual download
@@ -60,6 +69,8 @@ endfunction()
 #   test_creations              Bethesda.net Creations: the link, the game's
 #                               catalog, what to take over, the move
 #   test_toolbar_customization  a toolbar button's two gates, the saved choice
+#   test_menu_search            the type-to-filter row in a popup menu: what it
+#                               takes and what it leaves to the menu's own keyboard
 #   test_crash_report           the crash handler's block, the binary's identity
 #   test_separator_theme        a separator's colours in dark mode, the shared contrast maths
 #   test_nvrs                   Fallout: New Vegas under nv-rs: the adapter, the seeded
@@ -88,9 +99,14 @@ set(UNIT_TESTS
     test_store_scan
     test_skse
     test_kid
+    test_conflict_scan
+    test_helpers
+    test_translator
+    test_ue4ss
     test_vram_check
     test_save_check
     test_game_visibility
+    test_menu_search
     test_download_watch
     test_modlist
     test_profiles

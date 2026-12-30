@@ -1508,7 +1508,7 @@ void MainWindow::applyInstalledStateToStrandedPlaceholder(
 
 
 
-void MainWindow::onExpectedChecksumFetched(const QUuid &row, int fileId,
+void MainWindow::onExpectedChecksumFetched(const QUuid &row, qint64 fileId,
                                             const QString &fileName, const QString &md5,
                                             qint64 sizeBytes)
 {
@@ -4063,28 +4063,65 @@ bool MainWindow::addAndDetectGame(const QString &gameId, const QString &displayN
 // storefront, or an OpenGothic folder pair.
 void MainWindow::createGameProfile(const QString &gameId, const QString &displayName)
 {
+    // A game removed earlier leaves its lists behind - removeGame drops the
+    // registry entry and nothing else - and this used to write a fresh, empty
+    // Default beside them. The list was not deleted, it was orphaned, which is
+    // why the dropdown hides games rather than pruning them. Offer it back
+    // first; "No" starts afresh and moves the old files aside as .bak, the
+    // way every other list rewrite here keeps what it replaces.
+    const auto left  = GameProfileRegistry::leftBehind(gameId);
+    const bool adopt = !left.isEmpty()
+        && ui::confirm(this, T("add_game_adopt_title").arg(displayName),
+                       T("add_game_adopt_body").arg(displayName).arg(left.mods));
+    if (!left.isEmpty() && !adopt) {
+        const QString stamp = QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss");
+        for (const ModlistProfile &mp : left.profiles)
+            for (const QString &file : {mp.modlistFilename, mp.loadOrderFilename}) {
+                const QString abs = resolveUserStatePath(file);
+                if (QFileInfo::exists(abs))
+                    QFile::rename(abs, abs + QStringLiteral(".bak.") + stamp);
+            }
+    }
+
     // Per-game mods directory: each profile gets its own root so users can
     // park heavy installs (FNV, Skyrim, etc) on a different mount than OpenMW.
-    const QString defaultModsDir = QDir::homePath() + "/Games/" + gameId + "_mods";
-    QString modsDir = QFileDialog::getExistingDirectory(this,
-        T("add_game_pick_mods_dir").arg(displayName),
-        defaultModsDir,
-        QFileDialog::ShowDirsOnly | QFileDialog::DontConfirmOverwrite);
-    if (modsDir.isEmpty()) modsDir = defaultModsDir;
+    // Adopted profiles that all still know theirs are not asked again.
+    QString modsDir;
+    if (adopt) {
+        modsDir = left.profiles.first().modsDir;
+        for (const ModlistProfile &mp : left.profiles)
+            if (mp.modsDir.isEmpty() || !QDir(mp.modsDir).exists()) { modsDir.clear(); break; }
+    }
+    if (modsDir.isEmpty()) {
+        const QString defaultModsDir = QDir::homePath() + "/Games/" + gameId + "_mods";
+        modsDir = QFileDialog::getExistingDirectory(this,
+            T("add_game_pick_mods_dir").arg(displayName),
+            defaultModsDir,
+            QFileDialog::ShowDirsOnly | QFileDialog::DontConfirmOverwrite);
+        if (modsDir.isEmpty()) modsDir = defaultModsDir;
+    }
     QDir().mkpath(modsDir);
 
-    // Create the profile and switch. Every new game starts with a "Default"
-    // modlist profile; filenames use the new scheme (no legacy state to migrate).
+    // Create the profile and switch. A new game starts with a "Default"
+    // modlist profile on the __<name> filename scheme; an adopted one keeps
+    // the profiles and filenames it had.
     GameProfile gp;
     gp.id          = gameId;
     gp.displayName = displayName;
     gp.modsDir     = modsDir;
-    ModlistProfile def;
-    def.name              = QStringLiteral("Default");
-    def.modsDir           = modsDir;
-    def.modlistFilename   = QStringLiteral("modlist_")   + gameId + QStringLiteral("__Default.txt");
-    def.loadOrderFilename = QStringLiteral("loadorder_") + gameId + QStringLiteral("__Default.txt");
-    gp.modlistProfiles.append(def);
+    if (adopt) {
+        gp.modlistProfiles = left.profiles;
+        for (ModlistProfile &mp : gp.modlistProfiles)
+            if (mp.modsDir.isEmpty() || !QDir(mp.modsDir).exists()) mp.modsDir = modsDir;
+        gp.modsDir = gp.modlistProfiles.first().modsDir;
+    } else {
+        ModlistProfile def;
+        def.name              = QStringLiteral("Default");
+        def.modsDir           = modsDir;
+        def.modlistFilename   = QStringLiteral("modlist_")   + gameId + QStringLiteral("__Default.txt");
+        def.loadOrderFilename = QStringLiteral("loadorder_") + gameId + QStringLiteral("__Default.txt");
+        gp.modlistProfiles.append(def);
+    }
     gp.activeModlistIdx = 0;
     m_profiles->games().append(gp);
     m_profiles->save();
@@ -4312,12 +4349,14 @@ void MainWindow::onTranslationsScanned(
         const bool none = (found->state == TranslationCoverage::State::NoTranslation);
         it->setData(ModRole::TranslationState, none ? 1 : 2);
         if (none) ++noTranslation;
-        // "partner\ttranslatable\tidentical\tcommon", the plugins, a blank
-        // separator field, then the samples - unpacked by the delegate tooltip.
+        // "partner\ttranslatable\tidentical\tcommon\tunpaired", the plugins, a
+        // blank separator field, then the samples - unpacked by the delegate
+        // tooltip.
         QStringList detail;
         detail << found->partnerName + '\t' + QString::number(found->translatable)
                       + '\t' + QString::number(found->identical)
-                      + '\t' + QString::number(found->common);
+                      + '\t' + QString::number(found->common)
+                      + '\t' + QString::number(found->unpaired);
         detail += found->pluginNames;
         detail << QString();
         detail += found->samples;

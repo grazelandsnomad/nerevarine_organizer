@@ -393,6 +393,27 @@ void addSaveCheck(Result &into, const save_check::Findings &f)
                  QString::number(f.needed));
 }
 
+void addReShade(Result &into, const reshade_check::Findings &f)
+{
+    if (f.isEmpty()) return;   // ReShade is there, or no mod is a preset
+
+    into.reshadeConfig = f.rows;
+    // The folder is the actionable half: the installer asks for the program
+    // to patch, and for a game whose exe is four folders down nobody finds
+    // it by guessing.
+    into.reshadeExplain = T("launch_warn_reshade_lead")
+                              .arg(QDir::toNativeSeparators(f.exeDir));
+}
+
+// Script mods for a game with no UE4SS in it. The folders are deployed and
+// mods.txt names them; what is missing is the loader that reads either.
+void addUe4ss(Result &into, const QStringList &mods, const QString &dir)
+{
+    if (mods.isEmpty() || dir.isEmpty()) return;
+    into.ue4ssMods    = mods;
+    into.ue4ssExplain = T("launch_warn_ue4ss_lead").arg(QDir::toNativeSeparators(dir));
+}
+
 void addStrayConfigs(Result &into, const kid_check::Findings &f)
 {
     if (f.empty()) return;
@@ -542,6 +563,8 @@ Choice showDialog(QWidget *parent, const Result &warnings)
     body += formatSection(T("launch_warn_section_nvrs"),      warnings.nativeRuntimeDlls);
     body += formatSection(T("launch_warn_section_unpaired"), warnings.unpairedArchives);
     body += formatSection(T("launch_warn_section_external"), warnings.externalInstaller);
+    body += formatSection(T("launch_warn_section_reshade"), warnings.reshadeConfig);
+    body += formatSection(T("launch_warn_section_ue4ss"), warnings.ue4ssMods);
     body += formatSection(T("launch_warn_section_gtav_loader"), warnings.gtavLoaders);
     body += formatSection(T("launch_warn_section_gtav_archive"), warnings.gtavInArchive);
     body += formatSection(T("launch_warn_section_save"),      warnings.saveMissing);
@@ -585,6 +608,10 @@ Choice showDialog(QWidget *parent, const Result &warnings)
         prose.prepend(warnings.saveExplain);
     if (!warnings.strayConfigExplain.isEmpty())
         prose << warnings.strayConfigExplain;
+    if (!warnings.reshadeExplain.isEmpty())
+        prose << warnings.reshadeExplain;
+    if (!warnings.ue4ssExplain.isEmpty())
+        prose << warnings.ue4ssExplain;
     if (!warnings.vramExplain.isEmpty())
         prose << warnings.vramExplain;
     if (!prose.isEmpty()) {

@@ -42,6 +42,11 @@ struct TranslationCoverage {
     int         translatable = 0;   // player-visible strings this mod carries
     int         common       = 0;   // strings the partner also has
     int         identical    = 0;   // ...of which the partner leaves unchanged
+    // Plugins of this mod that found no partner at all. Non-zero beside a
+    // partnerName is the "some of it is translated" case: the caption then
+    // names the plugins rather than counting unchanged lines, because there
+    // are none to count - see translation_coverage::mergeByMod.
+    int         unpaired     = 0;
     QString     partnerName;        // the mod supplying the alternative text
     QStringList pluginNames;        // this mod's plugins that carry text
     QStringList samples;            // examples of the identical strings

@@ -100,4 +100,22 @@ OaabVariant classifyOaabVariant(const QString &fileName);
 // A path that is a file rather than a directory is not installed.
 bool folderHasContent(const QString &path);
 
+// Where a game's content lives, given the exe the store found and the two
+// things its adapter says: `dataSubdir` relative to the exe's own folder,
+// and `markerFolder`, a folder that is always inside the answer.
+//
+// With no marker, or when the folder dataSubdir names already holds it, the
+// answer is dataSubdir's - which is every game but one. The Witcher 2 is the
+// one: GOG's Linux build puts the binary and CookedPC together in game/,
+// where the Windows build has the exe in bin/ and CookedPC beside it, so
+// "../" is right for one shape and "." for the other. When the marker is
+// named and dataSubdir misses it, the exe's own folder and its parents are
+// tried, nearest first, and the first that holds the marker wins; nothing
+// found leaves dataSubdir's answer, which keeps a half-installed game
+// resolving the way it always did.
+//
+// Stats directories, like folderHasContent above; no state, no settings.
+QString dataDirForExe(const QString &exePath, const QString &dataSubdir,
+                      const QString &markerFolder);
+
 } // namespace install_layout

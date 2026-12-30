@@ -54,6 +54,28 @@ QSet<QString> hiddenIds(const QList<GameProfile> &added,
                         const QHash<QString, game_detect::Result> &detected,
                         const QString &currentId);
 
+// Does this game survive what the user has typed into the add list's filter?
+//
+// Every whitespace-separated token of `query` has to be the start of some
+// WORD of the display name, of one of `aliases`, or of `id`. Word-start
+// rather than substring, because the point of a one-letter query is to cut
+// sixty games down hard: "k" keeps Knights of the Old Republic and Kingdom
+// Come and drops Skyrim, where a substring test would keep all three. Per
+// token, so "old republic" and "kotor 2" are questions you can ask.
+//
+// Why it exists: the add list sorts by display name and QListWidget's own
+// type-ahead jumps to the first row STARTING with what you type, so a game
+// whose name begins with a word you were not thinking of is unreachable by
+// keyboard. Pressing k in a list holding "Star Wars: Knights of the Old
+// Republic" went to Kingdom Come, every time (2026-12-28).
+//
+// An empty or whitespace query matches everything: a filter nobody has typed
+// into hides nothing. Pass the UNDECORATED name - the list's labels carry a
+// "found on this machine" suffix, and searching that would match every
+// installed game on the word "found".
+bool matchesSearch(const QString &displayName, const QString &id,
+                   const QStringList &aliases, const QString &query);
+
 } // namespace game_visibility
 
 #endif // GAME_VISIBILITY_H

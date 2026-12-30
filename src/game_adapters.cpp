@@ -554,9 +554,20 @@ public:
     // redscript only reads from r6/scripts.
     QString          looseArchiveSubdir() const override { return QStringLiteral("archive/pc/mod"); }
     QString          looseScriptSubdir()  const override { return QStringLiteral("r6/scripts"); }
+    // Read off the GOG install here (2026-12-30): archive, bin, engine, GOG,
+    // mods, r6, tools. `red4ext` is in the list and NOT in a fresh install -
+    // RED4ext's own installer makes it - and it is declared for the same
+    // reason Sekiro's mods/ is: a mod that ships the whole red4ext/plugins
+    // path has to keep it rather than have its files routed out of it.
+    //
+    // GOG/ and tools/ were missing, which the install probe caught. They
+    // matter narrowly but really: gameFolders is what stops the .archive
+    // route claiming a file, so an .archive a mod happened to ship inside
+    // either folder was being swept into archive/pc/mod instead of left where
+    // its author put it.
     QStringList      gameFolders() const override
     {
-        return {"archive", "r6", "red4ext", "mods", "bin", "engine"};
+        return {"archive", "r6", "red4ext", "mods", "bin", "engine", "tools", "GOG"};
     }
     bool             pinned() const override { return true; }
 };
@@ -1116,6 +1127,40 @@ public:
     QStringList lutrisTokens() const override { return {"kingdom-come-deliverance-ii"}; }
 };
 
+// -- CD Projekt RED, the three Witchers --------------------------------
+// Three games, three engines, three places a mod goes - and all three were
+// launch-only profiles here until now: an id, a name and a store layout, no
+// dataSubdir, so the Deploy actions never appeared for any of them.
+//
+//   The Witcher    Aurora. The exe is in System/, the content in Data/, and
+//                  the engine reads loose files out of Data/Override ahead
+//                  of the .bif archives. Adventure modules keep modules/.
+//   The Witcher 2  RED Engine 1. The exe is in bin/, and loose files under
+//                  CookedPC/ override the .dzip packs beside them.
+//   The Witcher 3  REDengine. The exe is two folders down in bin/x64/, as
+//                  Cyberpunk's is, and the install root is the deploy root.
+//                  A mod is a folder of its own under mods/, named mod<Name>
+//                  - the loader ignores one that is not - and a DLC-shaped
+//                  one lives under dlc/. Mods ship either the whole path or
+//                  just their own folder; folderPrefixRoutes places both.
+//
+// What is read off records and what is not: the Steam app ids and install
+// folders are Steam's own (appinfo, 2026-12-25), and 292030 is now
+// "The Witcher 3: Wild Hunt - Remastered" with installdir "The Witcher 3"
+// and redprelauncher.exe as what it launches - the adapter said "The Witcher
+// 3 Wild Hunt" before, which no longer matches. The Witcher 2 is NOT in that
+// cache at all, so its app id is the one thing here nobody has confirmed; a
+// GOG install does not need it. The GOG side is matched against the titles
+// Heroic's own library records, and store_scan drops "the", "enhanced",
+// "edition" and "remastered" as noise - so the first game's name comes down
+// to one token, "witcher", and it is the exe beside it that tells the three
+// installs apart.
+//
+// All three were installed from GOG while this was written, read off those
+// installs - folder lists included - and proven by a deploy against each:
+// scratch/install-probe reports the layout and says where the adapter
+// disagrees with it, then places two mods, unticks one, re-deploys,
+// undeploys and checks the install is as it was found.
 class WitcherAdapter : public GameAdapter {
 public:
     QString id()          const override { return QStringLiteral("witcher"); }
@@ -1124,18 +1169,63 @@ public:
     SteamLayout steamLayout() const override {
         return {"The Witcher Enhanced Edition", "System/witcher.exe", ""};
     }
+    // Read off the GOG install here: the Windows build, with its own
+    // launcher.exe at the root beside System/ and Data/.
+    QList<GogLayout> gogLayouts() const override { return {
+        {"The Witcher Enhanced Edition", "System/witcher.exe", "launcher.exe"},
+    }; }
     QStringList lutrisTokens() const override { return {"witcher"}; }
+    // The exe sits in System/, the content one folder over in Data/.
+    QString     dataSubdir() const override { return QStringLiteral("../Data"); }
+    bool        overlayDeploy() const override { return true; }
+    QString     looseContentSubdir() const override { return QStringLiteral("Override"); }
+    // Data/'s own fifteen folders, listed off the install (2026-12-25): a
+    // mod that ships one of them means that one, and everything else it
+    // ships is loose content for Override.
+    QStringList gameFolders() const override
+    {
+        return {"Cutscenes", "Dialogues", "Djinni",    "FX",
+                "Meshes",    "modules",   "Movies",    "Music",
+                "Override",  "Quests",    "Scripts",   "Sounds",
+                "Templates", "Textures",  "voices"};
+    }
 };
 
 class Witcher2Adapter : public GameAdapter {
 public:
     QString id()          const override { return QStringLiteral("witcher2"); }
     QString displayName() const override { return QStringLiteral("The Witcher 2"); }
+    // Not in Steam's cache on this machine: unconfirmed, and unused by a GOG
+    // install, which is the copy here.
     QString steamAppId()  const override { return QStringLiteral("20920"); }
+    // "witcher2" with no folder in front is the Linux build's binary, which
+    // sits at the root of the folder holding CookedPC rather than in bin/ -
+    // named here so the exe check, which looks from the game root, finds it.
     SteamLayout steamLayout() const override {
-        return {"The Witcher 2", "bin/witcher2.exe", ""};
+        return {"The Witcher 2", "bin/witcher2.exe", "", {"witcher2"}};
     }
+    // The GOG copy installed here is the NATIVE LINUX build: no .exe
+    // anywhere, start.sh at the root, and game/ holding both the ELF binary
+    // and CookedPC. The Windows build keeps bin/witcher2.exe beside
+    // CookedPC at the root, so both spellings are tried.
+    QList<GogLayout> gogLayouts() const override { return {
+        {"The Witcher 2", "game/witcher2",    ""},
+        {"The Witcher 2", "bin/witcher2.exe", ""},
+    }; }
     QStringList lutrisTokens() const override { return {"witcher", "2"}; }
+    QString     dataSubdir() const override { return QStringLiteral(".."); }
+    bool        overlayDeploy() const override { return true; }
+    QString     gameRootFromData() const override { return QStringLiteral("."); }
+    QString     looseContentSubdir() const override { return QStringLiteral("CookedPC"); }
+    // Which is why the deploy root is found by looking for CookedPC rather
+    // than by counting folders up from the exe: ".." is right for the
+    // Windows shape and "." for the Linux one.
+    QString     dataMarkerFolder() const override { return QStringLiteral("CookedPC"); }
+    // The Linux build's own top level, beside CookedPC (2026-12-25).
+    QStringList gameFolders() const override
+    {
+        return {"bin", "CookedPC", "crash_reporting", "fontconfig", "linux"};
+    }
 };
 
 class Witcher3Adapter : public GameAdapter {
@@ -1143,10 +1233,189 @@ public:
     QString id()          const override { return QStringLiteral("witcher3"); }
     QString displayName() const override { return QStringLiteral("The Witcher 3"); }
     QString steamAppId()  const override { return QStringLiteral("292030"); }
+    // Steam's own installdir and launch entry for 292030. x64_dx12 is the
+    // other folder the game has shipped its exe in; either resolves the same
+    // deploy root, two folders up.
     SteamLayout steamLayout() const override {
-        return {"The Witcher 3 Wild Hunt", "bin/x64/witcher3.exe", ""};
+        return {"The Witcher 3", "bin/x64/witcher3.exe", "REDprelauncher.exe",
+                {"bin/x64_dx12/witcher3.exe"}};
     }
+    // The GOG copy installed here ships ONLY bin/x64_dx12: the Remaster has
+    // no bin/x64 at all, and a layout naming it finds nothing. Both are
+    // listed, and either is two folders down, so dataSubdir is the same.
+    QList<GogLayout> gogLayouts() const override { return {
+        {"The Witcher 3", "bin/x64_dx12/witcher3.exe", "REDprelauncher.exe"},
+        {"The Witcher 3", "bin/x64/witcher3.exe",      "REDprelauncher.exe"},
+    }; }
     QStringList lutrisTokens() const override { return {"witcher", "3"}; }
+    QString     dataSubdir() const override { return QStringLiteral("../.."); }
+    bool        overlayDeploy() const override { return true; }
+    QString     gameRootFromData() const override { return QStringLiteral("."); }
+    QList<QPair<QString, QString>> folderPrefixRoutes() const override
+    {
+        return {{QStringLiteral("mod"), QStringLiteral("mods")},
+                {QStringLiteral("dlc"), QStringLiteral("dlc")}};
+    }
+    // mods/ and dlc/ are not in a fresh install - the first mod makes them -
+    // and they are named here all the same: a mod that ships either is
+    // shipping the whole path, and must keep it.
+    QStringList gameFolders() const override
+    {
+        return {"mods", "dlc", "bin", "content"};
+    }
+};
+
+// -- BioWare's Odyssey engine, the two Knights of the Old Republic -----
+//
+// Aurora's descendant, and the simplest deploy shape in this file: the exe
+// sits at the install root, the engine reads loose files out of Override/
+// beside it ahead of everything in its .bif and .erf archives, and that is
+// the whole of what most mods are. So the install root is both the deploy
+// root and the game root, as it is for Mafia III, and a tree that is not one
+// of the game's own folders goes to Override.
+//
+// What is read off records rather than guessed. The Steam side is Steam's
+// own appinfo (store API + api.steamcmd.net, 2026-12-28): app 32370 installs
+// to swkotor/ and launches swkotor.exe, app 208580 installs to "Knights of
+// the Old Republic II" and launches swkotor2.exe, and the sequel also ships
+// a NATIVE LINUX build whose launch entry is ./KOTOR2 - hence otherExes, the
+// same two-spellings case as Half-Life and The Witcher 2. The Nexus sections
+// are kotor and kotor2, which is what the ids are spelled as. The GOG titles
+// are the ones in this machine's own Heroic library (1207666283 and
+// 1421404581).
+//
+// The mod scene's other half does not ship files at all: TSLPatcher and its
+// Python reimplementation HoloPatcher install a mod by merging rows into the
+// game's 2DA tables and strings into dialog.tlk, and such a mod ships
+// `tslpatchdata/changes.ini` plus the patcher executable rather than a tree
+// to copy. Linking those into Override does nothing, and the deploy would
+// later put the game's own 2DAs back over the patcher's work without
+// noticing - so they are declared as an external installer and the app says
+// so instead. The suffixes are file names because the matcher is a suffix
+// test (launch_warnings::externalInstallerPackages).
+//
+// Both were installed from GOG while this was written and read off those
+// copies, folder lists included, then proven by a deploy against each:
+// scratch/install-probe places two mods - one in the bare shape that has to
+// be routed into Override, one already in the game's own layout - unticks
+// one, re-deploys, undeploys, and checks the install is as it was found.
+class KotorAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("kotor"); }
+    // Named for the shelf people look on, not the one the shops use. Called
+    // "Star Wars: ..." it sorted between Skyrim and Stardew Valley in the
+    // sixty-entry add list, where nobody goes looking for KOTOR, and typing
+    // k took you to Kingdom Come instead (2026-12-28). "Star Wars" is not
+    // lost - it is an alias, which is what the filter reads as well.
+    QString displayName() const override
+    {
+        return QStringLiteral("Knights of the Old Republic (KOTOR)");
+    }
+    QStringList searchAliases() const override
+    {
+        return {QStringLiteral("Star Wars"), QStringLiteral("swkotor")};
+    }
+    QString     steamAppId() const override { return QStringLiteral("32370"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"swkotor", "swkotor.exe", ""};
+    }
+    // Heroic's library calls it "STAR WARS™: Knights of the Old Republic",
+    // which no exact candidate can equal - the trademark glyph alone sees to
+    // that. The name pass is a subset test, so what is declared is the title
+    // with the punctuation dropped. Those words also match the
+    // SEQUEL's title - "Knights of the Old Republic" is inside "... II: The
+    // Sith Lords" - and what keeps that harmless is the exe: the fuzzy pass
+    // only answers when the named file is there, and a KOTOR II folder holds
+    // swkotor2.exe, never swkotor.exe.
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"Star Wars Knights of the Old Republic", "swkotor.exe", ""}};
+    }
+    // No lutrisTokens on purpose. Lutris's own slug for this game,
+    // "star-wars-knights-of-the-old-republic", is a PREFIX of the sequel's
+    // ("...-ii", "...-ii-the-sith-lords"), the token test is a substring
+    // match with no way to exclude, and findLutrisGameExe answers with the
+    // first config whose exe exists - so on a machine with a Lutris KOTOR II
+    // and no KOTOR I, this would hand back the sequel's install and deploy
+    // the first game's mods into it. Being sent to a folder picker is the
+    // better of the two. The sequel's token cannot collide and is declared.
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    // Loose files the engine reads ahead of its own archives. Both installs
+    // here already have the folder and GOG's own patch sits in it - 77 files
+    // in the first game, 108 in the second - so a deploy lands beside those
+    // and the displaced-file backup is what covers a name collision.
+    QString looseContentSubdir() const override { return QStringLiteral("Override"); }
+    // The install's own top level, read off the GOG copy at
+    // /mnt/nvme_4TB/Jocs/Star Wars - KotOR (2026-12-28). A mod that ships one
+    // of these means that one; everything else it ships is loose content.
+    // Compared without case, which matters here: the first game spells them
+    // lower case and the second mostly capitalised.
+    QStringList gameFolders() const override
+    {
+        return {"Override",    "TexturePacks", "data",        "lips",
+                "miles",       "modules",      "movies",      "rims",
+                "saves",       "streammusic",  "streamsounds", "streamwaves",
+                "utils"};
+    }
+    ExternalInstaller externalInstaller() const override
+    {
+        return {{QStringLiteral("changes.ini"), QStringLiteral("namespaces.ini")},
+                QStringLiteral("TSLPatcher / HoloPatcher"),
+                QStringLiteral("https://deadlystream.com/files/file/163-tslpatcher/"),
+                {}};
+    }
+};
+
+// The sequel is the same engine and the same deploy shape; what differs is
+// the storefront data, and that it is the one of the two with a native Linux
+// build. Obsidian's extra content folders (the ones KOTOR I has no
+// equivalent of) come off the install with the rest of gameFolders().
+class Kotor2Adapter : public KotorAdapter {
+public:
+    QString id()          const override { return QStringLiteral("kotor2"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Knights of the Old Republic II (KOTOR 2)");
+    }
+    // The subtitle is an alias rather than part of the label: "Sith Lords" is
+    // what half the scene calls this game, and the label is long enough.
+    QStringList searchAliases() const override
+    {
+        return {QStringLiteral("Star Wars"), QStringLiteral("swkotor2"),
+                QStringLiteral("The Sith Lords")};
+    }
+    QString     steamAppId() const override { return QStringLiteral("208580"); }
+    // Steam's own installdir and launch entries for 208580. "KOTOR2" with no
+    // suffix is the native Linux binary at the root of the same folder, which
+    // the exe check has to know about or a Linux depot install is invisible.
+    SteamLayout steamLayout() const override
+    {
+        return {"Knights of the Old Republic II", "swkotor2.exe", "", {"KOTOR2"}};
+    }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"Knights of the Old Republic II", "swkotor2.exe", ""},
+                {"Knights of the Old Republic II", "KOTOR2",       ""}};
+    }
+    // Unambiguous in the other direction: the sequel's slug carries the "ii"
+    // the first game's does not, so this matches only its own configs.
+    QStringList lutrisTokens() const override
+    {
+        return {QStringLiteral("knights-of-the-old-republic-ii")};
+    }
+    // Read off the GOG copy at /mnt/nvme_2TB/Jocs/Star Wars - KotOR2
+    // (2026-12-28). Obsidian renamed streamwaves to StreamVoice and added
+    // LocalVault; Docs and Links are GOG's own packaging. The first game's
+    // list is not a subset of this one, which is why each declares its own.
+    QStringList gameFolders() const override
+    {
+        return {"Docs",        "Links",         "LocalVault", "Miles",
+                "Modules",     "Movies",        "Override",   "Saves",
+                "StreamMusic", "StreamSounds",  "StreamVoice", "TexturePacks",
+                "data",        "lips",          "rims",        "utils"};
+    }
 };
 
 // -- Hello Games / ConcernedApe ----------------------------------------
@@ -1476,6 +1745,9 @@ public:
 class FearAdapter : public FearLithtechAdapter {
 public:
     QString id()          const override { return QStringLiteral("fear"); }
+    // The program is at the install root here, unlike the two expansions,
+    // which live a folder down inside it and keep the base class's "..".
+    QString gameRootFromData() const override { return QStringLiteral("."); }
     QString displayName() const override { return QStringLiteral("F.E.A.R."); }
     QString steamAppId()  const override { return QStringLiteral("21090"); }
     SteamLayout steamLayout() const override {
@@ -1530,6 +1802,9 @@ public:
 class Fear2Adapter : public FearLithtechAdapter {
 public:
     QString id()          const override { return QStringLiteral("fear2"); }
+    // The program is at the install root here, unlike the two expansions,
+    // which live a folder down inside it and keep the base class's "..".
+    QString gameRootFromData() const override { return QStringLiteral("."); }
     QString displayName() const override
     {
         return QStringLiteral("F.E.A.R. 2: Project Origin");
@@ -1554,6 +1829,9 @@ public:
 class Fear3Adapter : public FearLithtechAdapter {
 public:
     QString id()          const override { return QStringLiteral("fear3"); }
+    // The program is at the install root here, unlike the two expansions,
+    // which live a folder down inside it and keep the base class's "..".
+    QString gameRootFromData() const override { return QStringLiteral("."); }
     QString displayName() const override { return QStringLiteral("F.E.A.R. 3"); }
     QString steamAppId()  const override { return QStringLiteral("21100"); }
     SteamLayout steamLayout() const override {
@@ -1719,6 +1997,1043 @@ public:
     }; }
 };
 
+// -- Obsidian, Unreal Engine 5 -----------------------------------------
+//
+// Avowed is an Unreal game and mods it the Unreal way: a .pak, usually with
+// a .ucas and a .utoc beside it, dropped into `Content/Paks/~mods`, where the
+// tilde is what makes the engine load it ahead of its own. So the whole of
+// the deploy is the pak route Oblivion Remastered already uses, and the one
+// thing this adapter has to get right is WHERE that folder is.
+//
+// It is not under a folder called Avowed. The Unreal project is named for
+// Obsidian's codename, **Alabama**, so the real executable is
+// `Alabama/Binaries/Win64/Avowed-Win64-Shipping.exe` and the mods go to
+// `Alabama/Content/Paks/~mods`, beside the game's own Alabama-Windows.pak.
+// All of that is off the Steam install here, and both pak routes were proven
+// against it with scratch/install-probe --deploy: a bare .pak buried a folder
+// deep lands flattened in ~mods, one in a LogicMods folder lands in
+// Paks/LogicMods, one was unticked and re-deployed, and the undeploy left the
+// install as it was found.
+//
+// What is read off records: Steam's own appinfo (store API and
+// api.steamcmd.net, 2026-12-29) gives app 2457220, installdir "Avowed",
+// `Avowed.exe` as the thing it launches, and Windows as the only platform -
+// there is no Linux depot, so this is a Proton profile. The Nexus section is
+// avowed, which has an official Vortex extension, so its files come over
+// nxm:// like anyone else's and no download watcher is wanted.
+//
+// `Avowed.exe` at the root is Unreal's launcher stub and the shipping exe is
+// four folders down, which is why `Alabama` is named as the marker: the
+// deploy root is then found by looking for that folder, and both spellings of
+// the program resolve to the same install root (install_layout::dataDirForExe
+// walks up to three levels, and the shipping exe is exactly three down).
+//
+// Script mods are covered too, which the comment here used to say they were
+// not. UE4SS reads Lua and DLL mods from
+// `Alabama/Binaries/Win64/ue4ss/Mods/<name>` and loads only what `mods.txt`
+// names, so a folder placed and left out of that file does nothing at all;
+// ue4ss_mods writes it, keeping UE4SS's own entries and the player's. UE4SS
+// itself stays unmanaged - it is version-gated against the game build and two
+// copies at once stop the game - and the launch check says when it is missing.
+class AvowedAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("avowed"); }
+    QString displayName() const override { return QStringLiteral("Avowed"); }
+    QString steamAppId()  const override { return QStringLiteral("2457220"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Avowed", "Avowed.exe", "",
+                {"Alabama/Binaries/Win64/Avowed-Win64-Shipping.exe"}};
+    }
+    // No lutrisTokens, for the reason KOTOR I has none: "avowed" is inside
+    // "unavowed" and "disavowed", both of them real games with real Lutris
+    // slugs, and the token test is a substring match with no way to exclude.
+    // This machine owns Unavowed. Answering an Avowed query with that
+    // install would drop Unreal pak mods into an adventure game.
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    // The install root is the folder that HOLDS Alabama, whichever of the two
+    // executables was found.
+    QString dataMarkerFolder() const override { return QStringLiteral("Alabama"); }
+    // .pak, .ucas and .utoc, wherever the mod kept them, flattened into
+    // ~mods; a LogicMods folder goes to Paks/LogicMods instead, which
+    // root_routes works out from this path's own parent.
+    QString pakModsSubdir() const override
+    {
+        return QStringLiteral("Alabama/Content/Paks/~mods");
+    }
+    // Where UE4SS reads script mods from: beside the game's real program,
+    // which is where its installer puts it. Read off this install.
+    QString ue4ssModsSubdir() const override
+    {
+        return QStringLiteral("Alabama/Binaries/Win64/ue4ss/Mods");
+    }
+    // Not every Avowed mod is a pak. A good part of the scene is ReShade
+    // presets - the nude mods among them - and a preset's whole payload is a
+    // `ShaderToggler.ini` that the ShaderToggler add-on reads from beside the
+    // game's own program. The exe is four folders down, so overlaid where the
+    // mod kept it that file lands at the install root and is read by nothing,
+    // while the deploy reports success (2026-12-29).
+    //
+    // The route below is the loose-file one Cyberpunk uses for its bare
+    // .archive, pointed at the exe's folder. The suffixes are whole file
+    // names because the matcher is an endsWith - the same reading that lets
+    // the TSLPatcher check match a file called changes.ini.
+    QString looseArchiveSubdir() const override
+    {
+        return QStringLiteral("Alabama/Binaries/Win64");
+    }
+    QStringList looseArchiveExts() const override
+    {
+        return {QStringLiteral("ShaderToggler.ini"), QStringLiteral("ReShade.ini"),
+                QStringLiteral(".addon64"), QStringLiteral(".addon")};
+    }
+    // The install's whole top level, read off the Steam copy at
+    // /mnt/nvme_4TB/SteamLibrary/steamapps/common/Avowed (2026-12-29). Not
+    // consulted by anything today - gameFolders is read on the loose-content
+    // route, which a pak-only game has none of - but written down because it
+    // is what the install holds, and because install-probe otherwise reports
+    // four folders it cannot account for every time it is run.
+    QStringList gameFolders() const override
+    {
+        return {"Alabama", "Engine", "GamingRepair", "GamingRepairScript"};
+    }
+};
+
+// Bloober Team's Unreal 5 horror game, and the same deploy as Avowed: a
+// `.pak` with its `.ucas` and `.utoc` into `Content/Paks/~mods`, a LogicMods
+// folder to `Paks/LogicMods`, nothing else needed - its mod pages say to
+// launch the game normally, with no loader and no launch options.
+//
+// Steam's own appinfo for 2101960 (2026-12-30), and the two things in it
+// nobody would have guessed. The install folder is **"Cronos. The New Dawn"**,
+// with a full stop after the first word, and the Unreal project inside it is
+// plain `Cronos` - so the real program is `Cronos/Binaries/Win64/Cronos.exe`
+// while `Cronos.exe` at the root is the launcher stub Steam starts. Both are
+// called Cronos.exe, which is why the marker folder below does the finding
+// rather than any count of folders.
+//
+// It also ships a NATIVE LINUX build, and that is what Steam installed here:
+// `Cronos.sh` at the root and `Cronos/Binaries/Linux/Cronos-Linux-Shipping`
+// under it, with no .exe anywhere in the tree. Declaring `Cronos.sh` is what
+// makes that install findable at all. Steam's record also lists
+// `Cronos/Binaries/Linux/Cronos` for its internal dev build, which no depot
+// ships; the shipping binary's real name is the one below.
+//
+// The Nexus section is cronosthenewdawn, which is what the id is spelled as,
+// and it has an official Vortex extension, so its files arrive over nxm like
+// anyone else's.
+//
+// Read off the Steam install here and proven by a deploy into it with
+// scratch/install-probe --deploy: a bare .pak buried a folder deep lands
+// flattened in ~mods, one in a LogicMods folder lands in Paks/LogicMods, one
+// was unticked and re-deployed, and the undeploy left the install as found.
+class CronosAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("cronosthenewdawn"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Cronos: The New Dawn");
+    }
+    QString     steamAppId() const override { return QStringLiteral("2101960"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Cronos. The New Dawn", "Cronos.exe", "",
+                {"Cronos/Binaries/Win64/Cronos.exe", "Cronos.sh",
+                 "Cronos/Binaries/Linux/Cronos-Linux-Shipping"}};
+    }
+    // Lutris's own slug. It also matches that game's demo and deluxe entries,
+    // which are the same game in a different package rather than a different
+    // game, so unlike KOTOR I and Avowed there is nothing here to refuse.
+    QStringList lutrisTokens() const override
+    {
+        return {QStringLiteral("cronos-the-new-dawn")};
+    }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    QString dataMarkerFolder() const override { return QStringLiteral("Cronos"); }
+    QString pakModsSubdir() const override
+    {
+        return QStringLiteral("Cronos/Content/Paks/~mods");
+    }
+    // The whole of the install's top level, and it is only these two.
+    QStringList gameFolders() const override { return {"Cronos", "Engine"}; }
+    // No ReShade route, unlike Avowed. The copy here is the native Linux
+    // build: there is no Binaries/Win64 in it, and ReShade is a Windows dll
+    // that does not run against a native binary at all, so pointing a route
+    // at that folder would invent one the game has never had. A preset is
+    // still not silent - reshade_check names the mod and the folder before
+    // launch - and if a Proton install of this game turns up, the rule is
+    // Avowed's, one line away.
+};
+
+// -- The two Silent Hills ----------------------------------------------
+//
+// Bloober's remake and Konami's new one, both Unreal 5, both the same deploy
+// as Avowed and Cronos: a .pak with its .ucas and .utoc into
+// `<project>/Content/Paks/~mods`, a LogicMods folder beside it, nothing else.
+//
+// And both hide behind a project folder that is not the game's name, which is
+// the only part of an Unreal adapter that cannot be worked out from the title.
+// Read off the installs here, and the same spelling the mod pages use:
+//
+//   SILENT HILL 2    SHProto   (the remake kept its prototype codename)
+//   SILENT HILL f    SHf
+//
+// The root .exe is Unreal's launcher stub in both, which is what the store
+// starts; the game itself is `<project>/Binaries/Win64/<project>-Win64-
+// Shipping.exe`. Steam's record names a dev build at a third path that no
+// depot ships, so what is declared below is the stub and the shipping binary
+// that is actually on disk.
+class SilentHill2Adapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("silenthill2"); }
+    QString displayName() const override { return QStringLiteral("Silent Hill 2"); }
+    QString steamAppId()  const override { return QStringLiteral("2124490"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"SILENT HILL 2", "SHProto.exe", "",
+                {"SHProto/Binaries/Win64/SHProto-Win64-Shipping.exe"}};
+    }
+    // The copy here is GOG's, in a folder Heroic calls "Silent Hill 2" while
+    // its library title is "SILENT HILL 2"; the name pass is a subset test,
+    // so either spelling finds it.
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"Silent Hill 2", "SHProto.exe", ""}};
+    }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    QString dataMarkerFolder() const override { return QStringLiteral("SHProto"); }
+    QString pakModsSubdir() const override
+    {
+        return QStringLiteral("SHProto/Content/Paks/~mods");
+    }
+    // Script mods, where UE4SS reads them: beside the game's real program,
+    // the same shape as Avowed's (ue4ss_mods.h).
+    QString ue4ssModsSubdir() const override
+    {
+        return QStringLiteral("SHProto/Binaries/Win64/ue4ss/Mods");
+    }
+    QStringList gameFolders() const override { return {"SHProto", "Engine"}; }
+};
+
+class SilentHillFAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("silenthillf"); }
+    QString displayName() const override { return QStringLiteral("Silent Hill f"); }
+    QString steamAppId()  const override { return QStringLiteral("2947440"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"SILENT HILL f", "SHf.exe", "",
+                {"SHf/Binaries/Win64/SHf-Win64-Shipping.exe"}};
+    }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    QString dataMarkerFolder() const override { return QStringLiteral("SHf"); }
+    QString pakModsSubdir() const override
+    {
+        return QStringLiteral("SHf/Content/Paks/~mods");
+    }
+    // Script mods, where UE4SS reads them: beside the game's real program,
+    // the same shape as Avowed's (ue4ss_mods.h).
+    QString ue4ssModsSubdir() const override
+    {
+        return QStringLiteral("SHf/Binaries/Win64/ue4ss/Mods");
+    }
+    QStringList gameFolders() const override { return {"SHf", "Engine"}; }
+};
+
+// -- Rebellion's Asura engine ------------------------------------------
+//
+// Atomfall looks like the awkward one and is the simplest in this file. It is
+// not Unreal, it has no mod loader and no manager integration, and its mods
+// are plain overlays of the install: a mod ships `gui/`, `misc/`, `envs/` or
+// `bin/` and every page says the same thing - copy them in, replace when
+// asked, and back up the originals first because a game patch will put its
+// own back.
+//
+// Which is this app's ordinary overlay, the Mafia III shape, with the two
+// warnings answered by machinery that is already here: the deploy backs up
+// every file it displaces and undeploy puts them back, and Repair deployment
+// re-places everything after a patch has rewritten a file behind the record's
+// back. No routes at all.
+//
+// Steam's own record: app 801800, installdir Atomfall, and what it starts is
+// `launcher\Atomfall.exe` - one folder down, which is why the install root is
+// found by the folder it must hold rather than from the exe's own.
+class AtomfallAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("atomfall"); }
+    QString displayName() const override { return QStringLiteral("Atomfall"); }
+    QString steamAppId()  const override { return QStringLiteral("801800"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Atomfall", "launcher/Atomfall.exe", "", {"bin/Atomfall_dx12.exe"}};
+    }
+    QStringList lutrisTokens() const override { return {QStringLiteral("atomfall")}; }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    // Both executables are a folder down, so neither answers "where is the
+    // root" on its own; bin/ is in it and in nothing else nearby.
+    QString dataMarkerFolder() const override { return QStringLiteral("bin"); }
+    // The whole top level, off the install (2026-12-30). Every one of them is
+    // somewhere a mod legitimately ships files into, which is the point of
+    // naming them: an overlay leaves a mod's own `gui/` or `envs/` alone.
+    QStringList gameFolders() const override
+    {
+        return {"bin",        "chars",  "dlcsystem", "envs",   "fg3",
+                "fmv",        "fonts",  "gui",       "launcher", "legal",
+                "misc",       "parameters", "rewards", "sounds", "stat",
+                "text",       "textures", "tutorials", "world"};
+    }
+};
+
+// -- FromSoftware ------------------------------------------------------
+//
+// Sekiro is a flat folder: sekiro.exe, five Data<N>.bdt/bhd archives, movie/
+// and sound/. Nothing in it reads a mod; what does is Mod Engine, an injected
+// dinput8.dll that redirects the game's file reads into a **`mods/`** folder
+// at the root holding the game's own structure - `parts/`, `obj/`, `sfx/`,
+// `menu/`, `msg/`.
+//
+// So a mod ships that structure bare and it belongs under `mods/`, which is
+// `looseContentSubdir`, the field The Witcher and Half-Life use. It answers
+// the pitfall on every guide for this game, the doubled `mods\MODS\obj`: a
+// mod that already ships `mods/...` is left exactly where it is, because the
+// route skips a tree that is already at its destination.
+//
+// Mod Engine itself is NOT managed. It is version-gated against the game
+// build - the usual build wants Sekiro 1.02 to 1.04 and 1.6 needs a patched
+// one - and when two mods want the same dll name they have to be chainloaded
+// by hand. A mod that ships it is overlaid like any other file; nothing here
+// pretends to own it, for the same reason GTA V's ASI loader is left alone.
+class SekiroAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("sekiro"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Sekiro: Shadows Die Twice");
+    }
+    QString     steamAppId() const override { return QStringLiteral("814380"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Sekiro", "sekiro.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {QStringLiteral("sekiro")}; }
+    QString dataSubdir()        const override { return QStringLiteral("."); }
+    QString gameRootFromData()  const override { return QStringLiteral("."); }
+    QString looseContentSubdir() const override { return QStringLiteral("mods"); }
+    // The install's own two, plus the folder Mod Engine reads. `mods` is not
+    // in a fresh install - the first mod makes it - and it is named here all
+    // the same, so a mod shipping the whole path keeps it.
+    QStringList gameFolders() const override { return {"movie", "sound", "mods"}; }
+};
+
+// -- Troika ------------------------------------------------------------
+//
+// Bloodlines is a Source game from 2004 and it mods like one: a content
+// folder at the install root, chosen at launch with `-game <folder>`. The
+// install ships two of them - `Vampire`, the vanilla content, and
+// `Unofficial_Patch`, which the current GOG build includes - and the big mods
+// (Clan Quest, Camarilla Edition, The Final Nights) each add a third of their
+// own. So a mod IS a root folder, the deploy overlays the root as it stands,
+// and Launch Settings already knows how to pass `-game`.
+//
+// Read off the stores' own records rather than an install, since there is no
+// copy on this machine (2026-12-30):
+//
+//   Steam app 2600   installdir "Vampire The Masquerade - Bloodlines",
+//                    launch vampire.exe
+//   GOG  1207659240  installDirectory "VtMB", and its build manifest lists
+//                    Vampire.exe, Loader.exe, Bin/, Docs/, Vampire/ and
+//                    Unofficial_Patch/ at the root - note the capital V,
+//                    which Steam's copy does not have.
+//
+// No looseContentSubdir, and that is the open question for the day it is
+// installed. A mod shipping a bare `materials/` or `models/` tree belongs in
+// whichever content folder the user launches, and nothing here can know which
+// - the folders carry no marker file to tell them apart, unlike GoldSrc's
+// liblist.gam. Overlaying the root puts such a tree where it does nothing,
+// which is at least visible; routing it into the wrong content folder would
+// be silently shadowed by the other one.
+class BloodlinesAdapter : public GameAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id() const override { return QStringLiteral("vampirebloodlines"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Vampire: The Masquerade - Bloodlines");
+    }
+    QString     steamAppId() const override { return QStringLiteral("2600"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Vampire The Masquerade - Bloodlines", "vampire.exe", "",
+                {"Vampire.exe"}};
+    }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"VtMB", "Vampire.exe", ""},
+                {"VtMB", "vampire.exe", ""},
+                {"Vampire The Masquerade - Bloodlines", "Vampire.exe", ""}};
+    }
+    QStringList lutrisTokens() const override { return {"vampire", "bloodlines"}; }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    QStringList gameFolders() const override
+    {
+        return {"Bin", "Docs", "Vampire", "Unofficial_Patch"};
+    }
+};
+
+// -- Daggerfall Workshop -----------------------------------------------
+//
+// The GOG Cut is Daggerfall Unity with the original game data beside it, and
+// its mods are single `.dfmod` files - a Unity asset bundle - dropped into
+// `DaggerfallUnity_Data/StreamingAssets/Mods`. One fixed folder, whatever the
+// download wrapped the file in: the Cyberpunk route with another suffix.
+//
+// Off GOG's own build manifest for 1782995089, installDirectory "Daggerfall
+// Unity" (2026-12-30): DAGGER/, DaggerfallUnity_Data/, MonoBleedingEdge/,
+// reshade-shaders/ and screenshots/ at the root, with DaggerfallUnity.exe,
+// and StreamingAssets holding Mods/, Quests/, QuestPacks/, Textures/,
+// SoundFonts/, Presets/, Fonts/, Tables/, Text/, WorldData/ and the rest.
+//
+// Which is why looseContentSubdir is StreamingAssets and not the root: the
+// other mod shape here is a loose pack, a bare `Textures/` or `Quests/` tree
+// the engine reads from there. A mod that already ships the full
+// DaggerfallUnity_Data/... path keeps it, since that folder is declared.
+//
+// The GOG Cut ships ReShade itself - dxgi.dll, ReShade.ini and
+// reshade-shaders/ are in the depot - so a preset-only mod works here out of
+// the box, and reshade_check will say so.
+//
+// Not proven: nobody has it installed. GOG-only, no Steam app.
+class DaggerfallUnityAdapter : public GameAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id() const override { return QStringLiteral("daggerfallunity"); }
+    QString displayName() const override { return QStringLiteral("Daggerfall Unity"); }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"Daggerfall Unity", "DaggerfallUnity.exe", ""},
+                {"Daggerfall Unity - GOG Cut", "DaggerfallUnity.exe", ""}};
+    }
+    QStringList lutrisTokens() const override { return {"daggerfall", "unity"}; }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    QString looseArchiveSubdir() const override
+    {
+        return QStringLiteral("DaggerfallUnity_Data/StreamingAssets/Mods");
+    }
+    QStringList looseArchiveExts() const override { return {QStringLiteral(".dfmod")}; }
+    QString looseContentSubdir() const override
+    {
+        return QStringLiteral("DaggerfallUnity_Data/StreamingAssets");
+    }
+    QStringList gameFolders() const override
+    {
+        return {"DAGGER", "DaggerfallUnity_Data", "MonoBleedingEdge",
+                "reshade-shaders", "screenshots"};
+    }
+};
+
+// -- The games whose mods live in Documents, not in the install --------
+//
+// Three games, one shape, and it is the shape this app did not have: the
+// engine reads its mods out of the user's Documents folder, so the install
+// folder - where every other deploy here writes - is the one place a mod
+// will certainly not be seen.
+//
+// Under Proton that means the prefix's emulated Documents, which is also
+// where the game itself writes its saves and its settings, so the folder
+// exists only once the game has been run. `documentsSubdir` names the path
+// inside it and `bethesdaDeployRoot` finds it, trying Steam's compatdata and
+// then the prefix Heroic keeps for a GOG copy.
+//
+// All three are owned here and none is installed, so all three are
+// deployProven false. The paths below are Vortex's own game extensions
+// (Nexus-Mods/vortex-games, read 2026-12-30) plus each store's record of the
+// install folder; what an install has to settle is noted per game.
+
+// Dragon Age: Origins. A mod is a plain drop into the override folder, and
+// the game reads every file it finds there - no list, no manifest, nothing
+// to generate.
+//
+// What this does NOT do is .dazip, and that is the whole of the caveat. A
+// dazip is a package for BioWare's own installer, which also writes the mod
+// into Settings/AddIns.xml; dropped into override it does nothing at all. So
+// it is declared as an external installer, the way TSLPatcher is for KOTOR:
+// named as what it is rather than placed where it will be ignored.
+class DragonAgeOriginsAdapter : public GameAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id() const override { return QStringLiteral("dragonage"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Dragon Age: Origins");
+    }
+    // Steam sells the Ultimate Edition as 47810; 17450 is the original, which
+    // the Ultimate Edition replaced for everyone who had it.
+    QString     steamAppId() const override { return QStringLiteral("47810"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Dragon Age Ultimate Edition", "bin_ship/DAOrigins.exe", "",
+                {"bin_ship/daorigins.exe"}};
+    }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"Dragon Age Ultimate Edition", "bin_ship/DAOrigins.exe", ""},
+                {"Dragon Age Origins", "bin_ship/DAOrigins.exe", ""}};
+    }
+    QStringList lutrisTokens() const override { return {"dragon", "age"}; }
+    // The install is still found and still launched; only the deploy moves.
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    // bin_ship/DAOrigins.exe is a folder down, so the install is one back up. The mods go to Documents, but
+    // the game root is still the install and everything that checks the
+    // program - the exe check, the moved-game follower - reads it.
+    QString gameRootFromData() const override { return QStringLiteral(".."); }
+    QString documentsSubdir()  const override
+    {
+        return QStringLiteral("BioWare/Dragon Age/packages/core/override");
+    }
+    ExternalInstaller externalInstaller() const override
+    {
+        return {{QStringLiteral(".dazip")}, QStringLiteral("DAModder or DAO-Modmanager"),
+                QStringLiteral("https://www.nexusmods.com/dragonage/mods/4890"), {}};
+    }
+};
+
+// Divinity: Original Sin 2, Definitive Edition. A mod is a .pak dropped into
+// a Mods folder in Documents, which is the Cyberpunk route with another
+// suffix and another root - so it needs no new mechanism, only the field
+// above to point the root somewhere else.
+//
+// What an install has to settle: the load order. The game keeps one in
+// modsettings.lsx beside the Mods folder, and a .pak the file does not name
+// is present but not loaded. Vortex's extension does not write it either -
+// its users go through the in-game menu - so this does not pretend to.
+class DivinityOriginalSin2Adapter : public GameAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id() const override { return QStringLiteral("divinityoriginalsin2"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Divinity: Original Sin 2");
+    }
+    QString     steamAppId() const override { return QStringLiteral("435150"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Divinity Original Sin 2", "DefEd/bin/EoCApp.exe", "",
+                {"bin/EoCApp.exe"}};
+    }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"Divinity Original Sin 2", "DefEd/bin/EoCApp.exe", ""}};
+    }
+    QStringList lutrisTokens() const override { return {"divinity", "original-sin-2"}; }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    // DefEd/bin/EoCApp.exe is two folders down. The mods go to Documents, but
+    // the game root is still the install and everything that checks the
+    // program - the exe check, the moved-game follower - reads it.
+    QString gameRootFromData() const override { return QStringLiteral("../.."); }
+    QString documentsSubdir()  const override
+    {
+        return QStringLiteral(
+            "Larian Studios/Divinity Original Sin 2 Definitive Edition/Mods");
+    }
+};
+
+// Neverwinter Nights: Enhanced Edition. The one that needed new machinery:
+// the game keeps a folder per KIND of file under Documents/Neverwinter
+// Nights - hak/, modules/, tlk/, override/ and the rest - and a mod ships
+// the files bare, so what decides where a file goes is its suffix.
+//
+// Hence extensionRoutes. The suffixes have to be disjoint and there can be
+// no catch-all (root_routes.cpp says why), so the table below names the
+// extensions that have a home of their own and the common override ones one
+// by one. Anything not named is left where the mod has it, which overlays
+// Documents/Neverwinter Nights at the mod's own path - so a mod that ships
+// the full `override/...` tree is placed correctly whatever this table says.
+//
+// The Diamond edition is a different game that reads its mods from the
+// INSTALL folder; this adapter is the Enhanced Edition only.
+class NeverwinterNightsEEAdapter : public GameAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id() const override { return QStringLiteral("neverwinter"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Neverwinter Nights: Enhanced Edition");
+    }
+    QString     steamAppId() const override { return QStringLiteral("704450"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Neverwinter Nights", "bin/win32/nwmain.exe", "",
+                {"bin/linux-x86_64/nwmain-linux"}};
+    }
+    QList<GogLayout> gogLayouts() const override
+    {
+        return {{"Neverwinter Nights Enhanced Edition", "bin/win32/nwmain.exe", ""}};
+    }
+    QStringList lutrisTokens() const override { return {"neverwinter", "nights"}; }
+    QString dataSubdir()       const override { return QStringLiteral("."); }
+    // bin/win32/nwmain.exe is two folders down. The mods go to Documents, but
+    // the game root is still the install and everything that checks the
+    // program - the exe check, the moved-game follower - reads it.
+    QString gameRootFromData() const override { return QStringLiteral("../.."); }
+    QString documentsSubdir()  const override
+    {
+        return QStringLiteral("Neverwinter Nights");
+    }
+    // The engine ships a native Linux build, and that one keeps its documents
+    // outside any prefix. Which of the two a copy runs is the user's choice,
+    // so this is left empty: the prefix is probed, and a native player points
+    // the deploy at the folder themselves. Settled off a real install.
+    QStringList gameFolders() const override
+    {
+        return {"bin", "data", "lang", "ovr", "hak", "modules", "tlk", "override",
+                "portraits", "music", "ambient", "database", "movies", "development"};
+    }
+    QList<QPair<QString, QString>> extensionRoutes() const override
+    {
+        return {
+            // The three with a folder of their own, by what they are.
+            {QStringLiteral(".hak"), QStringLiteral("hak")},
+            {QStringLiteral(".mod"), QStringLiteral("modules")},
+            {QStringLiteral(".tlk"), QStringLiteral("tlk")},
+            {QStringLiteral(".bmu"), QStringLiteral("music")},
+            // Everything the engine reads loose goes to override/. Named one
+            // by one because a catch-all is not possible here, and because
+            // naming them is what keeps a mod's readme and its .ini out of a
+            // folder the engine would then try to read.
+            {QStringLiteral(".2da"), QStringLiteral("override")},
+            {QStringLiteral(".tga"), QStringLiteral("override")},
+            {QStringLiteral(".dds"), QStringLiteral("override")},
+            {QStringLiteral(".txi"), QStringLiteral("override")},
+            {QStringLiteral(".mdl"), QStringLiteral("override")},
+            {QStringLiteral(".plt"), QStringLiteral("override")},
+            {QStringLiteral(".nss"), QStringLiteral("override")},
+            {QStringLiteral(".ncs"), QStringLiteral("override")},
+            {QStringLiteral(".dlg"), QStringLiteral("override")},
+            {QStringLiteral(".set"), QStringLiteral("override")},
+            {QStringLiteral(".itp"), QStringLiteral("override")},
+            {QStringLiteral(".ssf"), QStringLiteral("override")},
+            {QStringLiteral(".wav"), QStringLiteral("override")},
+            {QStringLiteral(".utc"), QStringLiteral("override")},
+            {QStringLiteral(".uti"), QStringLiteral("override")},
+            {QStringLiteral(".utp"), QStringLiteral("override")},
+            {QStringLiteral(".utd"), QStringLiteral("override")},
+            {QStringLiteral(".ute"), QStringLiteral("override")},
+            {QStringLiteral(".utm"), QStringLiteral("override")},
+            {QStringLiteral(".uts"), QStringLiteral("override")},
+            {QStringLiteral(".utt"), QStringLiteral("override")},
+            {QStringLiteral(".utw"), QStringLiteral("override")},
+        };
+    }
+};
+
+// === Nineteen more games, merged from the `more-games` branch (2026-12-24) ===
+//
+// Its own Sekiro and its two Silent Hills were dropped in the merge: this
+// branch already had them, read off the same installs and proven by a real
+// deploy, while that branch's Sekiro had no mods/ route at all - Mod Engine
+// would have read nothing it placed.
+
+// Elden Ring, read off this machine's install on 2026-12-23. Same bargain as
+// the Souls games: no plugin system, content in Data0-3.bhd/bdt beside the
+// program, so a mod is its files overlaid into that folder. dataSubdir is
+// relative to the folder holding the exe, and everything here lives one level
+// down in Game/, so "." lands in Game/ exactly as it should.
+//
+// The exe is the decision worth explaining. Steam's own records launch
+// Game/start_protected_game.exe, which starts EasyAntiCheat and then the
+// game, and both files are really there. A modded Elden Ring must not go
+// through EAC: it refuses modified game files, and playing online with mods
+// risks the account. Every mod setup for this game, Mod Engine 2 included,
+// runs the game binary directly, so Start does too.
+class EldenRingAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("eldenring"); }
+    QString displayName() const override { return QStringLiteral("Elden Ring"); }
+    QString steamAppId()  const override { return QStringLiteral("1245620"); }
+    QString dataSubdir()  const override { return QStringLiteral("."); }
+    SteamLayout steamLayout() const override {
+        return {"ELDEN RING", "Game/eldenring.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"elden", "ring"}; }
+};
+
+// -- Capcom RE Engine ---------------------------------------------------
+//
+// One shape for all four: the engine reads its content from .pak files beside
+// the program, and a mod is another .pak named so it sorts after the game's
+// own (re_chunk_000.pak.patch_001.pak and up). REFramework, which most script
+// mods want, is a dinput8.dll and a reframework/ folder in the same place. So
+// the mod's top level IS the game folder's top level and the deploy overlays
+// it, the same as the Souls games above.
+//
+// Ids, folders and exes are Steam's own records, read from this machine's
+// appinfo cache on 2026-12-23 (scratch/steam-appinfo/appinfo.py). Two of the
+// folders are worth seeing before believing:
+//
+//   RESIDENT EVIL 4  BIOHAZARD RE4     <- two spaces, not one
+//   RE3                                <- not "Resident Evil 3"
+//
+// None is installed here, so all four stay unpinned.
+class ReEngineAdapter : public GameAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString dataSubdir() const override { return QStringLiteral("."); }
+    // re2.exe and the rest sit at the install root, so the folder the deploy
+    // writes into IS the game root. Left at the default ".." it named the
+    // folder above the install - see BepInExUnityAdapter.
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+};
+
+class ResidentEvil2Adapter : public ReEngineAdapter {
+public:
+    QString id()          const override { return QStringLiteral("residentevil2"); }
+    QString displayName() const override { return QStringLiteral("Resident Evil 2 (2019)"); }
+    QString steamAppId()  const override { return QStringLiteral("883710"); }
+    SteamLayout steamLayout() const override {
+        return {"RESIDENT EVIL 2  BIOHAZARD RE2", "re2.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"resident", "evil", "2"}; }
+};
+
+class ResidentEvil3Adapter : public ReEngineAdapter {
+public:
+    QString id()          const override { return QStringLiteral("residentevil3"); }
+    QString displayName() const override { return QStringLiteral("Resident Evil 3 (2020)"); }
+    QString steamAppId()  const override { return QStringLiteral("952060"); }
+    SteamLayout steamLayout() const override {
+        return {"RE3", "re3.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"resident", "evil", "3"}; }
+};
+
+class ResidentEvil4Adapter : public ReEngineAdapter {
+public:
+    QString id()          const override { return QStringLiteral("residentevil4"); }
+    QString displayName() const override { return QStringLiteral("Resident Evil 4 (2023)"); }
+    QString steamAppId()  const override { return QStringLiteral("2050650"); }
+    SteamLayout steamLayout() const override {
+        return {"RESIDENT EVIL 4  BIOHAZARD RE4", "re4.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"resident", "evil", "4"}; }
+};
+
+class DevilMayCry5Adapter : public ReEngineAdapter {
+public:
+    QString id()          const override { return QStringLiteral("devilmaycry5"); }
+    QString displayName() const override { return QStringLiteral("Devil May Cry 5"); }
+    QString steamAppId()  const override { return QStringLiteral("601150"); }
+    SteamLayout steamLayout() const override {
+        return {"Devil May Cry 5", "DevilMayCry5.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"devil", "may", "cry"}; }
+};
+
+// -- Guerrilla Decima ---------------------------------------------------
+// Horizon Zero Dawn, read off the GOG copy installed here. Its mods are .bin
+// patch archives and the engine reads them from Packed_DX12/, which is a
+// real folder in the install - so unlike the overlay games above, the deploy
+// root is that subfolder and not the exe's own. Steam's records give the
+// same folder name for its build, so both stores are listed.
+class HorizonZeroDawnAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("horizonzerodawn"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Horizon Zero Dawn");
+    }
+    QString steamAppId()  const override { return QStringLiteral("1151640"); }
+    QString dataSubdir()  const override { return QStringLiteral("Packed_DX12"); }
+    bool    overlayDeploy() const override { return true; }
+    SteamLayout steamLayout() const override {
+        return {"Horizon Zero Dawn", "HorizonZeroDawn.exe", ""};
+    }
+    QList<GogLayout> gogLayouts() const override { return {
+        {"Horizon Zero Dawn", "HorizonZeroDawn.exe", ""},
+    }; }
+    QStringList lutrisTokens() const override { return {"horizon", "zero", "dawn"}; }
+};
+
+// -- Unity games modded through BepInEx ---------------------------------
+// Subnautica, Below Zero and the StarCrawlers pair. BepInEx is a loader, not
+// part of the game: it drops a winhttp.dll beside the program and reads mods
+// from BepInEx/plugins/. Because a mod's archive already carries that path,
+// the deploy overlays the folder holding the exe and the files land where the
+// loader looks.
+//
+// What this cannot do is install BepInEx itself, and without it none of these
+// mods load. That is the same bargain as Grand Theft Auto V's loader stack,
+// which the app also declines to install.
+class BepInExUnityAdapter : public GameAdapter {
+public:
+    QString dataSubdir() const override { return QStringLiteral("."); }
+    // The exe is at the install root for all four of these, so the folder the
+    // deploy writes into IS the game root and this has to say so. Left at its
+    // default ".." it named the folder ABOVE the install - on the GOG library
+    // here, /mnt/nvme_4TB/Jocs itself, with every other game in it - so the
+    // exe check looked for StarCrawlers Chimera.exe among the siblings and
+    // reported the game missing. Caught by the install probe (2026-12-30).
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+};
+
+class SubnauticaAdapter : public BepInExUnityAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id()          const override { return QStringLiteral("subnautica"); }
+    QString displayName() const override { return QStringLiteral("Subnautica"); }
+    QString steamAppId()  const override { return QStringLiteral("264710"); }
+    SteamLayout steamLayout() const override {
+        return {"Subnautica", "Subnautica.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"subnautica"}; }
+};
+
+class SubnauticaBelowZeroAdapter : public BepInExUnityAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id()          const override { return QStringLiteral("subnauticabelowzero"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Subnautica: Below Zero");
+    }
+    QString steamAppId()  const override { return QStringLiteral("848450"); }
+    SteamLayout steamLayout() const override {
+        return {"SubnauticaZero", "SubnauticaZero.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"subnautica", "below"}; }
+};
+
+// The GOG build installed here is the NATIVE LINUX one: no .exe anywhere,
+// the game is game/starcrawlers.x86_64 with its Data folder beside it. The
+// Steam build is the Windows one at the install root. Both are named, and
+// "." resolves against whichever folder actually holds the program.
+class StarCrawlersAdapter : public BepInExUnityAdapter {
+public:
+    QString id()          const override { return QStringLiteral("starcrawlers"); }
+    QString displayName() const override { return QStringLiteral("StarCrawlers"); }
+    QString steamAppId()  const override { return QStringLiteral("318970"); }
+    SteamLayout steamLayout() const override {
+        return {"StarCrawlers", "StarCrawlers_x86_64.exe", ""};
+    }
+    QList<GogLayout> gogLayouts() const override { return {
+        {"StarCrawlers", "game/starcrawlers.x86_64", ""},
+    }; }
+    // Two builds, two depths - GOG's Linux one keeps everything in game/
+    // while Steam's sits at the install root - so the deploy root is found by
+    // looking for the folder Unity always puts beside the program, exactly as
+    // The Witcher 2 is (install_layout::dataDirForExe). Read off the GOG copy
+    // here, which has game/starcrawlers_Data (2026-12-30).
+    QString     dataMarkerFolder() const override
+    {
+        return QStringLiteral("starcrawlers_Data");
+    }
+    QStringList lutrisTokens() const override { return {"starcrawlers"}; }
+};
+
+class StarCrawlersChimeraAdapter : public BepInExUnityAdapter {
+public:
+    QString id()          const override { return QStringLiteral("starcrawlerschimera"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("StarCrawlers Chimera");
+    }
+    QList<GogLayout> gogLayouts() const override { return {
+        {"StarCrawlers Chimera", "StarCrawlers Chimera.exe", ""},
+    }; }
+    QStringList lutrisTokens() const override { return {"starcrawlers", "chimera"}; }
+};
+
+// -- Frostbite ----------------------------------------------------------
+// Mass Effect: Andromeda, read off the install here. Listed because it was
+// asked for, and Start and the prefix work, but what a deploy can do for it
+// is narrow and saying so is the point.
+//
+// The install is Frostbite: Data/layout.toc, Data/Win32, initfs_Win32, with
+// Patch/ and Update/ beside them. The engine loads its content from those
+// archives and reads no loose file, so a .fbmod - which is what every mod for
+// this game ships as - does nothing whatsoever when deployed. Frosty Mod
+// Manager applies them by building a ModData/ tree and launching the game
+// against it, and this app cannot run Frosty.
+//
+// So the honest scope: deploy is useful here for the loose things that DO
+// get read, a DLL beside the exe and config, and useless for .fbmod. The
+// same caution the Far Cry installer warning spells out applies - a tool that
+// rewrites the game's own archives and a deploy that restores what it backed
+// up will undo each other.
+class MassEffectAndromedaAdapter : public GameAdapter {
+public:
+    // The release audit caught this one claiming the opposite. "(experimental)"
+    // is the weakest claim this app makes and it is the right one here: no
+    // deploy has ever been run against this game, and for the .fbmod every mod
+    // for it ships as, one cannot usefully be - see above. Grand Theft Auto V
+    // Enhanced, whose engine reads no loose file for the same kind of reason,
+    // says the same thing, and so should this.
+    bool    deployProven() const override { return false; }
+    // Lowercase, like every other id here: an id IS the Nexus section by
+    // default and the profile key on disk, and Nexus's is masseffectandromeda.
+    // Spelled with a capital E, an incoming nxm:// link for this game would
+    // have matched no adapter at all - and an id cannot be changed after a
+    // release, because the profile folder is named after it.
+    QString id()          const override
+    {
+        return QStringLiteral("masseffectandromeda");
+    }
+    QString displayName() const override
+    {
+        return QStringLiteral("Mass Effect: Andromeda");
+    }
+    QString steamAppId()  const override { return QStringLiteral("1238000"); }
+    QString dataSubdir()  const override { return QStringLiteral("."); }
+    // MassEffectAndromeda.exe is at the install root, so the deploy root is
+    // the game root; ".." would name the folder above the install.
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+    SteamLayout steamLayout() const override {
+        return {"Mass Effect Andromeda", "MassEffectAndromeda.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"mass", "effect", "andromeda"}; }
+};
+
+// -- Ryu Ga Gotoku ------------------------------------------------------
+// Read off this machine's install on 2026-12-23, and the layout is the whole
+// reason this needed reading: the game is not at the top of its own folder.
+// Steam's installdir is "Yakuza Kiwami R", and inside it everything lives
+// under runtime/media/ - yakuzakiwami_r.exe, startup.exe and the data beside
+// them. dataSubdir is relative to the folder holding the exe, so "." puts a
+// mod in runtime/media/, which is where the engine and Ryu Mod Manager both
+// look. Guessing "Yakuza Kiwami" for the folder, or an exe at the root,
+// would have missed on both counts.
+class YakuzaKiwamiAdapter : public GameAdapter {
+public:
+    QString id()          const override { return QStringLiteral("yakuzakiwami"); }
+    QString displayName() const override { return QStringLiteral("Yakuza Kiwami"); }
+    QString steamAppId()  const override { return QStringLiteral("3717330"); }
+    QString dataSubdir()  const override { return QStringLiteral("."); }
+    // The program is two folders down (runtime/media), so the game root is
+    // two back up from the folder the deploy writes into. One - the default -
+    // would name <install>/runtime and the exe check would then look for
+    // runtime/runtime/media/yakuzakiwami_r.exe.
+    QString gameRootFromData() const override { return QStringLiteral("../.."); }
+    SteamLayout steamLayout() const override {
+        return {"Yakuza Kiwami R", "runtime/media/yakuzakiwami_r.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"yakuza", "kiwami"}; }
+};
+
+// -- Unreal games whose mods are .pak files -----------------------------
+//
+// One rule, three games: Unreal reads loose .pak/.ucas/.utoc out of
+// <Project>/Content/Paks/~mods with no loader at all, so a mod is its files
+// dropped there and the deploy is the overlay the engine already expects.
+// Oblivion Remastered and Mafia: The Old Country above do the same thing;
+// what differs per game is only the project folder's name.
+//
+// That name is the one value worth being careful about, because it is NOT
+// the game's name and no guess produces it. Each is taken from the launch
+// entry Steam's own records carry (scratch/steam-appinfo/appinfo.py), read
+// out of this machine's appinfo cache on 2026-12-23:
+//
+//   WUCHANG         app 2277560  dir "Wuchang Fallen Feathers"  Project_Plague.exe
+//   Enotria         app 2102450  dir "Enotria"                  Enotria.exe
+//   Hogwarts Legacy app  990080  dir "Hogwarts Legacy"          HogwartsLegacy.exe
+//                                        and Phoenix-Win64-Test.exe
+//
+// Wuchang ships as Project_Plague and Hogwarts Legacy as Phoenix: the
+// internal codenames, which is what the Paks path is keyed on. A reader who
+// assumed "Wuchang/Content/Paks/~mods" would deploy into a folder the engine
+// never opens, and the deploy would report success.
+//
+// None of the three is installed here. The ids, folders and exes are Steam's
+// own records rather than a guess, but nobody has run a deploy against a real
+// copy, so each sets deployProven false and stays unpinned. Silent Hill f,
+// Silent Hill 2 and Ghostrunner 2, further down, are installed here and had
+// their Paks folder read off disk, so they do not.
+class UnrealPakModsAdapter : public GameAdapter {
+public:
+    // The exe sits at the install root, so its own folder IS the game root.
+    QString dataSubdir() const override { return QStringLiteral("."); }
+    bool    overlayDeploy() const override { return true; }
+    QString gameRootFromData() const override { return QStringLiteral("."); }
+};
+
+class WuchangAdapter : public UnrealPakModsAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id() const override { return QStringLiteral("wuchangfallenfeathers"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("WUCHANG: Fallen Feathers");
+    }
+    QString     steamAppId() const override { return QStringLiteral("2277560"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Wuchang Fallen Feathers", "Project_Plague.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"wuchang"}; }
+    QString     pakModsSubdir() const override
+    {
+        return QStringLiteral("Project_Plague/Content/Paks/~mods");
+    }
+};
+
+class EnotriaAdapter : public UnrealPakModsAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id() const override { return QStringLiteral("enotria"); }
+    QString displayName() const override
+    {
+        return QStringLiteral("Enotria: The Last Song");
+    }
+    QString     steamAppId() const override { return QStringLiteral("2102450"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Enotria", "Enotria.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"enotria"}; }
+    QString     pakModsSubdir() const override
+    {
+        return QStringLiteral("Enotria/Content/Paks/~mods");
+    }
+};
+
+class Ghostrunner2Adapter : public UnrealPakModsAdapter {
+public:
+    QString id()          const override { return QStringLiteral("ghostrunner2"); }
+    QString displayName() const override { return QStringLiteral("Ghostrunner 2"); }
+    // GOG only, for the same reason as Silent Hill 2 above: the copy here is
+    // GOG, and Steam's cache on this machine has never heard of this game,
+    // so its app id would be a recollection rather than a record.
+    QList<GogLayout> gogLayouts() const override { return {
+        {"Ghostrunner 2", "Ghostrunner2.exe", ""},
+    }; }
+    QStringList lutrisTokens() const override { return {"ghostrunner"}; }
+    QString     pakModsSubdir() const override {
+        return QStringLiteral("Ghostrunner2/Content/Paks/~mods");
+    }
+};
+
+class HogwartsLegacyAdapter : public UnrealPakModsAdapter {
+public:
+    bool    deployProven() const override { return false; }
+    QString id() const override { return QStringLiteral("hogwartslegacy"); }
+    QString displayName() const override { return QStringLiteral("Hogwarts Legacy"); }
+    QString steamAppId()  const override { return QStringLiteral("990080"); }
+    SteamLayout steamLayout() const override
+    {
+        return {"Hogwarts Legacy", "HogwartsLegacy.exe", ""};
+    }
+    QStringList lutrisTokens() const override { return {"hogwarts"}; }
+    QString     pakModsSubdir() const override
+    {
+        return QStringLiteral("Phoenix/Content/Paks/~mods");
+    }
+};
+
 // -- Registry: every game we support ----------------------------------
 // Lazily built to dodge static-init-order issues; callers use the accessors.
 
@@ -1763,6 +3078,8 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<WitcherAdapter>());
         out->push_back(std::make_unique<Witcher2Adapter>());
         out->push_back(std::make_unique<Witcher3Adapter>());
+        out->push_back(std::make_unique<KotorAdapter>());
+        out->push_back(std::make_unique<Kotor2Adapter>());
         out->push_back(std::make_unique<NoMansSkyAdapter>());
         out->push_back(std::make_unique<StardewValleyAdapter>());
         out->push_back(std::make_unique<ArxFatalisAdapter>());
@@ -1779,6 +3096,7 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<DarkSouls2Adapter>());
         out->push_back(std::make_unique<DarkSouls2SOTFSAdapter>());
         out->push_back(std::make_unique<DarkSouls3Adapter>());
+        out->push_back(std::make_unique<SekiroAdapter>());
         out->push_back(std::make_unique<FearAdapter>());
         out->push_back(std::make_unique<FearExtractionPointAdapter>());
         out->push_back(std::make_unique<FearPerseusMandateAdapter>());
@@ -1789,6 +3107,32 @@ const std::vector<std::unique_ptr<GameAdapter>> &kAdapters()
         out->push_back(std::make_unique<HalfLife2Adapter>());
         out->push_back(std::make_unique<BlackMesaAdapter>());
         out->push_back(std::make_unique<MortalShellAdapter>());
+        out->push_back(std::make_unique<AvowedAdapter>());
+        out->push_back(std::make_unique<CronosAdapter>());
+        out->push_back(std::make_unique<SilentHill2Adapter>());
+        out->push_back(std::make_unique<SilentHillFAdapter>());
+        out->push_back(std::make_unique<AtomfallAdapter>());
+        out->push_back(std::make_unique<BloodlinesAdapter>());
+        out->push_back(std::make_unique<DaggerfallUnityAdapter>());
+        out->push_back(std::make_unique<DragonAgeOriginsAdapter>());
+        out->push_back(std::make_unique<DivinityOriginalSin2Adapter>());
+        out->push_back(std::make_unique<NeverwinterNightsEEAdapter>());
+        out->push_back(std::make_unique<EldenRingAdapter>());
+        out->push_back(std::make_unique<ResidentEvil2Adapter>());
+        out->push_back(std::make_unique<ResidentEvil3Adapter>());
+        out->push_back(std::make_unique<ResidentEvil4Adapter>());
+        out->push_back(std::make_unique<DevilMayCry5Adapter>());
+        out->push_back(std::make_unique<HorizonZeroDawnAdapter>());
+        out->push_back(std::make_unique<SubnauticaAdapter>());
+        out->push_back(std::make_unique<SubnauticaBelowZeroAdapter>());
+        out->push_back(std::make_unique<StarCrawlersAdapter>());
+        out->push_back(std::make_unique<StarCrawlersChimeraAdapter>());
+        out->push_back(std::make_unique<MassEffectAndromedaAdapter>());
+        out->push_back(std::make_unique<YakuzaKiwamiAdapter>());
+        out->push_back(std::make_unique<WuchangAdapter>());
+        out->push_back(std::make_unique<EnotriaAdapter>());
+        out->push_back(std::make_unique<Ghostrunner2Adapter>());
+        out->push_back(std::make_unique<HogwartsLegacyAdapter>());
         out->push_back(std::make_unique<ConanExilesAdapter>());
         out->push_back(std::make_unique<Gta5EnhancedAdapter>());
         return out;

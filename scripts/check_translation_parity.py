@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-check_translation_parity.py - parity check for translations/english.ini.
+check_translation_parity.py - parity check for translations/english.ini and
+every translation beside it.
 
-Three failure modes this catches:
+Four failure modes this catches:
 
   1. Format breakage in english.ini itself - duplicate keys, blank
      keys, blank values, malformed lines.  english.ini is the source
@@ -20,6 +21,17 @@ Three failure modes this catches:
      the failure is silent unless the typo is in a high-traffic UI
      string.
 
+  4. A shipped translation that does not match english.ini: a key it
+     is missing (the row falls back to English mid-sentence), a key
+     english.ini no longer has, a value that dropped or invented a %N
+     placeholder, or one that lost its && accelerator.  A missing %1
+     is the worst of these - QString::arg() leaves the argument out
+     entirely, so the dialog says "mods were deployed to" and stops.
+
+A translation only ships once it is COMPLETE.  A half-translated UI is
+worse than an English one: the fallback is per key, so a half-done file
+reads as two languages in the same menu.
+
 Exits 0 on clean, 1 on any failure.  Designed for CI gate use; runs
 against the working tree, no build needed.
 
@@ -32,9 +44,10 @@ import sys
 from pathlib import Path
 
 
-def parse_english_ini(path: Path):
-    """Return (keys_in_order, errors).  Errors is a list of strings."""
+def parse_ini(path: Path):
+    """Return (keys_in_order, values_by_key, errors)."""
     keys = []
+    values = {}
     seen = set()
     errors = []
     with path.open(encoding="utf-8") as f:
@@ -44,20 +57,93 @@ def parse_english_ini(path: Path):
             if not stripped or stripped.startswith(";") or stripped.startswith("["):
                 continue
             if "=" not in line:
-                errors.append(f"{path}:{lineno}: line has no '=' separator")
+                errors.append(f"{path.name}:{lineno}: line has no '=' separator")
                 continue
             key, _, value = line.partition("=")
             key = key.strip()
             if not key:
-                errors.append(f"{path}:{lineno}: blank key")
+                errors.append(f"{path.name}:{lineno}: blank key")
                 continue
             if key in seen:
-                errors.append(f"{path}:{lineno}: duplicate key '{key}'")
+                errors.append(f"{path.name}:{lineno}: duplicate key '{key}'")
             seen.add(key)
             keys.append(key)
+            values[key] = value
             # Empty values are allowed (e.g. punctuation in some langs).
             # Don't error on them, but the format check catches the row.
+    return keys, values, errors
+
+
+def parse_english_ini(path: Path):
+    """Back-compat shim: (keys_in_order, errors)."""
+    keys, _values, errors = parse_ini(path)
     return keys, errors
+
+
+# %1 .. %99, as QString::arg() numbers them.
+PLACEHOLDER_RE = re.compile(r"%(\d+)")
+
+
+def placeholders(value: str) -> set:
+    return set(PLACEHOLDER_RE.findall(value))
+
+
+# A Qt accelerator is "&" directly in front of the letter to underline.
+# A "&" with a space after it is a literal ampersand - "Weapons & Armor" is
+# a separator preset, not a menu item, and counting that as an accelerator
+# made every honest translation of it ("Armas y Armaduras") a failure.
+ACCEL_RE = re.compile(r"(?<!&)&(?=[0-9A-Za-z])")
+
+
+def accelerators(value: str) -> int:
+    """How many menu accelerators a value declares.  Qt reads a single & as
+    "underline the next letter"; && is a literal ampersand."""
+    return len(ACCEL_RE.findall(value))
+
+
+def check_translation(path: Path, en_keys_ordered, en_values):
+    """Compare one <lang>.ini against english.ini.  Returns a list of
+    problem strings; empty means it is shippable."""
+    keys, values, errors = parse_ini(path)
+    problems = list(errors)
+
+    en_keys = set(en_keys_ordered)
+    missing = [k for k in en_keys_ordered if k not in values]
+    extra = sorted(set(keys) - en_keys)
+
+    # A missing key is not a soft matter: the fallback is per key, so the
+    # row comes out in English in the middle of a translated dialog.
+    if missing:
+        problems.append(
+            f"{len(missing)} key(s) missing, so those rows would fall back to "
+            f"English: {', '.join(missing[:8])}"
+            + (" ..." if len(missing) > 8 else "")
+        )
+    if extra:
+        problems.append(
+            f"{len(extra)} key(s) english.ini does not have: "
+            f"{', '.join(extra[:8])}" + (" ..." if len(extra) > 8 else "")
+        )
+
+    for k in en_keys_ordered:
+        if k not in values:
+            continue
+        want, got = placeholders(en_values[k]), placeholders(values[k])
+        if want != got:
+            lost = sorted(want - got, key=int)
+            made = sorted(got - want, key=int)
+            bits = []
+            if lost:
+                bits.append("dropped " + ", ".join("%" + p for p in lost))
+            if made:
+                bits.append("invented " + ", ".join("%" + p for p in made))
+            problems.append(f"{k}: {'; '.join(bits)}")
+        wa, ga = accelerators(en_values[k]), accelerators(values[k])
+        if wa != ga:
+            problems.append(
+                f"{k}: {ga} menu accelerator(s) where English has {wa}"
+            )
+    return problems
 
 
 T_CALL_RE = re.compile(r'\bT\(\s*"([a-zA-Z_][a-zA-Z0-9_]*)"\s*[,)]')
@@ -175,7 +261,7 @@ def main():
         return 1
 
     print(f"-- Parsing {english.relative_to(root)} --")
-    en_keys_ordered, format_errors = parse_english_ini(english)
+    en_keys_ordered, en_values, format_errors = parse_ini(english)
     en_keys = set(en_keys_ordered)
     print(f"  {len(en_keys)} unique keys, {len(en_keys_ordered) - len(en_keys)} duplicates")
 
@@ -231,12 +317,30 @@ def main():
             print(f"  {k}")
         hard_failures += len(undeclared)
 
+    # Every translation shipped beside english.ini. These are what users
+    # actually read, and a gap in one is invisible until somebody switches
+    # to that language and meets an English row.
+    others = sorted(p for p in english.parent.glob("*.ini") if p != english)
+    print(f"\n-- Checking {len(others)} translation(s) against english.ini --")
+    translation_failures = 0
+    for path in others:
+        problems = check_translation(path, en_keys_ordered, en_values)
+        if not problems:
+            print(f"  {path.name}: complete")
+            continue
+        print(f"  {path.name}: {len(problems)} problem(s)")
+        for p in problems:
+            print(f"    {p}")
+        translation_failures += len(problems)
+
     print()
     print("=" * 60)
     print(f"  format errors: {len(format_errors)}")
     print(f"  dead keys (warning): {len(dead)}")
     print(f"  undeclared T() refs (error): {len(undeclared)}")
+    print(f"  translation problems (error): {translation_failures}")
     print("=" * 60)
+    hard_failures += translation_failures
 
     if hard_failures > 0:
         print(f"\nFAIL: {hard_failures} hard failure(s)")

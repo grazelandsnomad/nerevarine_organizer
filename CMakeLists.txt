@@ -121,6 +121,7 @@ set(CORE_SOURCES
     src/pe_info.cpp
     src/game_runtime.cpp
     src/game_detect.cpp
+    src/game_dlc.cpp
     src/skse_check.cpp
     src/kid_check.cpp
     src/vram_check.cpp
@@ -181,9 +182,12 @@ set(CORE_SOURCES
     src/fomod_fomm.cpp
     src/fommwizard.cpp
     src/kcd_mods.cpp
+    src/ue4ss_mods.cpp
     src/gtav_mods.cpp
     src/mod_order_list.cpp
     src/game_visibility.cpp
+    src/menu_search.cpp
+    src/reshade_check.cpp
     src/store_scan.cpp
     src/download_watch.cpp
     src/proton_paths.cpp
@@ -373,6 +377,7 @@ set(CORE_SOURCES
     include/openmwconfigwriter.h
     include/openmw_paths.h
     include/kcd_mods.h
+    include/ue4ss_mods.h
     include/gtav_mods.h
     include/mod_order_list.h
     include/game_visibility.h

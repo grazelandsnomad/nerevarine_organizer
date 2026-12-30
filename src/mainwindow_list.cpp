@@ -393,7 +393,7 @@ void MainWindow::revealMovedRows(const QList<ModRow> &rows)
 
 void MainWindow::onEditSeparator(ModRow item)
 {
-    SeparatorDialog dlg(this);
+    SeparatorDialog dlg(this, currentGameId());
     dlg.prefill(item->text(),
                 item->data(ModRole::BgColor).value<QColor>(),
                 item->data(ModRole::FgColor).value<QColor>());
@@ -463,7 +463,7 @@ void MainWindow::addSeparatorAtRow(int targetRow)
         statusBar()->showMessage(T("status_filter_cleared_separator"), 5000);
     }
 
-    SeparatorDialog dlg(this);
+    SeparatorDialog dlg(this, currentGameId());
     if (dlg.exec() != QDialog::Accepted) return;
 
     QString name = dlg.separatorName().trimmed();

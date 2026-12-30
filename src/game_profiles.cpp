@@ -297,6 +297,72 @@ bool GameProfileRegistry::removeGame(int idx)
     return true;
 }
 
+GameProfileRegistry::LeftBehind GameProfileRegistry::leftBehind(const QString &gameId)
+{
+    LeftBehind out;
+    if (gameId.isEmpty()) return out;
+
+    const auto onDisk = [](const QString &file) {
+        return !file.isEmpty() && QFileInfo::exists(resolveUserStatePath(file));
+    };
+    // The list file is one JSON object per line, the first a format header;
+    // a row is a mod when it says so. Separators and the header are not mods,
+    // and a list of nothing but separators has nothing worth asking about.
+    const auto modRows = [](const QString &file) {
+        QFile f(resolveUserStatePath(file));
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return 0;
+        int n = 0;
+        while (!f.atEnd()) {
+            const QJsonObject o = QJsonDocument::fromJson(f.readLine().trimmed()).object();
+            if (o.value(QStringLiteral("type")).toString() == QLatin1String("mod")) ++n;
+        }
+        return n;
+    };
+
+    // (a) The profiles Settings still names, with the filenames it recorded
+    //     for them - the same reading load() does for a configured game.
+    QStringList names = Settings::modlistProfileNames(gameId);
+    names.removeAll(QString());
+    for (const QString &pn : std::as_const(names)) {
+        ModlistProfile mp;
+        mp.name    = pn;
+        mp.modsDir = Settings::modlistProfileModsDir(gameId, pn);
+        mp.modlistFilename = Settings::modlistFilename(gameId, pn);
+        if (mp.modlistFilename.isEmpty()) mp.modlistFilename = modlistFilenameFor(gameId, pn);
+        mp.loadOrderFilename = Settings::loadOrderFilename(gameId, pn);
+        if (mp.loadOrderFilename.isEmpty())
+            mp.loadOrderFilename = loadOrderFilenameFor(gameId, pn);
+        mp.translationLanguage = Settings::modlistTranslationLanguage(gameId, pn);
+        if (!onDisk(mp.modlistFilename)) continue;   // a name with no list behind it
+        out.profiles << mp;
+    }
+
+    // (b) Nothing in Settings: the files alone. The legacy pair is the
+    //     Default of a game set up before profiles existed; the __Default
+    //     pair is one from after. Either way it is one profile called Default.
+    if (out.profiles.isEmpty()) {
+        const QString legacyMlist = QStringLiteral("modlist_")   + gameId + QStringLiteral(".txt");
+        const QString legacyLOrd  = QStringLiteral("loadorder_") + gameId + QStringLiteral(".txt");
+        const QString defaultName = QStringLiteral("Default");
+        for (const QString &cand : {legacyMlist, modlistFilenameFor(gameId, defaultName)}) {
+            if (!onDisk(cand)) continue;
+            ModlistProfile def;
+            def.name              = defaultName;
+            def.modsDir           = Settings::modsDirFor(gameId);
+            def.modlistFilename   = cand;
+            def.loadOrderFilename = (cand == legacyMlist)
+                ? legacyLOrd : loadOrderFilenameFor(gameId, defaultName);
+            out.profiles << def;
+            break;
+        }
+    }
+
+    for (const ModlistProfile &mp : std::as_const(out.profiles))
+        out.mods += modRows(mp.modlistFilename);
+    if (out.mods == 0) out.profiles.clear();
+    return out;
+}
+
 void GameProfileRegistry::setActiveModlistIndex(int idx)
 {
     if (m_games.isEmpty()) return;

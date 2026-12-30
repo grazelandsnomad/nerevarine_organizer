@@ -89,7 +89,7 @@ public:
     // GET /v1/games/{game}/mods/{modId}/files/{fileId}/download_link.json
     // key/expires are the signed nxms:// params; empty for premium "Mod
     // Manager Download".
-    QNetworkReply *requestDownloadLink(const QString &game, int modId, int fileId,
+    QNetworkReply *requestDownloadLink(const QString &game, int modId, qint64 fileId,
                                         const QString &key     = QString(),
                                         const QString &expires = QString());
 
@@ -240,7 +240,7 @@ public:
     static std::expected<ValidatedUser, NexusError> parseValidateUser(const QByteArray &json);
 
     struct FileEntry {
-        int     fileId   = 0;
+        qint64  fileId   = 0;
         QString name;
         // The archive's real name on disk ("OAAB Tel Mora-56321-1-0-….7z"),
         // from "file_name". NOT `name`, which is the author's display label
@@ -267,7 +267,7 @@ public:
         // files no longer listed. Ascending. The one answer to "which of the
         // page's files is the new version of the one I have?" that does not
         // depend on how the author named them.
-        QList<int> replaces;
+        QList<qint64> replaces;
     };
     // Every file in "files", minus any the "file_updates" succession chain
     // marks superseded by a still-present newer file (an author re-uploading

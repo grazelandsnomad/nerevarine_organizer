@@ -269,4 +269,50 @@ QHash<int, int> directedPairs(const QList<Verdict> &verdicts, int modCount)
     return pairs;
 }
 
+QHash<QString, TranslationCoverage> mergeByMod(const QList<Verdict> &verdicts,
+                                               const QStringList &modPaths)
+{
+    QHash<QString, TranslationCoverage> out;
+    for (const Verdict &v : verdicts) {
+        if (v.modIdx < 0 || v.modIdx >= modPaths.size()) continue;
+        const QString path = modPaths.at(v.modIdx);
+        if (path.isEmpty()) continue;
+        // Single lookup, and the reference never outlives an insertion that
+        // could rehash the container.
+        TranslationCoverage &cov = out[path];
+        cov.translatable += v.translatable;
+        cov.common       += v.common;
+        cov.identical    += v.identical;
+        if (v.state != TranslationCoverage::State::Ok) {
+            cov.pluginNames << v.pluginName;
+            for (const QString &s : v.samples)
+                if (cov.samples.size() < 8 && !cov.samples.contains(s))
+                    cov.samples << s;
+        }
+        if (!v.partnerMod.isEmpty() && cov.partnerName.isEmpty())
+            cov.partnerName = v.partnerMod;
+        if (v.state == TranslationCoverage::State::NoTranslation) ++cov.unpaired;
+        // NoTranslation outranks Partial outranks Ok.
+        if (v.state == TranslationCoverage::State::NoTranslation
+            || cov.state == TranslationCoverage::State::NoTranslation)
+            cov.state = TranslationCoverage::State::NoTranslation;
+        else if (v.state == TranslationCoverage::State::Partial)
+            cov.state = TranslationCoverage::State::Partial;
+    }
+
+    for (auto it = out.begin(); it != out.end(); ) {
+        // Part of the mod is translated and part is not, which is Partial
+        // however the two halves are split - see the header. Only a mod that
+        // paired NOTHING is left red.
+        if (it->state == TranslationCoverage::State::NoTranslation
+            && !it->partnerName.isEmpty())
+            it->state = TranslationCoverage::State::Partial;
+        // Mods that turned out to have nothing to say are dropped here rather
+        // than at every call site that reads the map.
+        if (it->state == TranslationCoverage::State::Ok) it = out.erase(it);
+        else                                             ++it;
+    }
+    return out;
+}
+
 } // namespace translation_coverage

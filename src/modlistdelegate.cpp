@@ -1141,17 +1141,26 @@ bool ModListDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
                 return true;
             }
             if (state != 0) {
-                // "partner\ttranslatable\tidentical\tcommon", plugins, blank,
-                // then samples - packed by MainWindow::onTranslationsScanned.
+                // "partner\ttranslatable\tidentical\tcommon\tunpaired",
+                // plugins, blank, then samples - packed by
+                // MainWindow::onTranslationsScanned.
                 const QStringList d    = index.data(ModRole::TranslationDetail).toStringList();
                 const QStringList head = d.value(0).split('\t');
                 const int blank        = d.indexOf(QString(), 1);
                 const QStringList plugins = (blank > 1) ? d.mid(1, blank - 1) : QStringList();
                 const QStringList samples = (blank >= 0) ? d.mid(blank + 1) : QStringList();
+                const int unpaired     = head.value(4).toInt();
 
                 QString tip;
                 if (state == 1) {
                     tip = T("tip_translation_none").arg(head.value(1));
+                } else if (unpaired > 0) {
+                    // Amber for a plugin nothing translates, not for lines a
+                    // translator left alone: there are no unchanged lines to
+                    // count here, and quoting the paired plugin's figures
+                    // would describe the half that is finished.
+                    tip = T("tip_translation_plugin_gap")
+                              .arg(head.value(0)).arg(unpaired);
                 } else {
                     tip = T("tip_translation_partial")
                               .arg(head.value(0), head.value(2), head.value(3));
@@ -1167,8 +1176,10 @@ bool ModListDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
                 }
                 // Said plainly, because the count alone invites the wrong
                 // conclusion: names that are the same word in both languages
-                // are supposed to show up here.
-                tip += "\n\n" + T("tip_proper_nouns");
+                // are supposed to show up here. Only where a count was given:
+                // a mod flagged for a plugin nobody translated has none.
+                if (state == 1 || !samples.isEmpty())
+                    tip += "\n\n" + T("tip_proper_nouns");
                 QToolTip::showText(event->globalPos(), tip, view);
                 return true;
             }

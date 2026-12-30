@@ -16,6 +16,7 @@
 #include "pe_info.h"
 
 #include <QList>
+#include <QPair>
 #include <QString>
 #include <QStringList>
 
@@ -52,6 +53,14 @@ public:
 
     // Label shown in menus / wizards. English-only for now.
     virtual QString displayName() const = 0;
+
+    // Other names this game answers to when you type in the game list's
+    // filter: what the storefronts call it, its scene abbreviation, the exe
+    // people know it by. Shown nowhere - game_visibility::matchesSearch reads
+    // them beside the display name, so a game whose shop title and whose
+    // common name share no word is still found by either. Both KOTORs are
+    // that case: the stores say STAR WARS and everyone else says KOTOR.
+    virtual QStringList searchAliases() const { return {}; }
 
     // Default mods-dir name the wizard suggests. Relative; the wizard
     // prepends a writable parent.
@@ -256,6 +265,29 @@ public:
     virtual QString     looseContentSubdir() const { return {}; }
     virtual QStringList rootMarkerFiles() const { return {}; }
 
+    // Top-level folders of a mod that belong somewhere of their own, named by
+    // what they start with: {prefix, folder of the game root}. The Witcher 3
+    // loads a mod from mods/mod<Name>/ and a DLC-shaped one from
+    // dlc/dlc<Name>/, and a mod ships either the whole path - which an
+    // overlay places by itself - or just its own modFoo/, which an overlay
+    // would leave at the install root where nothing reads it. The folder
+    // keeps its own name, which is load order for that engine. A folder
+    // already named like the destination ("mods") is the author having
+    // shipped the whole path, and is left alone. Empty = no such rule, and
+    // the prefix is only ever read for the games that ask: Witcher 1's
+    // modules/ starts with "mod" too.
+    virtual QList<QPair<QString, QString>> folderPrefixRoutes() const { return {}; }
+
+    // A folder that is always inside the deploy root, for a game that ships
+    // in two shapes. GOG's Linux build of The Witcher 2 keeps the binary and
+    // CookedPC together in game/, where the Windows build has the exe in
+    // bin/ with CookedPC beside it - one dataSubdir cannot answer both, and
+    // getting it wrong writes a mod folder next to the content instead of
+    // into it. Named here, the resolver looks for it from the exe's own
+    // folder outwards and dataSubdir is only the first guess
+    // (install_layout::dataDirForExe). Empty: dataSubdir is the answer.
+    virtual QString dataMarkerFolder() const { return {}; }
+
     // Loose files that belong wherever the game keeps its own file of the
     // same name, which no fixed folder can say. Mafia III reads its .sds
     // archives from the many folders of sds_retail/, and a mod that replaces
@@ -295,6 +327,59 @@ public:
     // prefix-ownership check that guards a remembered ini dir would only
     // ever throw such a path away. Empty: the ini is in the prefix, as usual.
     virtual QString nativeIniDir() const { return {}; }
+
+    // -- Games whose mods do NOT live in the game folder ------------------
+    //
+    // Every deploy above writes into the install: Data/ for a Bethesda game,
+    // the install root for an overlay one. A family of games reads its mods
+    // out of the user's Documents instead, and for those the install folder
+    // is the wrong place entirely - a mod put there is simply never seen.
+    //
+    //   Dragon Age: Origins   Documents/BioWare/Dragon Age/packages/core/override
+    //   Divinity: OS 2 DE     Documents/Larian Studios/<edition>/Mods
+    //   Neverwinter Nights EE Documents/Neverwinter Nights/<kind per extension>
+    //
+    // Non-empty means: the deploy target is this path under the user's
+    // Documents, not under the install. Under Proton that is the prefix's
+    // emulated Documents, which is also where the game itself writes, so the
+    // prefix has to exist - the game must have been run once. The install
+    // folder is still found and still used for everything else: launching,
+    // the exe checks, the store lookup.
+    //
+    // Relative, '/'-separated, no leading slash.
+    virtual QString documentsSubdir() const { return {}; }
+
+    // A game that files a mod's content by EXTENSION rather than by path.
+    // Neverwinter Nights keeps one folder per kind of thing - hak/, modules/,
+    // tlk/, override/ - and a mod ships the files bare, so what decides where
+    // a file goes is its suffix and nothing else. Pairs of (suffix with the
+    // dot, destination folder relative to the deploy root); the first match
+    // wins, and a file matching none is left where the mod has it.
+    //
+    // Empty = this game has no such rule, which is every other game here.
+    virtual QList<QPair<QString, QString>> extensionRoutes() const { return {}; }
+
+    // -- UE4SS script mods -------------------------------------------------
+    //
+    // Where UE4SS reads its Lua and DLL mods from, relative to the deploy
+    // root: `<project>/Binaries/Win64/ue4ss/Mods`. A mod there is a folder
+    // with Scripts/main.lua or dlls/main.dll inside, and UE4SS loads ONLY
+    // what mods.txt names - one `<FolderName> : 1` a line - so the folder
+    // alone does nothing and the file has to be written (ue4ss_mods.h).
+    //
+    // This is NOT the pak route. An Unreal game usually has both: a .pak mod
+    // needs no loader at all, a script mod needs UE4SS installed, and the
+    // same download sometimes carries one of each.
+    //
+    // Empty = this game's script mods are not managed, which is every Unreal
+    // game whose install nobody here has read.
+    virtual QString ue4ssModsSubdir() const { return {}; }
+
+    // The same folder for an engine that is NATIVE on Linux and so keeps its
+    // documents outside any prefix (as nativeIniDir does for the engine ini).
+    // Absolute, $HOME expanded by the caller via QDir::homePath(). Non-empty
+    // replaces the prefix probe entirely.
+    virtual QString nativeDocumentsDir() const { return {}; }
 
     // How this engine has to be told to load the content we deployed, and in
     // which ini. Getting this wrong is invisible: the mods land in Data/, the

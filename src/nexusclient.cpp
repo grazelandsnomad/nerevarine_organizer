@@ -394,7 +394,7 @@ QNetworkReply *NexusClient::requestModFiles(const QString &game, int modId)
     return buildGet(QString("/v1/games/%1/mods/%2/files.json").arg(game).arg(modId));
 }
 
-QNetworkReply *NexusClient::requestDownloadLink(const QString &game, int modId, int fileId,
+QNetworkReply *NexusClient::requestDownloadLink(const QString &game, int modId, qint64 fileId,
                                                  const QString &key, const QString &expires)
 {
     QUrl url(QString::fromLatin1(kBaseUrl)
@@ -519,7 +519,9 @@ NexusClient::parseFilesList(const QByteArray &json)
     for (const auto &v : arr) {
         const QJsonObject o = v.toObject();
         FileEntry f;
-        f.fileId    = o["file_id"].toInt();
+        // Nexus file ids are nearing INT_MAX, and QJsonValue holds a
+        // double: taken through toInt() a large one silently clamps.
+        f.fileId    = qint64(o["file_id"].toDouble());
         f.name      = o["name"].toString();
         f.fileName  = o["file_name"].toString();
         f.version   = o["version"].toString();
@@ -545,25 +547,25 @@ NexusClient::parseFilesList(const QByteArray &json)
     // file_updates leaves the list alone.
     const QJsonValue updatesVal = doc.object().value("file_updates");
     if (updatesVal.isArray() && !out.isEmpty()) {
-        QSet<int> present;
+        QSet<qint64> present;
         present.reserve(out.size());
         for (const auto &f : out) present.insert(f.fileId);
 
-        QHash<int, int> nextOf;  // old_file_id -> new_file_id
+        QHash<qint64, qint64> nextOf;  // old_file_id -> new_file_id
         for (const auto &uv : updatesVal.toArray()) {
             const QJsonObject u = uv.toObject();
-            const int oldId = u["old_file_id"].toInt();
-            const int newId = u["new_file_id"].toInt();
+            const qint64 oldId = qint64(u["old_file_id"].toDouble());
+            const qint64 newId = qint64(u["new_file_id"].toDouble());
             if (oldId != 0 && newId != 0) nextOf.insert(oldId, newId);
         }
 
         // Superseded = the forward chain reaches some other still-present
         // file. Walk transitively (not one hop) so a deleted intermediate
         // upload still works; the seen-set guards against cyclic chains.
-        QSet<int> superseded;
+        QSet<qint64> superseded;
         for (const auto &f : out) {
-            int cur = f.fileId;
-            QSet<int> seen;
+            qint64 cur = f.fileId;
+            QSet<qint64> seen;
             while (nextOf.contains(cur) && !seen.contains(cur)) {
                 seen.insert(cur);
                 cur = nextOf.value(cur);
@@ -587,12 +589,12 @@ NexusClient::parseFilesList(const QByteArray &json)
         // which file is the new copy of the one installed even after the old
         // one left the page. The last listed node, not the first: a listed
         // intermediate is itself superseded and was dropped above.
-        QHash<int, int> keptAt;
+        QHash<qint64, int> keptAt;
         for (int i = 0; i < out.size(); ++i) keptAt.insert(out[i].fileId, i);
         for (auto it = nextOf.cbegin(); it != nextOf.cend(); ++it) {
-            int cur = it.key();
-            int head = 0;
-            QSet<int> seen{cur};
+            qint64 cur = it.key();
+            qint64 head = 0;
+            QSet<qint64> seen{cur};
             while (nextOf.contains(cur)) {
                 cur = nextOf.value(cur);
                 if (seen.contains(cur)) break;          // a cycle

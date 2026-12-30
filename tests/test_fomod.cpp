@@ -13,6 +13,7 @@
 #include "enb_detect.h"
 #include "fomod_plan.h"
 #include "fomod_facts.h"
+#include "game_dlc.h"
 #include "fs_progress.h"
 #include "install_job.h"
 #include "bain.h"
@@ -3298,6 +3299,82 @@ static void wizardui_testMissingCitedMod()
         delete w;
     }
 
+    std::cout << "\n[a cited mod installed without a Nexus URL is still installed]\n";
+    {
+        // The modlist has the mod, installed from a hand-dropped archive, so
+        // no row recorded its page and the key set is empty. The variant
+        // shape from the screenshot again: the label comes from the group,
+        // and the group's name is what finds the row (2026-12-30).
+        FomodGroup g = wizardui_mkGroup("SelectAny", {
+            withDesc("Core", kAshfall),
+            withDesc("HD",   kAshfall),
+        });
+        g.name = QStringLiteral("Ashfall");
+        FomodStep st;
+        st.name   = QStringLiteral("Compatibility Options");
+        st.groups = { g };
+        auto *w = FomodWizardTestHook::build({ st }, {}, { "Ashfall - Survival Sim" });
+        const QString core = FomodWizardTestHook::btn(w, 0, 0, 0)->text();
+        check("no warning: the row is in the list under its own name",
+              !core.contains(QString::fromUtf8("⚠")), core);
+        check("the option is ticked for it",
+              FomodWizardTestHook::btn(w, 0, 0, 0)->isChecked());
+        check("and badged with the installer's name for the mod",
+              core.contains(QString::fromUtf8("✅ Ashfall ✓")), core);
+        check("the tooltip names the row that answered",
+              FomodWizardTestHook::btn(w, 0, 0, 0)->toolTip()
+                  .contains(QStringLiteral("as \"Ashfall - Survival Sim\"")),
+              FomodWizardTestHook::btn(w, 0, 0, 0)->toolTip());
+        check("the HD variant gets the same answer",
+              FomodWizardTestHook::btn(w, 0, 0, 1)->isChecked()
+                  && !FomodWizardTestHook::btn(w, 0, 0, 1)->text()
+                          .contains(QString::fromUtf8("⚠")));
+        delete w;
+    }
+
+    std::cout << "\n[Pass C's own answer is not contradicted]\n";
+    {
+        // An option named for the mod: Pass C finds the row by name and
+        // badges it "currently present". The citation has no key, and before
+        // the fix the same row then read "Ashfall is not installed" and was
+        // unticked - two answers to one question, the wrong one moving the tick.
+        FomodGroup g = wizardui_mkGroup("SelectAny", {
+            withDesc("Ashfall", kAshfall, "Recommended"),
+        });
+        g.name = QStringLiteral("Compatibility Options");
+        FomodStep st;
+        st.name   = QStringLiteral("Compatibility Options");
+        st.groups = { g };
+        auto *w = FomodWizardTestHook::build({ st }, {}, { "Ashfall - Survival Sim" });
+        const QString t = FomodWizardTestHook::btn(w, 0, 0, 0)->text();
+        check("Pass C's badge is there", t.contains("currently present"), t);
+        check("and no 'not installed' beside it",
+              !t.contains(QStringLiteral("not installed")), t);
+        check("ticked", FomodWizardTestHook::btn(w, 0, 0, 0)->isChecked());
+        delete w;
+    }
+
+    std::cout << "\n[the installer's own vocabulary vouches for nothing]\n";
+    {
+        // A group called "Main Files" with variant options citing a page: the
+        // label is "Main Files", the installer naming its own parts, and a
+        // modlist row called "Main Files Framework" is not that mod.
+        FomodGroup g = wizardui_mkGroup("SelectAny", {
+            withDesc("Core", kGlowset),
+            withDesc("HD",   kGlowset),
+        });
+        g.name = QStringLiteral("Main Files");
+        FomodStep st;
+        st.name   = QStringLiteral("Compatibility Options");
+        st.groups = { g };
+        auto *w = FomodWizardTestHook::build({ st }, {}, { "Main Files Framework" });
+        check("still reported missing",
+              FomodWizardTestHook::btn(w, 0, 0, 0)->text().contains("not installed"),
+              FomodWizardTestHook::btn(w, 0, 0, 0)->text());
+        check("and not ticked", !FomodWizardTestHook::btn(w, 0, 0, 0)->isChecked());
+        delete w;
+    }
+
     std::cout << "\n[a stored choice does not put back a tick for a missing mod]\n";
     {
         // Re-installing the same FOMOD replays the previous run's choices. That
@@ -4624,6 +4701,223 @@ static void plan_testFallout4BuildWithoutWidgets()
           q[0][0].options[1].checked && !q[0][0].options[0].checked);
 }
 
+// Which add-on a piece of installer text is about, with no plan around it.
+static void dlc_testNamedIn()
+{
+    std::cout << "\n[game_dlc: the add-on an option names]\n";
+    const auto named = [](const QString &text, const QString &game,
+                          const QString &context = {}) {
+        QStringList out;
+        for (const game_dlc::Dlc &d : game_dlc::namedIn(text, context, game))
+            out << d.plugin;
+        return out;
+    };
+
+    // The report: True Storms: Wasteland Edition, Fallout 4.
+    check("Far Harbor is DLCCoast.esm",
+          named("Far Harbor DLC (optional)", "fallout4") == QStringList{"DLCCoast.esm"});
+    check("the hyphen in Nuka-World does not matter",
+          named("Nuka World DLC (optional)", "fallout4") == QStringList{"DLCNukaWorld.esm"});
+    check("nor does shouting it in a description",
+          named("Brings True Storms to the deserts of Nuka-World. "
+                "NUKA-WORLD DLC REQUIRED.", "fallout4")
+              == QStringList{"DLCNukaWorld.esm"});
+    check("an option for two needs both",
+          named("Far Harbor and Nuka-World patch", "fallout4").size() == 2);
+    check("an ordinary option names nothing",
+          named("Main Files", "fallout4").isEmpty());
+
+    // An option FOR players without the add-on is the opposite of one that
+    // needs it, and ticking it on the strength of the name installs the
+    // wrong half.
+    check("a negated name is not a name",
+          named("No Far Harbor version", "fallout4").isEmpty());
+    check("and neither is \"without\"",
+          named("Patch without Nuka-World", "fallout4").isEmpty());
+
+    // Skyrim's three are a faction, a month and the player, so they count
+    // only where the wording says add-on.
+    check("a bare Dragonborn option is left alone",
+          named("Dragonborn Shouts", "skyrimspecialedition").isEmpty());
+    check("the word DLC in the option is enough",
+          named("Dragonborn DLC patch", "skyrimspecialedition")
+              == QStringList{"Dragonborn.esm"});
+    check("so is the group it sits in",
+          named("Dawnguard", "skyrimspecialedition", "DLC patches")
+              == QStringList{"Dawnguard.esm"});
+    check("Hearthfires, however the installer spells it",
+          named("Hearthfires add-on patch", "skyrimanniversaryedition")
+              == QStringList{"HearthFires.esm"});
+
+    // Whole words only, and a game with no table says nothing.
+    check("a name inside a longer word is not a match",
+          named("Zetagear retexture", "fallout3").isEmpty());
+    check("Mothership Zeta itself is",
+          named("Mothership Zeta", "fallout3") == QStringList{"Zeta.esm"});
+    check("Old World Blues", named("Old World Blues patch", "falloutnewvegas")
+              == QStringList{"OldWorldBlues.esm"});
+    check("a game with no table gets no verdict",
+          named("Shivering Isles", "oblivion").isEmpty());
+    check("nor does an empty game id", named("Far Harbor", "").isEmpty());
+}
+
+// The pass: an option named after an add-on, against a game folder that has
+// it and one that does not.
+static void plan_testDlcOptionsWithoutWidgets()
+{
+    std::cout << "\n[planSelections: the add-ons the game folder actually has]\n";
+    auto mk = [](const QString &name, const QString &desc = {}) {
+        FomodPlugin p;
+        p.name = name;
+        p.type = QStringLiteral("Optional");
+        p.description = desc;
+        return p;
+    };
+    FomodGroup main;
+    main.name = "Main Files"; main.type = "SelectAny";
+    main.plugins = {mk("True Storms (required)"),
+                    mk("Far Harbor DLC (optional)",
+                       "Brings True Storms to Far Harbor. FAR HARBOR DLC REQUIRED."),
+                    mk("Nuka-World DLC (optional)",
+                       "Brings the True Storms experience to the deserts of "
+                       "Nuka-World. NUKA-WORLD DLC REQUIRED.")};
+    FomodStep st;
+    st.name = "Page 1 - Main and DLC"; st.groups = {main};
+
+    fomod::PlanContext ctx;
+    ctx.gameId = "fallout4";
+
+    // Nothing known about the game folder: the installer's own defaults stand.
+    const fomod::Plan blind = fomod::planSelections({st}, ctx);
+    check("with no view of the game folder, nothing is said",
+          blind[0][0].options[1].text == "Far Harbor DLC (optional)"
+              && blind[0][0].options[2].text == "Nuka-World DLC (optional)");
+
+    // Far Harbor installed, Nuka-World not.
+    ctx.fileState = [](const QString &path) -> std::optional<fomod::FileState> {
+        if (path.compare("DLCCoast.esm", Qt::CaseInsensitive) == 0)
+            return fomod::FileState::Active;
+        if (path.compare("DLCNukaWorld.esm", Qt::CaseInsensitive) == 0)
+            return fomod::FileState::Missing;
+        return std::nullopt;
+    };
+    const fomod::Plan p = fomod::planSelections({st}, ctx);
+    const fomod::OptionPlan &fh = p[0][0].options[1];
+    const fomod::OptionPlan &nw = p[0][0].options[2];
+    check("the add-on you have is ticked and says so",
+          fh.checked && fh.text.contains("✅") && fh.text.contains("Far Harbor"),
+          fh.text);
+    check("with the reason in its tooltip",
+          fh.toolTip.contains("You have Far Harbor"), fh.toolTip);
+    check("the one you lack is unticked",
+          !nw.checked && nw.text.contains("⚠") && nw.text.contains("Nuka-World"),
+          nw.text);
+    check("and told the plugin would be missing its master",
+          nw.toolTip.contains("not installed"), nw.toolTip);
+    check("the option that is about no add-on is untouched",
+          p[0][0].options[0].text == "True Storms (required)");
+
+    // A pick stored from an install made when the add-on was there does not
+    // bring it back: what the game folder holds is a fact, not a preference.
+    fomod::PlanContext again = ctx;
+    again.priorChoices = fomod_choices::encode({st}, {fomod_choices::key(0, 0, 2)});
+    check("nor does a stored pick from a different set of add-ons",
+          !fomod::planSelections({st}, again)[0][0].options[2].checked);
+}
+
+// An add-on named in an option's prose is answered by the game folder, not by
+// the modlist - which never holds a DLC and so always says "missing".
+static void plan_testProseRequirementNamingAnAddOn()
+{
+    std::cout << "\n[planSelections: a requirement that names a DLC]\n";
+    auto mk = [](const QString &name, const QString &desc) {
+        FomodPlugin p;
+        p.name = name;
+        p.type = QStringLiteral("Optional");
+        p.description = desc;
+        return p;
+    };
+    // OLD WORLD RADIO - BOSTON v6.02, step "Settlement Decorations".
+    FomodGroup g;
+    g.name = "Settlement Decorations"; g.type = "SelectExactlyOne";
+    g.plugins = {mk("install (default)",
+                    "This option contains 253 OWR related and/or lore friendly "
+                    "wall decorations, billboards and animated flags."),
+                 mk("install with DLC",
+                    "This option contains 253 OWR related and/or lore friendly "
+                    "wall decorations, billboards and animated flags. Plus it "
+                    "also adds another 194 light-up posters. THIS OPTION "
+                    "REQUIRES THE CONTRAPTIONS WORKSHOP DLC INSTALLED."),
+                 mk("don't install", "No craftable settlement decorations.")};
+    FomodStep st;
+    st.name = "Settlement Decorations"; st.groups = {g};
+
+    fomod::PlanContext ctx;
+    ctx.gameId = "fallout4";
+    ctx.fileState = [](const QString &path) -> std::optional<fomod::FileState> {
+        if (path.compare("DLCworkshop02.esm", Qt::CaseInsensitive) == 0)
+            return fomod::FileState::Active;
+        return fomod::FileState::Missing;
+    };
+
+    const QString text = fomod::planSelections({st}, ctx)[0][0].options[1].text;
+    check("the add-on you own is ticked off by name", text.contains("✅")
+              && text.contains("Contraptions Workshop"), text);
+    check("and nothing says it is missing", !text.contains("⚠"), text);
+
+    // Without the add-on, one warning and no tick - and it names the add-on
+    // as the game calls it, not as the sentence shouted it.
+    ctx.fileState = [](const QString &) { return fomod::FileState::Missing; };
+    const QString lack = fomod::planSelections({st}, ctx)[0][0].options[1].text;
+    check("without it, the warning is the add-on pass's own",
+          lack.contains("⚠") && lack.contains("needs Contraptions Workshop")
+              && !lack.contains("✅"), lack);
+    check("said once", lack.count(QStringLiteral("⚠")) == 1, lack);
+}
+
+// A row that is the installer talking - no files, a name that says so - is not
+// an option for a mod, whatever its text links to.
+static void plan_testAnInstructionsRowIsNotAMissingMod()
+{
+    std::cout << "\n[planSelections: an INSTRUCTIONS row cites a page]\n";
+    // Optimization Patches Collection, step "Single Patches": a header row
+    // whose prose ends in two links, one of them a mod page.
+    FomodPlugin notice;
+    notice.name = "INSTRUCTIONS";
+    notice.type = "Optional";
+    notice.description =
+        "YOU NEED TO HAVE THE ORIGINAL MOD(S) ACTIVATED FOR THE OPTIONS TO "
+        "WORK.\nThese patches are featured as direct plugin replacers.\n"
+        "You can find all other important information and relevant "
+        "instructions here:\nhttps://www.nexusmods.com/fallout4/articles/3115\n"
+        "https://www.nexusmods.com/fallout4/mods/50005";
+    notice.conditionFlags = {{"Separator", "Active"}};
+
+    FomodPlugin patch;
+    patch.name = "Patch: Deadly Commonwealth Expansion";
+    patch.type = "Optional";
+    patch.description = "For: The Deadly Commonwealth Expansion\nBy: "
+                        "DarkClawRaven\nhttps://www.nexusmods.com/fallout4/mods/24980";
+    patch.files = {{"OPatches Mods\\DCE\\DCE.esp", "DCE.esp", 0}};
+
+    FomodGroup g;
+    g.name = "Single Patches"; g.type = "SelectAny";
+    g.plugins = {notice, patch};
+    FomodStep st;
+    st.name = "Single Patches"; st.groups = {g};
+
+    fomod::PlanContext ctx;
+    ctx.gameId = "fallout4";
+
+    const fomod::Plan p = fomod::planSelections({st}, ctx);
+    check("the header row is left as the installer wrote it",
+          p[0][0].options[0].text == "INSTRUCTIONS", p[0][0].options[0].text);
+    check("the patch beside it is still told its mod is missing",
+          p[0][0].options[1].text.contains("⚠")
+              && p[0][0].options[1].text.contains("Deadly Commonwealth"),
+          p[0][0].options[1].text);
+}
+
 // What a name announces about its language, with no group around it.
 static void plan_testLanguageNames()
 {
@@ -5765,6 +6059,30 @@ static void plan_testGenericInstallerWords()
           !generic(QStringLiteral("Classic Classes and Birthsigns")));
 }
 
+static void plan_testNoticeOptionNames()
+{
+    std::cout << "\n[isNoticeOption: a heading written as an option]\n";
+    const auto notice = &fomod::isNoticeOption;
+    check("INSTRUCTIONS",      notice(QStringLiteral("INSTRUCTIONS")));
+    check("Instruction",       notice(QStringLiteral("Instruction")));
+    check("fenced and shouted",
+          notice(QStringLiteral("--- READ ME ---")));
+    check("PLEASE READ",       notice(QStringLiteral("** PLEASE READ **")));
+    check("NOTICE!!",          notice(QStringLiteral("NOTICE!!")));
+    check("Read this first",   notice(QStringLiteral("Read this first")));
+    check("IMPORTANT",         notice(QStringLiteral("IMPORTANT")));
+    // The whole label has to be one of these: a mod, or an option that says
+    // what it installs, keeps its name whatever word it starts with.
+    check("Important Information - Lore Notes is not one",
+          !notice(QStringLiteral("Important Information - Lore Notes")));
+    check("nor is Readme and Patches",
+          !notice(QStringLiteral("Readme and Patches")));
+    check("nor Notes of the Fallen",
+          !notice(QStringLiteral("Notes of the Fallen")));
+    check("nor Warning Signs Retexture",
+          !notice(QStringLiteral("Warning Signs Retexture")));
+}
+
 // Valhalla A Combat Survival Accord, step 4: three 1.7 builds of a combat
 // mod and a "None". The modlist has Valhalla Combat, whose own DLL already
 // runs on this game - so the wizard used to tick a build and swap a working
@@ -6268,6 +6586,10 @@ static void run_fomod_wizard_ui()
     plan_testRadioRulesWithoutWidgets();
     plan_testRequirementWithoutWidgets();
     plan_testFallout4BuildWithoutWidgets();
+    dlc_testNamedIn();
+    plan_testDlcOptionsWithoutWidgets();
+    plan_testProseRequirementNamingAnAddOn();
+    plan_testAnInstructionsRowIsNotAMissingMod();
     plan_testLanguageNames();
     plan_testInstallersOwnNameIsNotAMissingMod();
     plan_testGroupWhereEveryOptionNeedsAMissingMod();
@@ -6285,6 +6607,7 @@ static void run_fomod_wizard_ui()
     plan_testRequiredNamesTheOptionItself();
     plan_testAcronymInBracketsIsTheName();
     plan_testGenericInstallerWords();
+    plan_testNoticeOptionNames();
     plan_testRebuildGroupLeavesAWorkingModAlone();
     plan_testLegionaryPlacementGroup();
     plan_testInstallerOwnPartIsNotAMod();

@@ -3,6 +3,7 @@
 
 #include "kid_check.h"
 #include "modlist_doctor.h"
+#include "reshade_check.h"
 #include "save_check.h"
 #include "modentry.h"
 #include "skse_check.h"
@@ -48,6 +49,17 @@ struct Result {
     // tool that can apply it rewrites the game's archives in place, which a
     // deploy here would revert without saying so. "Mod: _X.bin".
     QStringList externalInstaller;
+    // Mods that are nothing but ReShade configuration, on a game with no
+    // ReShade beside its program (reshade_check.h). The files deploy and the
+    // row reads installed, and the mod cannot do anything at all until the
+    // user installs the tool themselves. "Mod: ShaderToggler.ini".
+    QStringList reshadeConfig;
+    QString     reshadeExplain;
+    // UE4SS script mods deployed into a game where UE4SS is not installed.
+    // The folders are placed and mods.txt names them, and the loader that
+    // would read either is not there - so they do nothing, in silence.
+    QStringList ue4ssMods;
+    QString     ue4ssExplain;
     // Script extender, filled in by addScriptExtender(). Notes are whole
     // sentences about the setup (the extender is for another game version, no
     // address library at all); stale rows are one per plugin that predates
@@ -105,7 +117,9 @@ struct Result {
     int total() const {
         return missingDeps.size() + emptyInstalls.size() + forbiddenEnabled.size() +
                nativeRuntimeDlls.size() + unpairedArchives.size() +
-               externalInstaller.size() + scriptExtenderNotes.size() +
+               externalInstaller.size() + reshadeConfig.size() +
+               ue4ssMods.size() +
+               scriptExtenderNotes.size() +
                scriptExtenderStale.size() + strayConfigs.size() + gtavLoaders.size() +
                gtavInArchive.size() + saveMissing.size() + doctorObsolete.size() +
                doctorTranslations.size() + doctorVariants.size() +
@@ -167,6 +181,18 @@ void addSaveCheck(Result &into, const save_check::Findings &findings);
 // The same, for configs a distributor stopped reading where the mod put them
 // (kid_check.h). A verdict with nothing in it adds nothing.
 void addStrayConfigs(Result &into, const kid_check::Findings &findings);
+
+// A mod whose whole payload is a ReShade preset, where ReShade is not
+// installed. Says which mods, and names the folder the tool has to go in, so
+// the answer is actionable rather than "something is wrong". Nothing is added
+// when ReShade is there or no mod is one of these.
+void addReShade(Result &into, const reshade_check::Findings &findings);
+
+// UE4SS script mods on a game with no UE4SS. `mods` are their row names,
+// `dir` the folder its installer has to be pointed at; either empty says
+// nothing. The check itself lives in deploy_flow, which is where the deploy
+// root and the manifest are.
+void addUe4ss(Result &into, const QStringList &mods, const QString &dir);
 
 // The same, for other windows sitting on video memory (vram_check.h). Not a
 // fault in anything and never a reason to cancel: the game will start, with
