@@ -252,6 +252,14 @@ struct Settings {
     static bool gtavLooseOverrideProven();
     static void setGtavLooseOverrideProven(bool proven);
 
+    // -- umo import ---
+    // The Modding-OpenMW modlist name last imported from umo's cache. umo
+    // only exposes its local list names to shell completion, not as a
+    // command, so the name has to be typed; remembering it means typing it
+    // once (umo_cache.h).
+    static QString umoLastModlist();
+    static void    setUmoLastModlist(const QString &name);
+
     // -- Backup mirror notice ---
     // The mirror folder the one-time "your state is in a git checkout" banner
     // was last shown for. A checkout that moves gets a new mirror, and the

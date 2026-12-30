@@ -105,6 +105,8 @@ public:
     void scheduleSizeScan() override;
     void repaintList() override;
     void installFolderAsMod(const QString &dirPath) override;
+    void installArchiveAsMod(const QString &archivePath,
+                             const QString &modPageUrl) override;
     void                   setRowChecked(const QUuid &row, bool on) override;
     void                   moveRowToEnd(const QUuid &row) override;
     void          moveRowBelow(const QUuid &row, const QString &targetPath) override;
@@ -264,6 +266,12 @@ private slots:
     // New empty profile (profile menu, Wabbajack-into-new-profile flow).
     // Returns the new index, or -1 if cancelled / bad name. Does NOT switch.
     int  createNewModlistProfile(const QString &suggestedName = QString()) override;
+    QString      askText(const QString &title, const QString &label,
+                         const QString &initial) override;
+    ImportTarget askImportTarget(const QString &title, const QString &body) override;
+    QList<int>   chooseFromList(const QString &title, const QString &header,
+                                const QStringList &items, const QList<bool> &available,
+                                const QStringList &notes, bool *cancelled) override;
     // Make sure the active profile has a modsDir before installing into it;
     // fires the "where to store this profile's mods?" prompt when empty. True if
     // a dir exists after, false on cancel. No-op when set.
@@ -1204,6 +1212,10 @@ private:
     QAction               *m_actVramCheck             = nullptr;  // Settings menu; pre-launch VRAM holders (vram_check.h)
     QAction               *m_actDeployBethesda        = nullptr;  // "Deploy to game" - Bethesda titles only (Mods menu)
     QAction               *m_actRepairDeployment      = nullptr;  // "Repair deployment" - relinks every file (Mods menu)
+    // File > Import from umo. umo is a Modding-OpenMW tool, so the entry is
+    // there for OpenMW and nowhere else rather than offering every game an
+    // import it cannot use (umo_cache.h).
+    QAction               *m_actImportUmo             = nullptr;
     QAction               *m_actUndeployBethesda      = nullptr;  // "Remove deployed mods" - Bethesda titles only (Mods menu)
     QAction               *m_actInspectDeployment     = nullptr;  // "Inspect deployment" diagnostics - Bethesda titles only
     QAction               *m_actAddFromBethesdaNet    = nullptr;  // "Add from Bethesda.net" - games the Creations site serves

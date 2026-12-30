@@ -34,6 +34,9 @@ class UndoStack;
 // Which sticky banner is up, so a click on it routes to the right action.
 enum class StickyKind { ViewSort, DeployHint, CaughtDownload, ListMissing };
 
+// Where an imported list should go: the Wabbajack and umo imports both ask.
+enum class ImportTarget { NewProfile, Replace, Cancel };
+
 class WindowShell {
 public:
     virtual ~WindowShell() = default;
@@ -135,6 +138,13 @@ public:
     // --- The install side ------------------------------------------------
     // A folder on disk becomes a row (addModFromPath without a placeholder).
     virtual void installFolderAsMod(const QString &dirPath) = 0;
+    // An archive on disk becomes a row, as dropping it on the window does.
+    // The archive is COPIED, never consumed, so handing over a file from
+    // another tool's cache (umo's archive-cache) leaves that cache intact.
+    // `modPageUrl` is attached to the row when it is a real page, so the mod
+    // keeps being update-checked; empty is fine.
+    virtual void installArchiveAsMod(const QString &archivePath,
+                                     const QString &modPageUrl) = 0;
     virtual bool downloadsIdle() const = 0;
     virtual int  checkUpdatesForMods(const QStringList &labels) = 0;
 
@@ -143,6 +153,27 @@ public:
     virtual bool ensureModsDirForActiveProfile() = 0;
     virtual int  createNewModlistProfile(const QString &suggestedName) = 0;
     virtual void switchToModlistProfile(int idx) = 0;
+
+    // --- Questions a flow puts to the user --------------------------------
+    // A flow that opens its own modal dialogs cannot be driven by a test, and
+    // a flow nobody can drive is a flow nobody has run: the umo import was
+    // written against a program that was not on the machine. So the asking
+    // is the window's and the deciding stays in the flow.
+    //
+    // One line of text, trimmed; empty when cancelled or left blank.
+    virtual QString askText(const QString &title, const QString &label,
+                            const QString &initial) = 0;
+    // New profile, replace the current list, or neither.
+    virtual ImportTarget askImportTarget(const QString &title, const QString &body) = 0;
+    // Tick some of `items`. An item whose `available` flag is false is shown
+    // greyed and cannot be ticked, so what the user sees is the whole list and
+    // not only the part that can be had. `notes` go under the list, one line
+    // each. Returns the indexes ticked, in order; `cancelled` says whether
+    // the dialog was dismissed, which an empty pick alone cannot.
+    virtual QList<int> chooseFromList(const QString &title, const QString &header,
+                                      const QStringList &items,
+                                      const QList<bool> &available,
+                                      const QStringList &notes, bool *cancelled) = 0;
 
     // --- The UI shell -----------------------------------------------------
     virtual QWidget *dialogParent() = 0;

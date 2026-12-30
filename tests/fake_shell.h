@@ -32,6 +32,8 @@ public:
                  configSyncs = 0, masterScans = 0, depScans = 0, repaints = 0;
     QStringList  statuses;
     QStringList  installedFolders;
+    QStringList  installedArchives;      // umo import: paths, in the order given
+    QStringList  installedArchiveUrls;   // the mod page sent with each
     QList<QPair<QString, QString>> reports;     // title, body
     QString      loadedPath, loadedRemapFrom, loadedRemapTo;
     StickyKind   sticky = StickyKind::ViewSort;
@@ -102,13 +104,67 @@ public:
         e.checked = true;
         modelStore.append(e);
     }
+    // Records rather than installs: the umo import is judged by WHICH
+    // archives it hands over and in WHAT ORDER, which is the whole point of
+    // importing a curated list.
+    void installArchiveAsMod(const QString &archivePath,
+                             const QString &modPageUrl) override
+    {
+        installedArchives << archivePath;
+        installedArchiveUrls << modPageUrl;
+    }
     bool downloadsIdle() const override { return idle; }
     int  checkUpdatesForMods(const QStringList &labels) override { return labels.size(); }
 
     bool confirmReplaceModList() override { ++replaceAsked; return replaceAnswer; }
     bool ensureModsDirForActiveProfile() override { return !modsDirValue.isEmpty(); }
-    int  createNewModlistProfile(const QString &) override { return -1; }
-    void switchToModlistProfile(int) override {}
+    // Creating a profile is recorded by the name asked for; the index handed
+    // back is a stand-in a test can see was switched to.
+    QStringList newProfiles;
+    int         switchedTo = -1;
+    int  createNewModlistProfile(const QString &suggested) override
+    {
+        newProfiles << suggested;
+        return 100 + newProfiles.size();
+    }
+    void switchToModlistProfile(int idx) override { switchedTo = idx; }
+
+    // The questions, answered from fields so a test says what the user says.
+    QString      textAnswer;
+    QStringList  textsAsked;
+    ImportTarget importTargetAnswer = ImportTarget::NewProfile;
+    int          importTargetAsked  = 0;
+    bool         chooseAll          = true;   // tick every available item
+    QList<int>   chooseAnswer;                // used when chooseAll is false
+    bool         chooseCancel       = false;
+    QStringList  lastChoiceItems;
+    QList<bool>  lastChoiceAvailable;
+    QStringList  lastChoiceNotes;
+    QString askText(const QString &, const QString &label, const QString &) override
+    {
+        textsAsked << label;
+        return textAnswer;
+    }
+    ImportTarget askImportTarget(const QString &, const QString &) override
+    {
+        ++importTargetAsked;
+        return importTargetAnswer;
+    }
+    QList<int> chooseFromList(const QString &, const QString &, const QStringList &items,
+                              const QList<bool> &available, const QStringList &notes,
+                              bool *cancelled) override
+    {
+        lastChoiceItems     = items;
+        lastChoiceAvailable = available;
+        lastChoiceNotes     = notes;
+        if (cancelled) *cancelled = chooseCancel;
+        if (chooseCancel) return {};
+        if (!chooseAll) return chooseAnswer;
+        QList<int> all;
+        for (int i = 0; i < items.size(); ++i)
+            if (i >= available.size() || available[i]) all << i;
+        return all;
+    }
 
     QWidget *dialogParent() override { return nullptr; }
     void showStatus(const QString &msg, int) override { statuses << msg; }
