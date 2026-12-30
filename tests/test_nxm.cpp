@@ -1,6 +1,7 @@
 // NXM/NXMS URL handling + Nexus reachability. nxms:// is the SSL/CDN variant;
 // dropping it causes "Unknown protocol: nxms" in KDE.
 
+#include "nexusclient.h"
 #include "nxmurl.h"
 #include "game_match.h"
 
@@ -35,6 +36,30 @@ static void testNxmUrlParsing()
     check("fileId extracted",   r && r->fileId  == 100);
     check("key extracted",      r && r->key     == "abc");
     check("expires extracted",  r && r->expires == "9999");
+}
+
+// Nexus file ids are nearing INT_MAX and will pass it. Read through toInt()
+// a larger one comes back clamped or zero, and the download then asks the API
+// for a file nobody has - so the id is a qint64 from the URL to the request.
+static void testLargeFileIdSurvives()
+{
+    std::cout << "\n[a file id past INT_MAX is not clamped]\n";
+    const qint64 big = 3'000'000'000LL;            // > INT_MAX (2,147,483,647)
+    auto r = parseNxmUrl(QStringLiteral("nxm://skyrimspecialedition/mods/42/files/%1")
+                             .arg(big));
+    check("parsed", r.has_value());
+    check("the id comes back whole", r && r->fileId == big,
+          r ? QString::number(r->fileId) : QStringLiteral("no parse"));
+    // The same number through the files.json parser, where it arrives as a
+    // JSON double: toInt() on that clamps silently, toDouble() does not.
+    const QByteArray json = QStringLiteral(R"({
+        "files": [ { "file_id": %1, "name": "Big", "category_name": "MAIN" } ]
+    })").arg(big).toUtf8();
+    const auto files = NexusClient::parseFilesList(json);
+    check("and whole again out of files.json",
+          files && files->size() == 1 && files->first().fileId == big,
+          files && !files->isEmpty() ? QString::number(files->first().fileId)
+                                     : QStringLiteral("no parse"));
 }
 
 static void testNxmsUrlParsing()
@@ -482,6 +507,7 @@ int main(int argc, char *argv[])
     testDesktopExecQuoting();
     testNxmHandoverSurvivesChunks();
     testNxmsUrlParsing();
+    testLargeFileIdSurvives();
     testInvalidUrls();
     testNexusModUrlParsing();
     testNexusModUrlBuild();

@@ -19,6 +19,7 @@
 #include "fomodwizard.h"
 #include "bainwizard.h"
 #include "bethesda_deploy.h"
+#include "caseless_fs.h"
 #include "pe_info.h"
 #include "skse_check.h"
 #include "kid_check.h"
@@ -28,6 +29,7 @@
 #include "fear_archcfg.h"
 #include "gtav_mods.h"
 #include "kcd_mods.h"
+#include "ue4ss_mods.h"
 #include "opengothic.h"
 #include "nvrs.h"
 #include "heroic_launch.h"
@@ -521,6 +523,58 @@ static QString resolveUserRegPath(const GameAdapter *adapter, const QString &dat
                                    heroic + QStringLiteral("/user.reg")})
             if (QFileInfo::exists(reg)) return reg;
     }
+    return {};
+}
+
+// Where this game's mods GO, which is not always where the game is.
+//
+// For every game in the list until now it is the install: Data/ for a Bethesda
+// one, the install root for an overlay one, and that is what
+// bethesdaResolveDataDir answers. A family of games reads its mods out of the
+// user's Documents instead (GameAdapter::documentsSubdir), and for those the
+// install folder is simply the wrong place - a mod put there is never seen.
+//
+// This is deliberately a SECOND function rather than a change to the first.
+// bethesdaResolveDataDir's answer is also what the prefix lookup, the store
+// lookup, the moved-game follower and the exe checks are derived from: the
+// Steam library is read off the path, and Heroic's installed.json is matched
+// against it. A Documents path answers none of those questions, so the call
+// sites that ask them keep asking the old one, and only the handful that mean
+// "where the mods go" ask this. For an adapter with no documentsSubdir the
+// two are the same string, which is every game that exists today.
+static QString bethesdaDeployRoot(QWidget *parent, const QString &id,
+                                  const GameAdapter *adapter, bool allowPrompt)
+{
+    const QString install = bethesdaResolveDataDir(parent, id, adapter, allowPrompt);
+    if (!adapter || adapter->documentsSubdir().isEmpty()) return install;
+
+    // A native engine keeps its documents outside any prefix, as nativeIniDir
+    // does for the ini.
+    if (!adapter->nativeDocumentsDir().isEmpty())
+        return adapter->nativeDocumentsDir();
+    if (install.isEmpty()) return {};
+
+    // Under Proton the game writes into the prefix's emulated Documents, and
+    // that is the only folder it ever reads mods from - so the prefix has to
+    // be there, which means the game has had to run once. Both stores:
+    // Steam's compatdata keyed on the app id, then the prefix Heroic keeps
+    // for a GOG copy, which is the only one a GOG-only game has at all.
+    const QString sub = adapter->documentsSubdir();
+    QStringList   candidates;
+    for (const QString &pu : bethesdaPrefixUserDirs(adapter, install))
+        candidates += proton::documentsDirs(pu, sub);
+    const QString heroic = store_scan::heroicPrefixForInstall(install);
+    if (!heroic.isEmpty())
+        candidates += proton::documentsDirs(
+            heroic + QStringLiteral("/pfx/drive_c/users/steamuser"), sub);
+
+    for (const QString &dir : std::as_const(candidates))
+        if (QDir(dir).exists()) return dir;
+    // The PARENT existing is enough: the mods folder itself is often the one
+    // thing a fresh install does not have, and creating it is the deploy's
+    // job. A prefix that is not there at all is a different answer.
+    for (const QString &dir : std::as_const(candidates))
+        if (QDir(QFileInfo(dir).path()).exists()) return dir;
     return {};
 }
 
@@ -1688,6 +1742,18 @@ bethesdaApplyDeploy(const QString &id, const GameAdapter *adapter, const QString
             gtav::withGenerated(toDeploy, dataDir, bethesdaGeneratedDir(modlistFile));
         toDeploy = gtavMade.sources;
     }
+    // UE4SS: a script mod in its folder and out of mods.txt does nothing at
+    // all, so the file is written from where the routes aimed those mods.
+    // Only when at least one of them is a script mod; a list of pak mods, in
+    // the same game, leaves the file alone (ue4ss_mods.h).
+    ue4ss::Generated ue4ssMade;
+    if (adapter && !adapter->ue4ssModsSubdir().isEmpty()) {
+        ue4ssMade = ue4ss::withGenerated(
+            toDeploy, adapter->ue4ssModsSubdir(), dataDir,
+            bethesdaGeneratedDir(modlistFile) + QStringLiteral("/ue4ss"),
+            QStringLiteral("Nerevarine Organizer"));
+        toDeploy = ue4ssMade.sources;
+    }
     const auto planned = bethesda_deploy::plan(dataDir, toDeploy);
     auto       res     = bethesda_deploy::apply(dataDir, backupDir, planned, prev,
                                                 bethesda_deploy::LinkMethod::Hardlink, progress);
@@ -1801,6 +1867,14 @@ bethesdaApplyDeploy(const QString &id, const GameAdapter *adapter, const QString
         summary += QStringLiteral("\n\n") +
                    T("deploy_kcd_manifests")
                        .arg(kcdMade.manifestsFor.join(QStringLiteral(", ")));
+    // UE4SS, for the same reason: the file decides what loads at all, and a
+    // script mod that is not in it is a folder nothing reads.
+    if (ue4ssMade.named > 0)
+        summary += QStringLiteral("\n\n") + T("deploy_ue4ss_mods_txt")
+                                                 .arg(ue4ssMade.named)
+                                                 .arg(ue4ssMade.kept)
+                                                 .arg(ue4ssMade.modsFor.join(
+                                                     QStringLiteral(", ")));
     // GTA V, in the order that matters: first whether anything will be read at
     // all - the game has no mod path of its own, so without the loader stack a
     // perfect deployment does nothing - then the pack list.
@@ -2174,7 +2248,7 @@ void DeployFlow::startDeploy(bool repair)
     }
 
     const QString dataDir =
-        bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/true);
+        bethesdaDeployRoot(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/true);
     if (dataDir.isEmpty()) return;
 
     // Deploy the load order the list implies now, as a save would write it.
@@ -2256,7 +2330,7 @@ void DeployFlow::deployNow(bool quiet, std::function<void(const DeployReport &)>
         fail(T("deploy_not_supported"));
         return;
     }
-    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
+    const QString dataDir = bethesdaDeployRoot(m_shell.dialogParent(), id, adapter,
                                                    /*allowPrompt=*/!quiet);
     if (dataDir.isEmpty()) {
         fail(T("deploy_no_data_dir"));
@@ -2632,7 +2706,7 @@ void DeployFlow::onUndeployBethesda()
         return;
     }
     QString dataDir =
-        bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/true);
+        bethesdaDeployRoot(m_shell.dialogParent(), id, adapter, /*allowPrompt=*/true);
     if (dataDir.isEmpty()) return;
     // The deployment is where it was made: in the old folder, if the game
     // has moved since.
@@ -2720,7 +2794,7 @@ void DeployFlow::maybeDeployBeforeLaunch(const QString &id, std::function<void()
     }
     QString manifestPath, backupDir;
     bethesdaStatePaths(m_shell.modlistPath(), manifestPath, backupDir);
-    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
+    const QString dataDir = bethesdaDeployRoot(m_shell.dialogParent(), id, adapter,
                                                    /*allowPrompt=*/false);
     if (dataDir.isEmpty()) {
         go();
@@ -2860,7 +2934,7 @@ void DeployFlow::onInspectDeployment()
         break;
     }
 
-    const QString dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
+    const QString dataDir = bethesdaDeployRoot(m_shell.dialogParent(), id, adapter,
                                                    /*allowPrompt=*/false);
     f.dataFolder          = {dataDir, !dataDir.isEmpty() && QDir(dataDir).exists()};
 
@@ -3090,7 +3164,7 @@ DeployFlow::GameData DeployFlow::gameData()
     const QString      id      = m_shell.currentGameId();
     const GameAdapter *adapter = GameAdapterRegistry::find(id);
     if (!adapter || adapter->dataSubdir().isEmpty()) return out;
-    out.dataDir = bethesdaResolveDataDir(m_shell.dialogParent(), id, adapter,
+    out.dataDir = bethesdaDeployRoot(m_shell.dialogParent(), id, adapter,
                                          /*allowPrompt=*/false);
     if (out.dataDir.isEmpty()) return out;
 
@@ -3214,6 +3288,67 @@ static QString gameProgramDir(const GameAdapter *adapter, const QString &gameRoo
         if (QFileInfo::exists(full)) return QFileInfo(full).absolutePath();
     }
     return {};
+}
+
+// Script mods deployed for a game with no UE4SS installed.
+//
+// UE4SS is a dll the player installs themselves, as ReShade is, and this app
+// deliberately does not manage it: it is version-gated against the game build
+// and two copies at once break the game. So the mods can be placed perfectly
+// and still do nothing, and the only honest thing to do is say so.
+//
+// Recognised the same way the deploy recognises them - a mod with a top-level
+// folder holding Scripts/main.lua or dlls/main.dll - rather than by reading
+// the manifest, so it answers before the first deploy as well as after.
+static QStringList ue4ssModsWithoutLoader(const QString &gameId,
+                                          const QList<ModEntry> &rows,
+                                          QString *dirOut);
+
+// See the declaration above.
+static QStringList ue4ssModsWithoutLoader(const QString &gameId,
+                                          const QList<ModEntry> &rows,
+                                          QString *dirOut)
+{
+    if (dirOut) dirOut->clear();
+    const GameAdapter *adapter = GameAdapterRegistry::find(gameId);
+    if (!adapter || adapter->ue4ssModsSubdir().isEmpty()) return {};
+
+    // The cheap half first: no script mod in the list, nothing to look up.
+    const root_routes::Routes routes = root_routes::forAdapter(adapter);
+    QStringList               found;
+    for (const ModEntry &row : rows) {
+        if (!row.isMod() || !row.checked || row.modPath.isEmpty()) continue;
+        if (row.installStatus != int(InstallStatus::Installed)) continue;
+        const QDir base(row.modPath);
+        for (const QFileInfo &top :
+             base.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+            bool isMod = false;
+            for (const QString &marker : routes.ue4ssMarkers)
+                if (!caseless::resolve(top.filePath(), marker).isEmpty()) {
+                    isMod = true;
+                    break;
+                }
+            if (!isMod) continue;
+            found << QStringLiteral("%1: %2").arg(row.effectiveName(), top.fileName());
+        }
+    }
+    if (found.isEmpty()) return {};
+
+    // UE4SS lives beside the game's real program, which for an Unreal game is
+    // several folders down - the same folder a ReShade installer is pointed
+    // at. Its own dll is what says it is there; the Mods folder alone is not,
+    // since this app creates that itself.
+    const QString dataDir = Settings::dataDir(gameId);
+    if (dataDir.isEmpty()) return {};
+    const QString dir = gameProgramDir(adapter, bethesdaGameRoot(adapter, dataDir));
+    if (dir.isEmpty()) return {};
+    for (const QString &rel : {QStringLiteral("UE4SS.dll"),
+                               QStringLiteral("ue4ss/UE4SS.dll"),
+                               QStringLiteral("dwmapi.dll"),
+                               QStringLiteral("ue4ss/dwmapi.dll")})
+        if (!caseless::resolve(dir, rel).isEmpty()) return {};   // it is installed
+    if (dirOut) *dirOut = dir;
+    return found;
 }
 
 // Mods that are nothing but a ReShade preset, and whether ReShade is there to
@@ -3412,6 +3547,16 @@ bool DeployFlow::confirmLaunchIfWarnings()
     launch_warnings::addReShade(warnings,
                                 reshadeFindings(m_shell.dialogParent(), gameId,
                                                 m_shell.model().all()));
+    // Script mods for a game whose UE4SS the player has not installed: the
+    // folders are placed and mods.txt names them, and the dll that reads
+    // either is not there, so they do nothing in exactly the same silence a
+    // ReShade preset does without ReShade.
+    {
+        QString       dir;
+        const QStringList mods =
+            ue4ssModsWithoutLoader(gameId, m_shell.model().all(), &dir);
+        launch_warnings::addUe4ss(warnings, mods, dir);
+    }
     launch_warnings::addDoctor(warnings, doctorFindings());
 
     // Whether the save behind "Continue" can still be loaded. The ini dir is

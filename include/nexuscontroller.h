@@ -80,7 +80,7 @@ public:
     // expectedChecksumFetched(item, fileId, fileName, md5, sizeBytes); errors/
     // missing fields silent (download still completes, verify just checks less).
     void fetchExpectedChecksum(const QUuid &row, const QString &game,
-                               int modId, int fileId);
+                               int modId, qint64 fileId);
 
     // List a mod's downloadable files. Success ->
     // fileListFetched(item, game, modId, files); failure ->
@@ -127,7 +127,7 @@ signals:
                          const QStringList &siblingNames);
     // fileId echoes the request: the slot checks it against the file the row
     // is installing by then, so a reply that lands late stamps nothing.
-    void expectedChecksumFetched(const QUuid &row, int fileId,
+    void expectedChecksumFetched(const QUuid &row, qint64 fileId,
                                  const QString &fileName, const QString &md5,
                                  qint64 sizeBytes);
     void fileListFetched(const QUuid &row, const QString &game, int modId,

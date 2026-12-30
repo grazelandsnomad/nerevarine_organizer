@@ -55,6 +55,11 @@ struct Result {
     // user installs the tool themselves. "Mod: ShaderToggler.ini".
     QStringList reshadeConfig;
     QString     reshadeExplain;
+    // UE4SS script mods deployed into a game where UE4SS is not installed.
+    // The folders are placed and mods.txt names them, and the loader that
+    // would read either is not there - so they do nothing, in silence.
+    QStringList ue4ssMods;
+    QString     ue4ssExplain;
     // Script extender, filled in by addScriptExtender(). Notes are whole
     // sentences about the setup (the extender is for another game version, no
     // address library at all); stale rows are one per plugin that predates
@@ -113,6 +118,7 @@ struct Result {
         return missingDeps.size() + emptyInstalls.size() + forbiddenEnabled.size() +
                nativeRuntimeDlls.size() + unpairedArchives.size() +
                externalInstaller.size() + reshadeConfig.size() +
+               ue4ssMods.size() +
                scriptExtenderNotes.size() +
                scriptExtenderStale.size() + strayConfigs.size() + gtavLoaders.size() +
                gtavInArchive.size() + saveMissing.size() + doctorObsolete.size() +
@@ -181,6 +187,12 @@ void addStrayConfigs(Result &into, const kid_check::Findings &findings);
 // the answer is actionable rather than "something is wrong". Nothing is added
 // when ReShade is there or no mod is one of these.
 void addReShade(Result &into, const reshade_check::Findings &findings);
+
+// UE4SS script mods on a game with no UE4SS. `mods` are their row names,
+// `dir` the folder its installer has to be pointed at; either empty says
+// nothing. The check itself lives in deploy_flow, which is where the deploy
+// root and the manifest are.
+void addUe4ss(Result &into, const QStringList &mods, const QString &dir);
 
 // The same, for other windows sitting on video memory (vram_check.h). Not a
 // fault in anything and never a reason to cancel: the game will start, with

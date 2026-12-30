@@ -13,7 +13,7 @@
 struct NxmTarget {
     QString game;       // lowercased game slug ("morrowind", etc.)
     int     modId   = 0;
-    int     fileId  = 0;
+    qint64  fileId  = 0;   // Nexus file ids are nearing INT_MAX
     QString key;        // signed download key (empty for non-premium)
     QString expires;    // signed download expiry (empty for non-premium)
 };

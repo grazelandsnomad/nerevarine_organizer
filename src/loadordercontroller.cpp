@@ -1,5 +1,6 @@
 #include "loadordercontroller.h"
 
+#include "bsareader.h"
 #include "translation_coverage.h"
 #include "translation_rules.h"
 #include "vanilla_text.h"
@@ -188,6 +189,21 @@ protected:
                  || lower.endsWith(QLatin1String(".dlstrings"))
                  || lower.endsWith(QLatin1String(".ilstrings"))) {
                     stringFiles.insert(lower.section(QLatin1Char('.'), 0, 0));
+                    continue;
+                }
+                // A translation ships its string tables inside its own .bsa
+                // as often as loose - Bethesda's own do - and read as loose
+                // files only, such a mod had no table at all and a fully
+                // translated plugin was called untranslated.
+                if (lower.endsWith(QLatin1String(".bsa"))) {
+                    for (const QString &inner : bsa::listBsaFiles(dit.filePath())) {
+                        if (!inner.contains(QLatin1String("strings/"))) continue;
+                        const QString name = inner.section(QLatin1Char('/'), -1);
+                        if (name.endsWith(QLatin1String(".strings"))
+                         || name.endsWith(QLatin1String(".dlstrings"))
+                         || name.endsWith(QLatin1String(".ilstrings")))
+                            stringFiles.insert(name.section(QLatin1Char('.'), 0, 0));
+                    }
                     continue;
                 }
                 if (!lower.endsWith(QLatin1String(".esp"))

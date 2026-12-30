@@ -134,7 +134,7 @@ ModRow DownloadQueue::rowFor(const QUuid &row) const
 }
 
 // Resolve a Nexus CDN link, then enqueueDownload.
-void DownloadQueue::fetchDownloadLink(const QString &game, int modId, int fileId,
+void DownloadQueue::fetchDownloadLink(const QString &game, int modId, qint64 fileId,
                                       const QString &key, const QString &expires,
                                       const QUuid &row)
 {

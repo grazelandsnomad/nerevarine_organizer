@@ -135,7 +135,8 @@ Routes forAdapter(const ::GameAdapter *adapter)
             adapter->looseArchiveSubdir(), adapter->looseScriptSubdir(),
             adapter->gameFolders(),        adapter->looseArchiveExts(),
             adapter->looseContentSubdir(), adapter->rootMarkerFiles(),
-            adapter->folderPrefixRoutes()};
+            adapter->folderPrefixRoutes(),  adapter->extensionRoutes(),
+            adapter->ue4ssModsSubdir()};
 }
 
 QHash<QString, QString> destinations(const QString &modPath, const Routes &routes)
@@ -221,6 +222,25 @@ QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
             out.append({label, obse, {}, {}, routes.extenderPluginsSubdir});
     }
 
+    // Filed by suffix: Neverwinter Nights keeps one folder per kind of thing
+    // and a mod ships the files bare, so the suffix is the whole of what says
+    // where a file goes. Each rule is a looseRoute of its own over one
+    // extension, which brings with it the two things that matter: a file the
+    // mod already shipped under its destination stays put, and one under
+    // another of the game's own folders is left alone.
+    //
+    // The suffixes have to be DISJOINT. looseRoute records what it took but
+    // does not read what an earlier call took, so two rules matching one file
+    // would both place it; there is no "first wins" here and no catch-all
+    // rule is possible. A suffix no rule names is left where the mod has it,
+    // which is the safe direction - it overlays at its own path rather than
+    // being swept somewhere nothing reads.
+    for (const auto &rule : routes.extensionRoutes) {
+        if (rule.first.isEmpty() || rule.second.isEmpty()) continue;
+        looseRoute(label, modPath, {rule.first}, rule.second, routes.gameFolders,
+                   /*keepFolders=*/false, out, &claimed);
+    }
+
     looseRoute(label, modPath, routes.looseArchiveExts, routes.looseArchiveSubdir,
                routes.gameFolders, /*keepFolders=*/false, out, &claimed);
     // redscript compiles everything under r6/scripts, folders and all.
@@ -246,6 +266,36 @@ QList<bethesda_deploy::DeploySource> sourcesFor(const QString &label,
             if (name.compare(rule.second, Qt::CaseInsensitive) == 0) continue;
             out.append({label, top.filePath(), {}, {},
                         rule.second + QLatin1Char('/') + name});
+            QDirIterator it(top.filePath(),
+                            QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
+                            QDirIterator::Subdirectories);
+            while (it.hasNext()) claimed << base.relativeFilePath(it.next());
+        }
+    }
+
+    // UE4SS script mods: a top-level folder holding Scripts/main.lua or
+    // dlls/main.dll, which goes under ue4ss/Mods keeping its own name -
+    // because that name is what mods.txt has to say, and ue4ss_mods writes
+    // the file from these destinations.
+    //
+    // Known by what is INSIDE the folder rather than by what it is called: a
+    // script mod's folder name is the mod's own and follows no pattern, so
+    // there is nothing to match on. A mod that already ships the whole
+    // ue4ss/Mods/<Name> path has that folder under one of gameFolders and is
+    // left alone by the overlay, as it should be.
+    if (!routes.ue4ssModsSubdir.isEmpty()) {
+        const QDir base(modPath);
+        for (const QFileInfo &top :
+             base.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+            bool isMod = false;
+            for (const QString &marker : routes.ue4ssMarkers)
+                if (!caseless::resolve(top.filePath(), marker).isEmpty()) {
+                    isMod = true;
+                    break;
+                }
+            if (!isMod) continue;
+            out.append({label, top.filePath(), {}, {},
+                        routes.ue4ssModsSubdir + QLatin1Char('/') + top.fileName()});
             QDirIterator it(top.filePath(),
                             QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
                             QDirIterator::Subdirectories);

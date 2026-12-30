@@ -173,7 +173,7 @@ private slots:
     // other Skyrim runtime. Warns and names the file that fits this profile.
     void onModFileSiblings(const QUuid &row, const QString &chosenName,
                            const QStringList &siblingNames);
-    void onExpectedChecksumFetched(const QUuid &row, int fileId,
+    void onExpectedChecksumFetched(const QUuid &row, qint64 fileId,
                                    const QString &fileName, const QString &md5,
                                    qint64 sizeBytes);
     void onFileListFetched(const QUuid &row,
