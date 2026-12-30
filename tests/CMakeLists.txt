@@ -33,6 +33,8 @@ endfunction()
 #   test_helpers                the small pure helpers: caseless paths, Nexus
 #                               folder stems, an engine's load-order file, the
 #                               AppImage env scrub, the reboot heuristic
+#   test_translator             the shipped translations load, and a key a
+#                               translation lacks falls back to English
 #   test_save_check             whether the save behind Continue can still load
 #   test_game_visibility        which added games the dropdown leaves out
 #   test_download_watch         catching a manual download
@@ -97,6 +99,7 @@ set(UNIT_TESTS
     test_kid
     test_conflict_scan
     test_helpers
+    test_translator
     test_vram_check
     test_save_check
     test_game_visibility
