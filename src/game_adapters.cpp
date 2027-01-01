@@ -308,8 +308,15 @@ public:
     QString displayName() const override { return QStringLiteral("Oblivion Remastered"); }
     QString lootSlug()    const override { return QStringLiteral("Oblivion Remastered"); }
     QString steamAppId()  const override { return QStringLiteral("2623190"); }
+    // The OblivionRemastered.exe at the root is a launcher stub, as Avowed's
+    // is; the program the loaders hook is three folders in. Declared so
+    // gameProgramDir, which takes the longest declared exe that is on disk,
+    // answers Binaries/Win64 rather than the install root - that is where
+    // the UE4SS presence check looks for dwmapi.dll, and off the root it
+    // would report UE4SS missing on every install that has it.
     SteamLayout steamLayout() const override {
-        return {"Oblivion Remastered", "OblivionRemastered.exe", ""};
+        return {"Oblivion Remastered", "OblivionRemastered.exe", "",
+                {"OblivionRemastered/Binaries/Win64/OblivionRemastered-Win64-Shipping.exe"}};
     }
     QStringList lutrisTokens() const override { return {"oblivion", "remastered"}; }
     bool    pinned()           const override { return true; }
@@ -323,6 +330,21 @@ public:
     }
     QString extenderPluginsSubdir() const override {
         return QStringLiteral("OblivionRemastered/Binaries/Win64/OBSE");
+    }
+    // Where UE4SS reads its script mods from, the same shape as Avowed's and
+    // the two Silent Hills'. Read off the loader's own INSTALLATION README
+    // (Nexus oblivionremastered/mods/32, v3.0.1-428, the build the scene
+    // uses): its zip is extracted into OblivionRemastered/Binaries/Win64 and
+    // leaves `ue4ss/` and a dwmapi.dll proxy beside the shipping exe above.
+    // The WinGDK path that readme also gives is the Game Pass build, which
+    // steamAppId and steamLayout do not find anyway.
+    //
+    // This game routed paks, OBSE plugins and LogicMods from the day it was
+    // added and never this, so a Lua mod for the most modded Unreal game in
+    // the registry was deployed into Data/ as loose files and read by
+    // nothing.
+    QString ue4ssModsSubdir() const override {
+        return QStringLiteral("OblivionRemastered/Binaries/Win64/ue4ss/Mods");
     }
     bool    pluginsTxtInDataDir() const override { return true; }
     QString myGamesName() const override { return QStringLiteral("Oblivion Remastered"); }

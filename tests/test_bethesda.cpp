@@ -1022,6 +1022,83 @@ static void testObsePluginsLeaveData()
           !root_routes::onlyRoutedContent(mod, kRemaster));
 }
 
+// Oblivion Remastered routed paks, OBSE plugins and LogicMods from the day
+// it was added and never declared ue4ssModsSubdir, so its Lua mods were
+// deployed into Data/ as loose files and read by nothing.
+//
+// Built through forAdapter, not through a Routes literal like kRemaster
+// above: a literal spells the answer out itself, so it cannot catch an
+// adapter that says nothing, which is exactly how the gap survived.
+static void testOblivionRemasteredRoutesScriptMods()
+{
+    std::cout << "\n[root_routes: Oblivion Remastered script mods reach ue4ss/Mods]\n";
+    const GameAdapter *a = GameAdapterRegistry::find(QStringLiteral("oblivionremastered"));
+    check("the adapter is registered", a != nullptr);
+    if (!a) return;
+    const root_routes::Routes routes = root_routes::forAdapter(a);
+
+    QTemporaryDir t;
+    const QString mod = t.filePath("mod");
+    touch(mod + "/TamrielTweaks/Scripts/main.lua");
+    touch(mod + "/BinaryThing/dlls/main.dll");
+    touch(mod + "/Docs/readme.txt");      // neither marker: not a script mod
+
+    QHash<QString, QString> dest;
+    for (const auto &s : root_routes::sourcesFor("Tweaks", mod, routes))
+        dest.insert(QFileInfo(s.dir).fileName(), s.destSubdir);
+
+    const QString base = QStringLiteral("OblivionRemastered/Binaries/Win64/ue4ss/Mods");
+    check("a Lua mod keeps its own name under ue4ss/Mods, which is what mods.txt says",
+          dest.value(QStringLiteral("TamrielTweaks")) == base + "/TamrielTweaks",
+          dest.value(QStringLiteral("TamrielTweaks")));
+    check("and a dll one goes the same way",
+          dest.value(QStringLiteral("BinaryThing")) == base + "/BinaryThing",
+          dest.value(QStringLiteral("BinaryThing")));
+    check("a folder with neither marker is left for the Data/ fallback",
+          !dest.contains(QStringLiteral("Docs")));
+}
+
+// Pak mods and script mods are two folders of ONE Unreal install, so a game
+// managing both has to name the same project in each. Getting one wrong is
+// invisible: the deploy reports success and the files sit where the engine
+// never looks, which is the shape of the bug above.
+static void testUe4ssAndPaksShareTheProject()
+{
+    std::cout << "\n[adapters: pak mods and script mods agree on the project]\n";
+    QStringList disagree;
+    for (const GameAdapter *g : GameAdapterRegistry::all()) {
+        const QString pak = g->pakModsSubdir(), ue4 = g->ue4ssModsSubdir();
+        if (pak.isEmpty() || ue4.isEmpty()) continue;
+        if (pak.section(QLatin1Char('/'), 0, 0) != ue4.section(QLatin1Char('/'), 0, 0))
+            disagree << QStringLiteral("%1 (%2 vs %3)").arg(g->id(), pak, ue4);
+    }
+    check("every game managing both points them at one project folder",
+          disagree.isEmpty(), disagree.join(QStringLiteral("; ")));
+}
+
+// mods.txt is written by whichever deploy pass carries the routed sources:
+// the game-root pass for a game that deploys into a Data/ of its own, the
+// Data/ pass for an overlaid one. The second is only right while an overlaid
+// game's Data/ IS its game root, and that is what let a single call serve
+// Avowed and both Silent Hills - until Oblivion Remastered, the first UE4SS
+// game that is not an overlay, was given the folder and its file was looked
+// for five directories below the root, never found, and would have been
+// rewritten without UE4SS's own entries. An overlaid game with a Data/ under
+// the root would put this back, in silence.
+static void testUe4ssOverlayGamesKeepDataAtTheRoot()
+{
+    std::cout << "\n[adapters: an overlaid UE4SS game deploys at its game root]\n";
+    QStringList astray;
+    for (const GameAdapter *g : GameAdapterRegistry::all()) {
+        if (g->ue4ssModsSubdir().isEmpty() || !g->overlayDeploy()) continue;
+        if (g->gameRootFromData() != QStringLiteral("."))
+            astray << QStringLiteral("%1 (root is %2 from its data dir)")
+                          .arg(g->id(), g->gameRootFromData());
+    }
+    check("every overlaid one writes mods.txt against the root it deploys into",
+          astray.isEmpty(), astray.join(QStringLiteral("; ")));
+}
+
 static void testOtherGamesRouteNothing()
 {
     std::cout << "\n[root_routes: games without routes are untouched]\n";
@@ -1719,6 +1796,9 @@ static void run_root_routes()
     routes_section::testMafia2SdsGoHomeUnderPc();
     routes_section::testLogicModsKeepTheirFolder();
     routes_section::testObsePluginsLeaveData();
+    routes_section::testOblivionRemasteredRoutesScriptMods();
+    routes_section::testUe4ssAndPaksShareTheProject();
+    routes_section::testUe4ssOverlayGamesKeepDataAtTheRoot();
     routes_section::testOtherGamesRouteNothing();
     routes_section::testContentRouteSplitsASourceMod();
     routes_section::testContentRouteForGoldSrc();

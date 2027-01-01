@@ -1621,6 +1621,27 @@ bethesdaApplyDeploy(const QString &id, const GameAdapter *adapter, const QString
     bethesdaRootStatePaths(modlistFile, rootManifestPath, rootBackupDir);
     const QString gameRoot   = bethesdaGameRoot(adapter, dataDir);
     int           rootPlaced = 0;
+    // UE4SS mods.txt for a game that is NOT overlaid. Its routed sources -
+    // the script mods among them - are gathered into rootSources and placed
+    // against the game root, so the file has to be written here and resolved
+    // against that root. An overlaid game reaches the same module from the
+    // Data/ pass below, where its own routed sources are, and for those games
+    // dataDir IS the game root (dataSubdir "."). That is why one call served:
+    // Avowed and the two Silent Hills are all overlays, and Oblivion
+    // Remastered is the first game with a ue4ssModsSubdir that is not, with a
+    // Data/ five folders below the root. Through the Data/ pass its mods.txt
+    // would have been looked for under ObvData/Data, never found, and written
+    // without UE4SS's own BPModLoaderMod and shared entries.
+    ue4ss::Generated                     ue4ssMade;
+    QList<bethesda_deploy::DeploySource> rootToDeploy = rootSources;
+    if (adapter && !adapter->overlayDeploy() && !adapter->ue4ssModsSubdir().isEmpty()
+        && !gameRoot.isEmpty()) {
+        ue4ssMade = ue4ss::withGenerated(
+            rootToDeploy, adapter->ue4ssModsSubdir(), gameRoot,
+            bethesdaGeneratedDir(modlistFile) + QStringLiteral("/ue4ss"),
+            QStringLiteral("Nerevarine Organizer"));
+        rootToDeploy = ue4ssMade.sources;
+    }
     {
         QFile prevRoot(rootManifestPath);
         if (prevRoot.open(QIODevice::ReadOnly | QIODevice::Text)) {
@@ -1629,9 +1650,9 @@ bethesdaApplyDeploy(const QString &id, const GameAdapter *adapter, const QString
             prevRoot.close();
             bethesda_deploy::undeploy(gameRoot, rootBackupDir, prev);
         }
-        if (!rootSources.isEmpty() && !gameRoot.isEmpty()) {
+        if (!rootToDeploy.isEmpty() && !gameRoot.isEmpty()) {
             const auto rootRes =
-                bethesda_deploy::deploy(gameRoot, rootBackupDir, rootSources);
+                bethesda_deploy::deploy(gameRoot, rootBackupDir, rootToDeploy);
             rootPlaced = rootRes.filesDeployed;
             QFile outRoot(rootManifestPath);
             if (outRoot.open(QIODevice::WriteOnly | QIODevice::Text)) {
@@ -1746,8 +1767,11 @@ bethesdaApplyDeploy(const QString &id, const GameAdapter *adapter, const QString
     // all, so the file is written from where the routes aimed those mods.
     // Only when at least one of them is a script mod; a list of pak mods, in
     // the same game, leaves the file alone (ue4ss_mods.h).
-    ue4ss::Generated ue4ssMade;
-    if (adapter && !adapter->ue4ssModsSubdir().isEmpty()) {
+    //
+    // Overlaid games only: for them these sources are the routed ones and
+    // dataDir is the game root. A game deployed into a Data/ of its own
+    // routes in the game-root pass above, and is served there.
+    if (adapter && adapter->overlayDeploy() && !adapter->ue4ssModsSubdir().isEmpty()) {
         ue4ssMade = ue4ss::withGenerated(
             toDeploy, adapter->ue4ssModsSubdir(), dataDir,
             bethesdaGeneratedDir(modlistFile) + QStringLiteral("/ue4ss"),
