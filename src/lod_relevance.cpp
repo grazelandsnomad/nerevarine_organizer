@@ -1,6 +1,5 @@
 #include "lod_relevance.h"
 
-#include "caseless_fs.h"
 #include "install_layout.h"
 
 #include <QDir>

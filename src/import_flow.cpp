@@ -4,7 +4,6 @@
 #include "mainwindow_internal.h"
 #include "modlist_model.h"
 #include "modlist_serializer.h"
-#include "nxmurl.h"
 #include "openmwconfigwriter.h"
 #include "openmw_paths.h"
 #include "prompts.h"

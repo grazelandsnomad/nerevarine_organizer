@@ -21,7 +21,6 @@
 #include "root_routes.h"
 #include "translation_mod.h"
 #include "translation_names.h"
-#include "translation_progress.h"
 #include "target_language.h"
 #include "translator.h"
 #include "post_install.h"
@@ -51,7 +50,6 @@
 #include "forbidden_mods.h"
 #include "game_profiles.h"
 #include "game_adapter.h"
-#include "opengothic.h"
 #include "game_match.h"
 #include "conflict_inspector.h"
 #include "report_dialog.h"
@@ -153,7 +151,6 @@
 #include "log_triage.h"
 #include "log_triage_attrib.h"
 #include "log_triage_dialog.h"
-#include "safe_fs.h"
 #include "deps_resolver.h"
 #include <QFutureWatcher>
 #include <QtConcurrentRun>
@@ -168,8 +165,6 @@ static QList<firstrun::GameChoice> builtinGameChoices();
 #include <QMimeData>
 
 #include <algorithm>
-#include <atomic>
-#include <memory>
 #include <optional>
 #include <utility>
 

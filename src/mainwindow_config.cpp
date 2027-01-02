@@ -23,11 +23,9 @@
 #include "modlist_summary_dialog.h"
 #include "mod_sharing.h"
 #include "loadordercontroller.h"
-#include "nexuscontroller.h"
 #include "downloadqueue.h"
 #include "undo_stack.h"
 #include "window_shell.h"
-#include "zoom_controller.h"
 #include "filter_bar.h"
 #include "library_flow.h"
 #include "notify_banner.h"
@@ -52,7 +50,6 @@
 #include "send_to_dialog.h"
 #include "logging.h"
 #include "prompts.h"
-#include "subprocess.h"
 #include "process_log_dialog.h"
 #include <QPushButton>
 #include <QTimer>

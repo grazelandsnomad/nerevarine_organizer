@@ -2,9 +2,6 @@
 
 #include "async_guarded.h"
 #include "fs_utils.h"
-#include "install_layout.h"
-#include "logging.h"
-#include "mainwindow_internal.h"
 #include "mod_cleanup.h"
 #include "mod_naming.h"
 #include "modlist_model.h"

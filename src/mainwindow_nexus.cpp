@@ -44,7 +44,6 @@ static constexpr int kKeychainReadTimeoutMs = 10000;
 #include "nxmurl.h"
 #include "downloadqueue.h"
 #include "undo_stack.h"
-#include "zoom_controller.h"
 #include "filter_bar.h"
 #include "notify_banner.h"
 #include "column_header.h"

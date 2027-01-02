@@ -8,7 +8,6 @@
 #include "translation_coverage.h"
 #include "translation_rules.h"
 #include "vanilla_text.h"
-#include "language_guess.h"
 
 #include "async_guarded.h"
 #include "pluginparser.h"

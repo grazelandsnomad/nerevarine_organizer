@@ -33,7 +33,6 @@
 
 #include "forbidden_mods.h"
 #include "game_adapter.h"
-#include "mod_row.h"
 #include "modroles.h"
 #include "nvrs.h"
 #include "pluginparser.h"

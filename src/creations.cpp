@@ -2,7 +2,6 @@
 
 #include "install_layout.h"
 
-#include "fs_utils.h"
 #include "modentry.h"
 #include "modroles.h"
 #include "placeholder_state.h"
