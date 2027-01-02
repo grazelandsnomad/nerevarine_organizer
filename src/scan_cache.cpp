@@ -6,6 +6,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <optional>
+
 namespace scan_cache {
 
 namespace {
@@ -94,7 +96,16 @@ QByteArray serialize(const Cache &cache)
                           {QStringLiteral("dirs"), dirs}};
         // Omitted when nothing was measured, so it reads back as unset rather
         // than as a measurement that was never taken.
-        if (e.hasContent) entry.insert(QStringLiteral("hasContent"), *e.hasContent);
+        //
+        // Bound once, and has_value() rather than `if (e.hasContent)`, for the
+        // reason scan_coordinator.cpp states at the same field: two reads of
+        // one optional through a reference look like two different optionals
+        // to the analyzer, so the second is an unchecked access. The plain
+        // test also reads as "and the measurement was true" on an
+        // optional<bool>, which is the confusion Entry::hasContent warns about
+        // and is not what it does.
+        const std::optional<bool> &has = e.hasContent;
+        if (has.has_value()) entry.insert(QStringLiteral("hasContent"), *has);
         mods.insert(it.key(), entry);
     }
     QJsonArray masters;
