@@ -2,10 +2,18 @@
 #
 # clang-tidy.sh - run the project's clang-tidy gate locally.
 #
+#   clang-tidy.sh              every src/ TU, which is what CI runs
+#   clang-tidy.sh --changed    only the sources this branch touches
+#
 # Mirrors what .github/workflows/clang-tidy.yml does on CI.  Configures
 # a side build under build-tidy/ with clang as the compiler, generates
 # compile_commands.json, and walks every src/ TU.  Failures exit non-
 # zero so it composes with `&&` in shell pipelines.
+#
+# --changed exists because the full walk is 186 TUs and a commit usually
+# touches one or two, so the cheap version is the one that actually gets run
+# before a push instead of read about afterwards on the run page.  It is the
+# same checks and the same severities; only the file list is shorter.
 #
 # Why a side build dir: the main build/ uses GCC and may pull in flags
 # (Arch's `-mno-direct-extern-access`) that clang doesn't accept.  Running
@@ -21,6 +29,21 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 
 BUILD_DIR=build-tidy
+
+CHANGED=0
+for arg in "$@"; do
+    case $arg in
+    --changed) CHANGED=1 ;;
+    -h | --help)
+        sed -n '3,6p' "$(readlink -f "$0")" | sed 's/^# \?//'
+        exit 0
+        ;;
+    *)
+        echo "clang-tidy.sh: unknown argument '$arg' (try --help)" >&2
+        exit 2
+        ;;
+    esac
+done
 
 # Pick the newest versioned clang on PATH, honouring an explicit override.
 # libstdc++ gates std::expected on `__cpp_concepts >= 202002L` (see the
@@ -218,10 +241,39 @@ tidy_one() {
 export -f tidy_one
 export CLANG_TIDY TIDY_DB tidy_logs
 
-total=$(find src -name "*.cpp" | wc -l)
+# The sources to walk, NUL-delimited and written once, so the count reported at
+# the end and the set actually analysed cannot drift apart.
+srclist=$tmproot/sources
+if ((CHANGED)); then
+    # Against the MERGE BASE, and compared with the working tree rather than
+    # HEAD: the question --changed answers is "would the gate fail on what I am
+    # about to push", so an edit that is not committed yet still counts, while
+    # whatever main gained in the meantime does not.
+    #
+    # --diff-filter=d drops a source this branch deleted; clang-tidy on a path
+    # that no longer exists is an error about the wrong thing.
+    base=$(git merge-base origin/main HEAD 2>/dev/null || true)
+    if [[ -z $base ]]; then
+        echo "clang-tidy.sh: --changed needs an origin/main to diff against" >&2
+        exit 2
+    fi
+    # grep exits 1 on no match, which under `set -o pipefail` would abort the
+    # run instead of reporting an empty set - hence the `|| true`.
+    git diff --name-only --diff-filter=d "$base" -- src \
+        | { grep -E '\.cpp$' || true; } | tr '\n' '\0' > "$srclist"
+else
+    find src -name "*.cpp" -print0 > "$srclist"
+fi
+total=$(tr -cd '\0' < "$srclist" | wc -c)
+
+if ((total == 0)); then
+    echo "clang-tidy.sh: no sources to analyse"
+    exit 0
+fi
+
 walk_rc=0
-find src -name "*.cpp" -print0 \
-    | xargs -0 -P"${NRV_JOBS:-8}" -I{} bash -c 'tidy_one "$@"' _ {} || walk_rc=$?
+xargs -0 -P"${NRV_JOBS:-8}" -I{} bash -c 'tidy_one "$@"' _ {} \
+    < "$srclist" || walk_rc=$?
 
 shopt -s nullglob
 tidy_out=("$tidy_logs"/*.out)

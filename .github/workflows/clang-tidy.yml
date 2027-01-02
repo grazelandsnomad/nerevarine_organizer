@@ -6,8 +6,13 @@ name: clang-tidy
 # here, so a local run and CI agree.
 
 on:
+  # Every branch, for the reason ci.yml gives at length: this gate only ever
+  # saw main, so the one finding it had to report arrived after the push that
+  # caused it. `scripts/clang-tidy.sh --changed` is the same check on the
+  # handful of files a commit touches, to be run before pushing rather than
+  # reading about it here.
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 

@@ -5,8 +5,14 @@ name: CI
 # API key, so they stay local-only (ctest -L unit excludes them).
 
 on:
+  # Every branch, not only main. On main-plus-pull-requests this gate never saw
+  # a branch, so 0.79's 35 commits first met CI as a merge, and a -Wshadow
+  # break once rode 129 commits unseen. A branch push and a pull request opened
+  # from this same repo both fire, which is one duplicate run and worth paying
+  # for; `concurrency` below cancels whatever a later push supersedes. The
+  # pull_request trigger stays because a push event never fires for a fork.
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
