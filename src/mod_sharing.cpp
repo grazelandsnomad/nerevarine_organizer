@@ -2,6 +2,7 @@
 #include "modentry.h"
 
 #include <QDir>
+#include <QString>
 
 #include <utility>
 

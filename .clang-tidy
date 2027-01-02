@@ -48,5 +48,12 @@ CheckOptions:
   # identical across the two (134 and ~511), so those are the portable half
   # and the half worth gating on: a missing include of a project header is a
   # real fragility, a missing <QDir> next to an existing one is not.
+  #
+  # sys/types.h is in for the same reason, on the libc side. The check asks
+  # process_log_dialog.cpp for a provider of pid_t AND calls the
+  # <sys/types.h> that provides it unused, in the same run: it credits
+  # glibc's bits/types.h instead, which is not a header anyone should include
+  # by hand. fomod_copy.cpp's ssize_t and logging.cpp's crash handler are the
+  # same. There is no edit that satisfies both halves of a contradiction.
   - key: misc-include-cleaner.IgnoreHeaders
-    value: '.*/qt6/.*'
+    value: '.*/qt6/.*;.*/sys/types\.h'
