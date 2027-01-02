@@ -21,12 +21,32 @@ Checks: >
   -clang-analyzer-cplusplus.NewDeleteLeaks,
   -clang-analyzer-optin.performance.Padding,
 
-# misc-include-cleaner still trips on a legacy backlog, so it runs as a
-# warning only. Flip to '*' once that's cleaned up - which is now a job with an
-# end: with Qt's own headers out of it (IgnoreHeaders below) the tree reports
-# 560 rather than 2,846, and most of those are one of four missing standard
-# includes (<utility> for std::move and std::as_const, <functional>, <optional>,
-# <expected>) or a project header naming a type this TU uses.
+# misc-include-cleaner runs as a warning only, and the old note here said to
+# flip it to '*' "once the backlog is cleaned up". The backlog IS cleaned up -
+# 2,846 findings down to one - and it still does not flip, which is worth
+# writing down so nobody spends the day on it again.
+#
+# What the cleanup was: 246 real include fixes, 217 added and 29 dropped, after
+# taking Qt's and libc's own headers out of the check (IgnoreHeaders below,
+# which says why each is there). Those were genuine - a file using std::move
+# with no <utility>, or naming ModEntry without modentry.h, compiles only while
+# some other header happens to pull it in.
+#
+# What is left is four findings that cannot be satisfied by editing the code,
+# all of them only against noble's Qt 6.4 and glibc, none against Arch's 6.12.
+# Three are the QDir case again, reported at the USE site while the header sits
+# in the file: mod_sharing.cpp:11 wants a provider for QString with <QString>
+# on line 5, modlistview.cpp:326 wants one for QLatin1String with <QString> on
+# line 10, and process_log_dialog.cpp:170 wants one for pid_t with
+# <sys/types.h> on line 19. Adding those includes is right anyway and they
+# stay, but a8952c5 called them fixes and they did not clear the findings.
+# The fourth is flatly wrong: logging.h is called unused in
+# src/mainwindow_nexus.cpp, which uses logging::lcApp four times.
+#
+# A gate cannot be built on a check that is wrong at all when the wrongness
+# moves with the Qt build, and NOLINT-ing four lines would hide this check's
+# good answers about those headers everywhere else. Four warnings a run, each
+# with a name attached, is the better deal.
 WarningsAsErrors: '*,-misc-include-cleaner'
 
 # Project headers only. A plain 'include/.*\.h$' substring also matched
