@@ -3,6 +3,7 @@
 
 #include "mainwindow.h"
 
+#include "modrow.h"
 #include "post_install.h"
 #include "mainwindow_internal.h"
 #include "settings.h"
@@ -25,6 +26,7 @@
 #include "nexuscontroller.h"
 #include "downloadqueue.h"
 #include "undo_stack.h"
+#include "window_shell.h"
 #include "zoom_controller.h"
 #include "filter_bar.h"
 #include "library_flow.h"
@@ -140,6 +142,9 @@
 #include "safe_fs.h"
 #include "deps_resolver.h"
 #include <QFutureWatcher>
+#include <functional>
+#include <optional>
+#include <utility>
 using plugins::collectDataFolders;
 using plugins::readTes3Masters;
 #include <QDropEvent>

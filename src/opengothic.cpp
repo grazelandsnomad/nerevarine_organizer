@@ -10,6 +10,7 @@
 #include <QTimeZone>
 
 #include <sys/stat.h>
+#include <utility>
 
 namespace opengothic {
 namespace {

@@ -1,6 +1,7 @@
 #include "file_status.h"
 
 #include <QRegularExpression>
+#include <utility>
 
 namespace file_status {
 namespace {

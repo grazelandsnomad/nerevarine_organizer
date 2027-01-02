@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QSaveFile>
 #include <QTextStream>
+#include <optional>
 
 namespace modlist_io {
 

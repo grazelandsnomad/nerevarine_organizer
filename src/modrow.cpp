@@ -1,4 +1,5 @@
 #include "modrow.h"
+#include "modentry.h"
 
 QModelIndex ModRow::index() const
 {

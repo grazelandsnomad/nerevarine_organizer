@@ -1,5 +1,7 @@
 #include "import_formats.h"
 
+#include "modentry.h"
+#include "modroles.h"
 #include "nxmurl.h"
 
 #include <QDateTime>
@@ -15,6 +17,8 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <optional>
+#include <utility>
 
 namespace import_formats {
 

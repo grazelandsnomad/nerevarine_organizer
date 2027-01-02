@@ -1,5 +1,7 @@
 #include "fomod_fomm.h"
 
+#include "bain_hint.h"
+#include "fomod_install.h"
 #include "mod_match.h"
 #include "pluginparser.h"
 
@@ -11,6 +13,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <utility>
 
 namespace fomod_fomm {
 namespace {

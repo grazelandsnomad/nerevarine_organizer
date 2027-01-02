@@ -1,9 +1,12 @@
 // mainwindow_install - the archive verify/extract/add install pipeline slots.
 // Split out of mainwindow.cpp for parallel compilation; same class, own TU.
 
+#include "fomod_conditions.h"
 #include "mainwindow.h"
 #include "deploy_flow.h"
 #include "mainwindow_internal.h"
+#include "modentry.h"
+#include "modrow.h"
 #include "separatordialog.h"
 #include "mod_row.h"
 #include "modroles.h"
@@ -41,6 +44,7 @@
 #include "settings.h"
 #include "downloadqueue.h"
 #include "undo_stack.h"
+#include "window_shell.h"
 #include "zoom_controller.h"
 #include "filter_bar.h"
 #include "column_header.h"
@@ -138,6 +142,7 @@
 #include <QtConcurrentRun>
 
 #include <memory>
+#include <optional>
 #include <utility>
 using plugins::collectDataFolders;
 using plugins::readTes3Masters;

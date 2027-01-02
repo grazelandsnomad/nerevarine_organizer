@@ -4,6 +4,7 @@
 // ModEntry. Kept free of <QListWidgetItem>: nothing here needs a widget.
 
 #include "modentry.h"
+#include "modroles.h"
 
 #include <QHash>
 #include <QMetaType>

@@ -1,13 +1,16 @@
 #include "placeholder_state.h"
 
 #include "download_integrity.h"
+#include "modentry.h"
 #include "modlist_model.h"
 #include "modroles.h"
+#include "modrow.h"
 
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QString>
+#include <utility>
 
 namespace placeholder_state {
 

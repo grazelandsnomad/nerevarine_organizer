@@ -12,6 +12,7 @@
 #include "mod_row.h"
 #include "modlistview.h"
 #include "modroles.h"
+#include "modrow.h"
 #include "translator.h"
 
 FilterBar::FilterBar(ModListView *list, QObject *parent)

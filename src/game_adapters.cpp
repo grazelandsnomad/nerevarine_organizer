@@ -5,6 +5,7 @@
 
 #include "game_adapter.h"
 #include "nvrs.h"
+#include "pe_info.h"
 
 #include <algorithm>
 #include <memory>

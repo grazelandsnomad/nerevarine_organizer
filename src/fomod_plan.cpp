@@ -1,7 +1,10 @@
 #include "fomod_plan.h"
 
+#include "enb_detect.h"
 #include "fomod_choices.h"
+#include "fomod_conditions.h"
 #include "fomod_hint.h"
+#include "fomod_types.h"
 #include "game_dlc.h"
 #include "mod_aliases.h"
 #include "mod_match.h"
@@ -15,6 +18,7 @@
 #include <QStringList>
 
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 

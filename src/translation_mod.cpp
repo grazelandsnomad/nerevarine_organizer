@@ -1,4 +1,6 @@
 #include "translation_mod.h"
+#include "plugin_text.h"
+#include "plugin_writer.h"
 
 #include <QDir>
 #include <QRegularExpression>

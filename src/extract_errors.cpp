@@ -1,4 +1,5 @@
 #include "extract_errors.h"
+#include "archive_magic.h"
 
 namespace extract_errors {
 

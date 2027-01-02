@@ -1,4 +1,5 @@
 #include "skse_check.h"
+#include "pe_info.h"
 
 #include <QDir>
 #include <QFile>

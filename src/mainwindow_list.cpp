@@ -1,9 +1,13 @@
 // mainwindow_list - list mutation + view: context menu, remove, separators,
 // view-sorts, section counts. Split for parallel compilation; same class.
 
+#include "conflict_direction.h"
+#include "data_folder_choice.h"
 #include "mainwindow.h"
 #include "creations.h"
 #include "deploy_flow.h"
+#include "modrow.h"
+#include "plugin_records.h"
 #include "variant_picker.h"
 #include "plugin_strings.h"
 #include "vanilla_text.h"
@@ -149,6 +153,9 @@
 #include "log_triage_dialog.h"
 #include <QFutureWatcher>
 #include <QtConcurrentRun>
+#include <functional>
+#include <memory>
+#include <utility>
 using plugins::collectDataFolders;
 using plugins::readTes3Masters;
 #include <QDropEvent>

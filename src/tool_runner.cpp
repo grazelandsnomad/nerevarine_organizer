@@ -2,7 +2,10 @@
 
 #include "caseless_fs.h"
 #include "logging.h"
+#include "process_log_dialog.h"
+#include "proton_tools.h"
 #include "subprocess.h"
+#include "tool_presets.h"
 
 #include <QDir>
 #include <QFile>

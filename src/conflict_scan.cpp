@@ -4,9 +4,12 @@
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QStringList>
+#include <atomic>
+#include <memory>
 
 #include "bsareader.h"
 #include "pluginparser.h"
+#include "root_routes.h"
 
 ConflictMap scanConflicts(QList<ConflictScanInput>           mods,
                           std::shared_ptr<std::atomic<bool>> cancel,

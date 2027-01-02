@@ -1,4 +1,6 @@
 #include "deps_snapshot.h"
+#include "deps_resolver.h"
+#include "modentry.h"
 #include "modroles.h"
 
 #include <QListWidget>

@@ -16,6 +16,7 @@
 #include <QTextCursor>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <sys/types.h>
 
 #ifdef Q_OS_UNIX
 #include <signal.h>

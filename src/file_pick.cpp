@@ -1,4 +1,5 @@
 #include "file_pick.h"
+#include "game_store.h"
 
 #include <QRegularExpression>
 #include <QStringList>

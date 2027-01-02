@@ -1,4 +1,5 @@
 #include "nvrs.h"
+#include "forbidden_mods.h"
 
 #include <QDir>
 #include <QDirIterator>

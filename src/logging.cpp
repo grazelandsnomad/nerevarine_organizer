@@ -14,10 +14,15 @@
 #include <QTextStream>
 
 #include <algorithm>
+#include <bits/types/siginfo_t.h>
+#include <bits/types/stack_t.h>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <elf.h>
+#include <signal.h>
+#include <sys/types.h>
 
 #ifdef Q_OS_UNIX
 #  include <ctime>

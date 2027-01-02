@@ -10,6 +10,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QtGlobal>
+#include <algorithm>
 
 namespace bain {
 namespace {

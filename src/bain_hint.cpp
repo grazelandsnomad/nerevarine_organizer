@@ -1,4 +1,5 @@
 #include "bain_hint.h"
+#include "bain.h"
 #include "mod_aliases.h"
 #include "mod_match.h"
 

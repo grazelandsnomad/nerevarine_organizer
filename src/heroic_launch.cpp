@@ -1,4 +1,5 @@
 #include "heroic_launch.h"
+#include "store_scan.h"
 
 #include <QDir>
 #include <QFileInfo>

@@ -8,6 +8,8 @@
 #include <QFileInfo>
 #include <QMap>
 #include <QRegularExpression>
+#include <algorithm>
+#include <utility>
 
 namespace modlist_doctor {
 

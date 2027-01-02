@@ -43,7 +43,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <functional>
 #include <memory>
+#include <utility>
 
 LibraryFlow::LibraryFlow(WindowShell &shell, QObject *parent)
     : QObject(parent), m_shell(shell)

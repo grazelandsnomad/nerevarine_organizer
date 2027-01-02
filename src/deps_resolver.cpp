@@ -8,6 +8,8 @@
 #include <QStringView>
 
 #include <algorithm>
+#include <functional>
+#include <utility>
 
 namespace deps {
 

@@ -2,6 +2,8 @@
 
 #include "mod_aliases.h"
 #include "mod_match.h"
+#include "nxmurl.h"
+#include "pe_info.h"
 #include "target_language.h"
 
 #include <QRegularExpression>

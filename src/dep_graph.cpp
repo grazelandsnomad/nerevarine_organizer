@@ -1,5 +1,6 @@
 #include "dep_graph.h"
 
+#include "deps_resolver.h"
 #include "prompts.h"
 #include "settings.h"
 #include "translator.h"
@@ -27,6 +28,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <math.h>
 
 namespace dep_graph {
 namespace {

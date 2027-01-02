@@ -3,6 +3,8 @@
 #include <QStringList>
 #include <QUrl>
 #include <QUrlQuery>
+#include <expected>
+#include <optional>
 
 std::expected<NxmTarget, QString> parseNxmUrl(const QString &rawUrl)
 {

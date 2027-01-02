@@ -1,6 +1,7 @@
 #include "vanilla_text.h"
 
 #include "plugin_strings.h"
+#include "plugin_text.h"
 
 #include <memory>
 #include <map>

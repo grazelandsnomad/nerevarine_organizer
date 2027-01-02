@@ -1,6 +1,8 @@
 #include "modlist_summary.h"
+#include "modentry.h"
 
 #include <QFileInfo>
+#include <functional>
 
 namespace modlist_summary {
 

@@ -3,11 +3,14 @@
 #include "game_adapter.h"
 #include "game_profiles.h"
 #include "game_runtime.h"
+#include "pe_info.h"
 #include "settings.h"
+#include "store_scan.h"
 
 #include <QDir>
 #include <QFileInfo>
 #include <QSettings>
+#include <utility>
 
 namespace game_detect {
 

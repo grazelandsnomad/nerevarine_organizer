@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QtGlobal>
+#include <sys/types.h>
 
 #ifdef Q_OS_LINUX
 #include <linux/fs.h>     // FICLONE

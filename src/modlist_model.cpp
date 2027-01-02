@@ -1,10 +1,12 @@
 #include "modlist_model.h"
 
+#include "modroles.h"
 #include "nxmurl.h"
 
 #include <QMimeData>
 
 #include <algorithm>
+#include <utility>
 
 ModlistModel::ModlistModel(QObject *parent)
     : QAbstractListModel(parent)

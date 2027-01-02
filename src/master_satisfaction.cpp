@@ -4,6 +4,7 @@
 
 #include <QHash>
 #include <QSet>
+#include <functional>
 
 namespace openmw {
 

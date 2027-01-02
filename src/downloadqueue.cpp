@@ -6,6 +6,7 @@
 #include "mod_row.h"
 #include "modlistview.h"
 #include "modroles.h"
+#include "modrow.h"
 #include "placeholder_state.h"
 #include "nexusclient.h"
 #include "settings.h"
@@ -40,6 +41,7 @@
 #include <QTextStream>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <utility>
 
 static QString dqFmtBytes(qint64 b)
 {

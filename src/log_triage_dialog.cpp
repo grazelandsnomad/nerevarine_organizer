@@ -13,6 +13,7 @@
 
 #include <algorithm>
 
+#include "log_triage.h"
 #include "translator.h"
 
 namespace openmw {

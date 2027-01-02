@@ -8,6 +8,7 @@
 #include <QJsonParseError>
 #include <QProcessEnvironment>
 #include <QStandardPaths>
+#include <functional>
 
 namespace umo_cache {
 

@@ -1,5 +1,6 @@
 #include "root_routes.h"
 
+#include "bethesda_deploy.h"
 #include "caseless_fs.h"
 #include "game_adapter.h"
 #include "pe_info.h"

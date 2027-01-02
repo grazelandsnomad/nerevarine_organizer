@@ -9,7 +9,9 @@
 #include <QVBoxLayout>
 #include <QWidget>
 #include <Qt>
+#include <functional>
 
+#include "modlist_summary.h"
 #include "translator.h"
 
 namespace modlist_summary {

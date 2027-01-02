@@ -14,6 +14,7 @@
 #include <QWidget>
 #include <Qt>
 
+#include "modroles.h"
 #include "settings.h"
 #include "translator.h"
 

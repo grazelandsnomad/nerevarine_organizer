@@ -3,6 +3,11 @@
 // path-resolution file-statics live here with the flow that uses them.
 
 #include "deploy_flow.h"
+#include "creations.h"
+#include "game_runtime.h"
+#include "modentry.h"
+#include "modlist_doctor.h"
+#include "translation_keys.h"
 #include "window_shell.h"
 #include "modlist_model.h"
 #include "modrow.h"
@@ -166,6 +171,7 @@
 #include "pluginparser.h"
 #include "log_triage_dialog.h"
 #include <QFutureWatcher>
+#include <utility>
 using plugins::collectDataFolders;
 using plugins::readTes3Masters;
 #include <QDropEvent>

@@ -1,12 +1,17 @@
 #include "fomodwizard.h"
+#include "enb_detect.h"
 #include "fomod_choices.h"
+#include "fomod_conditions.h"
 #include "fomod_hint.h"
 #include "fomod_install.h"
 #include "fomod_plan.h"
+#include "fomod_types.h"
+#include "game_runtime.h"
 #include "mod_aliases.h"
 #include "mod_match.h"
 #include "fomod_path.h"
 #include "install_layout.h"
+#include "nxmurl.h"
 #include "translator.h"
 
 #include <QAbstractButton>
@@ -36,7 +41,9 @@
 #include <QMouseEvent>
 #include <QXmlStreamReader>
 
+#include <expected>
 #include <functional>
+#include <utility>
 
 QString FomodWizard::findScriptedFomodRoot(const QString &archiveRoot)
 {

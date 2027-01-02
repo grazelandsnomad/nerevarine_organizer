@@ -1,11 +1,17 @@
 #include "mainwindow.h"
+#include "conflict_direction.h"
 #include "creations.h"
 #include "deploy_flow.h"
+#include "file_status.h"
+#include "game_detect.h"
 #include "library_flow.h"
 #include "lod_flow.h"
 #include "import_flow.h"
 #include "mainwindow_internal.h"
 #include "async_guarded.h"
+#include "modentry.h"
+#include "plugin_records.h"
+#include "translation_keys.h"
 #include "user_state_paths.h"
 #include "settings.h"
 #include "separatordialog.h"
@@ -36,6 +42,7 @@
 #include "nxmurl.h"
 #include "downloadqueue.h"
 #include "undo_stack.h"
+#include "window_shell.h"
 #include "zoom_controller.h"
 #include "filter_bar.h"
 #include "notify_banner.h"
@@ -150,6 +157,7 @@
 #include "deps_resolver.h"
 #include <QFutureWatcher>
 #include <QtConcurrentRun>
+#include <expected>
 // From src/pluginparser.cpp.
 using plugins::collectDataFolders;
 using plugins::readTes3Masters;

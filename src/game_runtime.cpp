@@ -1,4 +1,5 @@
 #include "game_runtime.h"
+#include "pe_info.h"
 
 #include <QDir>
 #include <QFile>

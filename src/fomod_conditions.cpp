@@ -1,7 +1,10 @@
 #include "fomod_conditions.h"
+#include "fomod_types.h"
 
 #include <QXmlStreamReader>
 
+#include <functional>
+#include <optional>
 #include <tuple>
 
 namespace fomod {

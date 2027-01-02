@@ -1,9 +1,12 @@
 // mainwindow_nexus - Nexus API key, nxm:// handling, download-queue wiring.
 // Split out of mainwindow.cpp for parallel compilation; same class, own TU.
 
+#include "deps_resolver.h"
 #include "mainwindow.h"
 #include "deploy_flow.h"
 #include "mainwindow_internal.h"
+#include "modentry.h"
+#include "modrow.h"
 #include "user_state_paths.h"
 
 #ifdef HAVE_QTKEYCHAIN

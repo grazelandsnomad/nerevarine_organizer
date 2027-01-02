@@ -5,6 +5,7 @@
 #include <QSettings>
 #include <QStringLiteral>
 #include <QVariant>
+#include <optional>
 
 // Every QSettings key string lives here. The rest of the codebase goes
 // through these accessors, except migrations that read old key literals

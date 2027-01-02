@@ -6,6 +6,8 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTimer>
+#include <functional>
+#include <utility>
 
 namespace download_watch {
 

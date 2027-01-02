@@ -1,8 +1,10 @@
 #include "fomod_choices.h"
+#include "fomod_types.h"
 
 #include <QList>
 #include <QStringList>
 #include <QUrl>
+#include <utility>
 
 namespace fomod_choices {
 namespace {

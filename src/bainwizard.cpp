@@ -1,4 +1,5 @@
 #include "bainwizard.h"
+#include "bain.h"
 #include "bain_hint.h"
 #include "translator.h"
 

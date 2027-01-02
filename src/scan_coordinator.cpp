@@ -14,8 +14,11 @@
 #include <QVariant>
 #include <Qt>
 #include <QtConcurrent/QtConcurrent>
+#include <optional>
+#include <utility>
 
 #include "async_guarded.h"
+#include "modentry.h"
 #include "modroles.h"
 #include "pluginparser.h"
 #include "install_layout.h"

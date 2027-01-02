@@ -8,6 +8,7 @@
 #include <QSet>
 
 #include <algorithm>
+#include <expected>
 
 namespace backup_ops {
 

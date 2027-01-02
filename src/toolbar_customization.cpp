@@ -11,6 +11,7 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <Qt>
+#include <utility>
 
 #include "settings.h"
 #include "translator.h"

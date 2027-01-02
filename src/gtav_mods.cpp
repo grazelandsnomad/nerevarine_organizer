@@ -1,5 +1,7 @@
 #include "gtav_mods.h"
 
+#include "bethesda_deploy.h"
+#include "forbidden_mods.h"
 #include "settings.h"
 
 #include <QDir>

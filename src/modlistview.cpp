@@ -1,6 +1,7 @@
 #include "modlistview.h"
 
 #include "modlist_model.h"
+#include "modrow.h"
 
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
@@ -10,6 +11,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <utility>
 
 ModListView::ModListView(QWidget *parent)
     : QListView(parent)

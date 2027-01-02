@@ -13,6 +13,7 @@
 #include "mod_row.h"
 #include "modlistview.h"
 #include "modroles.h"
+#include "modrow.h"
 #include "translator.h"
 
 namespace send_to_dialog {

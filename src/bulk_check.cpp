@@ -1,4 +1,5 @@
 #include "bulk_check.h"
+#include "modentry.h"
 
 #include <QSet>
 

@@ -17,6 +17,7 @@
 #include <QString>
 #include <QVBoxLayout>
 #include <Qt>
+#include <utility>
 
 #include "backup_ops.h"
 #include "safe_fs.h"

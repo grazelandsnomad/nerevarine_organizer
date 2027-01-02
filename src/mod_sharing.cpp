@@ -1,4 +1,5 @@
 #include "mod_sharing.h"
+#include "modentry.h"
 
 #include <QDir>
 

@@ -2,6 +2,11 @@
 
 #include "gtav_mods.h"
 
+#include "kid_check.h"
+#include "modentry.h"
+#include "modlist_doctor.h"
+#include "reshade_check.h"
+#include "save_check.h"
 #include "settings.h"
 
 #include <QAbstractButton>
@@ -24,6 +29,7 @@
 #include <Qt>
 
 #include <algorithm>   // std::any_of over the ack entries
+#include <utility>
 
 #include "forbidden_mods.h"
 #include "game_adapter.h"
@@ -32,7 +38,9 @@
 #include "nvrs.h"
 #include "pluginparser.h"
 #include "reboot_check.h"
+#include "skse_check.h"
 #include "translator.h"
+#include "vram_check.h"
 
 namespace launch_warnings {
 namespace {

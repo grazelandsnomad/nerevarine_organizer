@@ -1,4 +1,5 @@
 #include "kcd_mods.h"
+#include "bethesda_deploy.h"
 #include "mod_order_list.h"
 
 #include <QCryptographicHash>
@@ -14,6 +15,7 @@
 #include <QXmlStreamWriter>
 
 #include <algorithm>
+#include <utility>
 
 namespace kcd {
 namespace {

@@ -1,6 +1,8 @@
 #include "translation_coverage.h"
 
 #include "language_guess.h"
+#include "loadordercontroller.h"
+#include "plugin_strings.h"
 #include "target_language.h"
 #include "term_protect.h"
 #include "vanilla_text.h"

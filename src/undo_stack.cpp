@@ -1,5 +1,6 @@
 #include "undo_stack.h"
 
+#include "modentry.h"
 #include "modlist_model.h"
 #include "translator.h"
 

@@ -2,12 +2,14 @@
 
 #include "caseless_fs.h"
 #include "install_layout.h"
+#include "plugin_deleted.h"
 #include "save_check.h"
 #include "tool_presets.h"
 
 #include <QDir>
 #include <QFileInfo>
 #include <QSet>
+#include <functional>
 
 namespace lod_preflight {
 

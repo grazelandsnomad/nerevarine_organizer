@@ -19,9 +19,11 @@
 #include <algorithm>
 
 #include "mod_row.h"
+#include "modentry.h"
 #include "modlist_model.h"
 #include "modlistview.h"
 #include "modroles.h"
+#include "modrow.h"
 #include "translator.h"
 #include "prompts.h"
 

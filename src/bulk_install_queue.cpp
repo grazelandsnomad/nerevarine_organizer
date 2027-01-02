@@ -1,9 +1,11 @@
 #include "bulk_install_queue.h"
+#include "modrow.h"
 #include "nxmurl.h"
 
 #include <QSet>
 #include <QString>
 #include <QTimer>
+#include <utility>
 
 #include "mod_row.h"
 #include "modroles.h"

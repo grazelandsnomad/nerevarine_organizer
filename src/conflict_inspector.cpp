@@ -21,6 +21,8 @@
 #include <atomic>
 #include <memory>
 
+#include "conflict_scan.h"
+#include "root_routes.h"
 #include "translator.h"
 
 namespace conflict_inspector {

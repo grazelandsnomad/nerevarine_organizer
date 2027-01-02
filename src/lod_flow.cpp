@@ -1,8 +1,13 @@
 #include "lod_flow.h"
 
+#include "lod_preflight.h"
 #include "lod_relevance.h"
 
 #include "deploy_flow.h"
+#include "modentry.h"
+#include "modlist_doctor.h"
+#include "process_log_dialog.h"
+#include "proton_tools.h"
 #include "scan_overlay.h"
 #include "save_check.h"
 #include "report_dialog.h"
@@ -18,6 +23,10 @@
 #include "prompts.h"
 #include "settings.h"
 #include "tool_fetch.h"
+#include "tool_locate.h"
+#include "tool_presets.h"
+#include "tool_runner.h"
+#include "translation_keys.h"
 #include "translator.h"
 #include "user_state_paths.h"
 #include "window_shell.h"
@@ -49,6 +58,8 @@
 #include <algorithm>
 #include <atomic>
 #include <memory>
+#include <optional>
+#include <utility>
 
 namespace {
 

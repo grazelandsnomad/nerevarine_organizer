@@ -8,6 +8,8 @@
 #include "deploy_flow.h"
 #include "library_flow.h"
 #include "lod_flow.h"
+#include "modlist_summary.h"
+#include "modrow.h"
 #include "tool_presets.h"
 #include "import_flow.h"
 #include "mainwindow_internal.h"
@@ -19,6 +21,7 @@
 #include "modlistdelegate.h"
 #include "mod_row.h"
 #include "modroles.h"
+#include "translation_keys.h"
 #include "translator.h"
 #include "placeholder_state.h"
 #include "fomodwizard.h"
@@ -31,6 +34,7 @@
 #include "nxmurl.h"
 #include "downloadqueue.h"
 #include "undo_stack.h"
+#include "window_shell.h"
 #include "zoom_controller.h"
 #include "filter_bar.h"
 #include "notify_banner.h"
@@ -145,6 +149,8 @@
 #include <QFutureWatcher>
 #include <atomic>
 #include <QtConcurrent/QtConcurrent>
+#include <memory>
+#include <utility>
 using plugins::collectDataFolders;
 using plugins::readTes3Masters;
 #include <QDropEvent>

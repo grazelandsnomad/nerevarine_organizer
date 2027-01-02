@@ -1,5 +1,6 @@
 #include "ue4ss_mods.h"
 
+#include "bethesda_deploy.h"
 #include "caseless_fs.h"
 
 #include <QDir>

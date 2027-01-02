@@ -1,5 +1,7 @@
 #include "fommwizard.h"
 
+#include "bain_hint.h"
+#include "fomod_fomm.h"
 #include "translator.h"
 
 #include <QAbstractButton>
@@ -13,6 +15,9 @@
 #include <QStringList>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <algorithm>
+#include <functional>
+#include <utility>
 
 FommWizard::FommWizard(const QString &modRoot, const QList<fomod_fomm::Option> &options,
                        const QString &priorChoices, QWidget *parent)

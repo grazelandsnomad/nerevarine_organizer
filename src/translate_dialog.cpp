@@ -4,6 +4,8 @@
 #include "settings.h"
 
 #include "prompts.h"
+#include "translation_rules.h"
+#include "translation_store.h"
 #include "translator.h"
 #include "target_language.h"
 #include "google_translate.h"
@@ -38,6 +40,8 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <QVBoxLayout>
+#include <functional>
+#include <utility>
 
 namespace {
 

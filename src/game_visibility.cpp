@@ -1,6 +1,9 @@
 #include "game_visibility.h"
+#include "game_detect.h"
+#include "game_profiles.h"
 
 #include <QStringList>
+#include <utility>
 
 namespace game_visibility {
 namespace {

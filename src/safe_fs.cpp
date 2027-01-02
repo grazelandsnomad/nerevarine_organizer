@@ -7,6 +7,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
+#include <expected>
+#include <functional>
+#include <utility>
 
 #ifdef Q_OS_LINUX
 #include <fcntl.h>    // open

@@ -1,11 +1,14 @@
 #include "fomod_facts.h"
 
+#include "fomod_conditions.h"
 #include "fomod_path.h"
 
 #include <QDir>
 #include <QHash>
 
 #include <memory>
+#include <optional>
+#include <utility>
 
 namespace fomod_facts {
 namespace {

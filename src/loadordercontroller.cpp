@@ -1,6 +1,10 @@
 #include "loadordercontroller.h"
 
 #include "bsareader.h"
+#include "conflict_direction.h"
+#include "plugin_records.h"
+#include "plugin_strings.h"
+#include "root_routes.h"
 #include "translation_coverage.h"
 #include "translation_rules.h"
 #include "vanilla_text.h"

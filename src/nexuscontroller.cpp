@@ -1,6 +1,7 @@
 #include "nexuscontroller.h"
 
 #include "deps_resolver.h"
+#include "file_status.h"
 #include "nexusclient.h"
 #include "update_budget.h"
 #include "update_sweep.h"
@@ -14,6 +15,7 @@
 #include <QTimer>
 #include <functional>
 #include <memory>
+#include <utility>
 
 NexusController::NexusController(NexusClient *client, QObject *parent)
     : QObject(parent), m_client(client) {}

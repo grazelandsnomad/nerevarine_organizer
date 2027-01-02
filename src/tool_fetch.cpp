@@ -14,6 +14,7 @@
 #include <QSaveFile>
 #include <QUrl>
 
+#include <functional>
 #include <memory>
 
 namespace tool_fetch {

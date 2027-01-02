@@ -1,4 +1,5 @@
 #include "nexusclient.h"
+#include "file_status.h"
 
 #include <QHash>
 #include <QJsonArray>
@@ -12,6 +13,9 @@
 #include <QUrlQuery>
 
 #include <algorithm>
+#include <expected>
+#include <optional>
+#include <utility>
 
 namespace {
 constexpr const char *kBaseUrl = "https://api.nexusmods.com";

@@ -1,4 +1,5 @@
 #include "post_install.h"
+#include "bethesda_loadorder.h"
 
 #include <QDir>
 #include <QFileInfo>
