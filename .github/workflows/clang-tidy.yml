@@ -36,7 +36,7 @@ jobs:
         # and the project is C++23.
         #
         # clang 23 from apt.llvm.org, not noble's own, which carries 18 and 19.
-        # Two reasons, and the second is what the extra apt source buys:
+        # Two reasons:
         #
         #   libstdc++ gates <expected> on `__cpp_concepts >= 202002L`, which
         #   clang only defines from 19. Under 18 the header includes but
@@ -44,17 +44,23 @@ jobs:
         #   template named 'expected'". scripts/clang-tidy.sh preflights that
         #   and says so; 19 was merely the first version to clear it.
         #
-        #   19's Qt header mapping is wrong in a way nothing here can work
-        #   around: it reports "no header providing QDir" against files that
-        #   include <QDir> (src/backup_manager.cpp has it on line 7), and 910
-        #   of the tree's 2,846 misc-include-cleaner findings were that. They
-        #   cannot be fixed, because the include they ask for is already there,
-        #   and while they are in the count the check can never be promoted to
-        #   an error. 23 reports QDir zero times in the whole tree.
+        #   23 is what a current Arch ships, so a local run of the same script
+        #   and this job use the same analyzer. That is worth an apt source on
+        #   its own: 19 never ran bugprone-unchecked-optional-access over this
+        #   tree, and the first local run on 23 found a real one in
+        #   src/scan_cache.cpp (efa69b0).
         #
-        # 23 is also what a current Arch ships, so `scripts/clang-tidy.sh` run
-        # locally and this job now report the same findings instead of
-        # differing by 910 of them.
+        # The commit that made this change (6f746bd) justified it with a third
+        # reason that was WRONG, and the correction belongs here rather than in
+        # rewritten history: it claimed 19's Qt header mapping was what made
+        # misc-include-cleaner report "no header providing QDir" against files
+        # that already include <QDir>, and that 23 would cut the backlog from
+        # 2,846 to 1,933. It does not. On 23 this job still reported 2,846 with
+        # QDir firing 58 times. The 911 findings of difference are Qt's doing,
+        # not clang-tidy's - noble builds Qt 6.4 and Arch 6.12, QDir is a
+        # forwarding header, and whether the check credits it depends on the Qt
+        # build. The std:: and project-symbol counts were identical on both.
+        # That is handled in .clang-tidy with IgnoreHeaders, not here.
         #
         # clang-tidy-23 is its OWN package. clang-tools-N ships scan-build and
         # clang-cl but NOT clang-tidy, so asking for that leaves the runner
