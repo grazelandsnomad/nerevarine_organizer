@@ -35,20 +35,39 @@ jobs:
         # build uses clang, but clang picks up the newest installed libstdc++,
         # and the project is C++23.
         #
-        # clang 19 specifically, not the noble default 18: libstdc++ gates
-        # <expected> on `__cpp_concepts >= 202002L`, which clang only defines
-        # from 19. Under 18 the header includes but declares nothing, so every
-        # TU reaching safe_fs.h dies with "no template named 'expected'". The
-        # script preflights this and says so, but the right version is here.
+        # clang 23 from apt.llvm.org, not noble's own, which carries 18 and 19.
+        # Two reasons, and the second is what the extra apt source buys:
         #
-        # clang-tidy-19 is its OWN package. clang-tools-19 ships scan-build /
-        # clang-cl and NOT clang-tidy, so asking for it leaves the runner
-        # image's unversioned clang-tidy 18 in place and the gate fails exactly
-        # as before while the compiler looks correctly upgraded.
+        #   libstdc++ gates <expected> on `__cpp_concepts >= 202002L`, which
+        #   clang only defines from 19. Under 18 the header includes but
+        #   declares nothing, so every TU reaching safe_fs.h dies with "no
+        #   template named 'expected'". scripts/clang-tidy.sh preflights that
+        #   and says so; 19 was merely the first version to clear it.
+        #
+        #   19's Qt header mapping is wrong in a way nothing here can work
+        #   around: it reports "no header providing QDir" against files that
+        #   include <QDir> (src/backup_manager.cpp has it on line 7), and 910
+        #   of the tree's 2,846 misc-include-cleaner findings were that. They
+        #   cannot be fixed, because the include they ask for is already there,
+        #   and while they are in the count the check can never be promoted to
+        #   an error. 23 reports QDir zero times in the whole tree.
+        #
+        # 23 is also what a current Arch ships, so `scripts/clang-tidy.sh` run
+        # locally and this job now report the same findings instead of
+        # differing by 910 of them.
+        #
+        # clang-tidy-23 is its OWN package. clang-tools-N ships scan-build and
+        # clang-cl but NOT clang-tidy, so asking for that leaves the runner
+        # image's unversioned clang-tidy in place and the gate behaves exactly
+        # as it did while the compiler looks correctly upgraded.
         run: |
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+            | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" \
+            | sudo tee /etc/apt/sources.list.d/llvm.list > /dev/null
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang-19 clang-tidy-19 g++-14 cmake ninja-build qt6-base-dev
+            clang-23 clang-tidy-23 g++-14 cmake ninja-build qt6-base-dev
 
       - name: Run the clang-tidy gate
         # Configures its own clang side build under build-tidy/ and walks every
