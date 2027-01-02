@@ -1827,7 +1827,14 @@ bethesdaApplyDeploy(const QString &id, const GameAdapter *adapter, const QString
         writesPluginList(adapter)
             ? bethesda_deploy::missingGameExe(gameRoot, gameExeNames(adapter))
             : QString();
-    if (!missingExe.isEmpty()) {
+    // The `adapter &&` is redundant and stays: a non-empty missingExe already
+    // means writesPluginList(adapter) returned true, which is itself
+    // `adapter && ...`. clang-analyzer cannot see that, because it models
+    // QString opaquely and so cannot tie "missingExe is non-empty" back to the
+    // true branch of the ternary above; on the null path it then reaches
+    // displayName() and reports core.CallAndMessage. Q_ASSERT is no use here,
+    // being compiled out of the release build the gate analyses.
+    if (adapter && !missingExe.isEmpty()) {
         summary += QStringLiteral("\n\n") + T("deploy_game_missing")
                                                 .arg(adapter->displayName(), missingExe,
                                                      QDir::toNativeSeparators(gameRoot));
